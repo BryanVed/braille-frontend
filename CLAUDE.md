@@ -167,26 +167,19 @@ cambio por terminado, correr esos cinco en ese orden.
 - Si el backend necesita `braille-core`, se publica como paquete privado en GitHub Packages; no se
   copia.
 
-## Diferencias con la propuesta (`../braille-web/CLAUDE.md`)
+## Diferencias con la propuesta del espacio de trabajo
 
-Registrarlas aquí no cambia ni el código ni la propuesta. Las que tocan arquitectura o el contrato
-con el dispositivo exigen un ADR para resolverse.
+ADR-0006, ADR-0007 y ADR-0008 ya resolvieron la forma del repositorio, el puerto del dispositivo,
+el dominio Braille y la ubicación del firmware; el protocolo se rige por `docs/PROTOCOLO.md`.
+Registrar las que siguen no cambia ni el código ni la propuesta. Las que tocan arquitectura o el
+contrato con el dispositivo exigen un ADR para resolverse.
 
-| Tema                     | Propuesta (`braille-web` y docs del espacio de trabajo)                 | Código actual                                                                 |
-| ------------------------ | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Forma del repositorio    | Una app Vite con `src/app`, `features/*`, `shared/*`                    | Monorepo pnpm + turbo: `apps/web` + 3 paquetes                                |
-| Gestor de paquetes       | npm (`npm run …`)                                                       | pnpm (`npm` no se usa)                                                        |
-| Interfaz del dispositivo | `BrailleDevice` en `features/device`                                    | `DispositivoBraille` en `packages/device`                                     |
-| Dominio Braille          | `shared/braille`; datos canónicos desde la API (ADR-0006)               | `packages/braille-core` con tabla propia de 45 signos                         |
-| Protocolo serial         | `docs/arquitectura/protocolo-serial.md`: `{"tipo":…}`, `servos_listos`  | `docs/PROTOCOLO.md`: NDJSON `{"t":…}`, `cell`/`ack`, `press`                  |
-| Firmware                 | Carpeta `hardware/` o repo propio (ADR-0007 propuesto)                  | `firmware/` dentro de este repositorio                                        |
-| Narración                | Guion por claves en `features/narration` + Web Speech API + `aria-live` | Textos en `App.tsx`; solo `aria-live`, sin Web Speech                         |
-| Escritura                | Modos formación/simultáneo y orientación pizarra/Perkins (ADR-0005)     | Solo acorde simultáneo; sin modos ni orientaciones                            |
-| Cliente de la API        | `shared/api` con tipos de `npm run api:types`                           | No existe                                                                     |
-| Pruebas de interfaz      | Testing Library + axe; dispositivo falso en `src/test/`                 | Testing Library + axe en `apps/web/test/`; doble en `@braille/device/pruebas` |
-| Comandos                 | `test:watch`, `api:types`, `preview` en la raíz                         | No existen en la raíz                                                         |
-| Identificadores          | En inglés (CLAUDE.md raíz)                                              | En español                                                                    |
-
-## Problemas conocidos
-
-- `.vscode/` en la raíz no está versionado ni ignorado (aparece en `git status`).
+| Tema                | Propuesta (`braille-web` y docs del espacio de trabajo)                 | Código actual                                                                 |
+| ------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Gestor de paquetes  | npm (`npm run …`)                                                       | pnpm (`npm` no se usa)                                                        |
+| Narración           | Guion por claves en `features/narration` + Web Speech API + `aria-live` | Textos en `App.tsx`; solo `aria-live`, sin Web Speech                         |
+| Escritura           | Modos formación/simultáneo y orientación pizarra/Perkins (ADR-0005)     | Solo acorde simultáneo; sin modos ni orientaciones                            |
+| Cliente de la API   | `shared/api` con tipos de `npm run api:types`                           | No existe                                                                     |
+| Pruebas de interfaz | Testing Library + axe; dispositivo falso en `src/test/`                 | Testing Library + axe en `apps/web/test/`; doble en `@braille/device/pruebas` |
+| Comandos            | `test:watch`, `api:types`, `preview` en la raíz                         | No existen en la raíz                                                         |
+| Identificadores     | En inglés (CLAUDE.md raíz)                                              | En español                                                                    |
