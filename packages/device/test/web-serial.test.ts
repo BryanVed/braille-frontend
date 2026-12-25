@@ -22,6 +22,7 @@ function montar(firmware: OpcionesFirmwareFalso = {}, adaptador: OpcionesWebSeri
   const ignoradas: string[] = [];
   const dispositivo = new DispositivoWebSerial(falso.crearPuerto(), {
     timeoutAckMs: 80,
+    ventanaAckMs: 160,
     tiempoMaximoSaludoMs: 400,
     intervaloSaludoMs: 50,
     intervaloPingMs: 0,
@@ -224,17 +225,17 @@ describe('lectura: mostrar una celda', () => {
     expect(falso.celda).toBe(9);
   });
 
-  it('un ack tardío del primer intento no da por buena la orden reintentada', async () => {
-    // El ack llega a los 120 ms, después del timeout (80 ms): para entonces el reintento ya salió
-    // y el firmware, que sigue moviendo, le responde BUSY. El ack viejo se ignora.
-    const { dispositivo } = montar({ retardoAckMs: 120 }, { timeoutAckMs: 80 });
+  it('un ack tardío del primer intento confirma la orden reintentada', async () => {
+    // El ack llega a los 120 ms, después de la espera (80 ms) y dentro de la ventana (160 ms): para
+    // entonces el reintento ya salió y el firmware, que sigue moviendo, le respondió BUSY. El
+    // primer `id` sigue pendiente y su ack confirma la orden (ADR-0019, sección 2).
+    const { falso, dispositivo } = montar({ retardoAckMs: 120 }, { timeoutAckMs: 80 });
     await dispositivo.conectar();
 
-    await expect(dispositivo.mostrarCelda(9)).rejects.toThrow(
-      'El dispositivo todavía estaba moviendo la celda.',
-    );
+    await dispositivo.mostrarCelda(9);
 
-    await new Promise((r) => setTimeout(r, 120)); // llega el ack viejo
+    expect(falso.solapamientos).toBe(1);
+    expect(falso.celda).toBe(9);
     expect(dispositivo.estado).toBe('listo');
   });
 

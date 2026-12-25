@@ -6,6 +6,7 @@ import {
   SeparadorLineas,
   TIEMPO_MAXIMO_SALUDO_MS,
   TIMEOUT_ACK_MS,
+  VENTANA_ACK_MS,
   VERSION_PROTOCOLO,
   codificar,
   decodificarDispositivo,
@@ -45,7 +46,10 @@ export interface PuertoSerie {
 }
 
 export interface OpcionesWebSerial {
+  /** Espera del `ack` antes de reintentar. */
   timeoutAckMs?: number;
+  /** Desde el primer envío hasta dar la orden por fallida. Mayor que `timeoutAckMs`: si no, no hay reintento. */
+  ventanaAckMs?: number;
   tiempoMaximoSaludoMs?: number;
   intervaloSaludoMs?: number;
   /** 0 desactiva el latido (útil en pruebas). */
@@ -54,6 +58,8 @@ export interface OpcionesWebSerial {
   onLineaIgnorada?: (linea: string, motivo: string) => void;
 }
 
+/** `err` con código `BUSY`: el firmware todavía mueve la celda. */
+class ErrorOcupado extends ErrorProtocolo {}
 class ErrorReinicio extends ErrorConexionCerrada {}
 
 /**
@@ -103,11 +109,11 @@ const MENSAJES_CODIGO: Record<(typeof CODIGOS_ERROR)[number], string> = {
   UNKNOWN_TYPE: 'El dispositivo no reconoce esa orden.',
 };
 
-function mensajeDeCodigo(codigo: string): string {
-  return (
+function errorDeCodigo(codigo: string): ErrorProtocolo {
+  const mensaje =
     (MENSAJES_CODIGO as Partial<Record<string, string>>)[codigo] ??
-    'El dispositivo informó un error que la app no conoce.'
-  );
+    'El dispositivo informó un error que la app no conoce.';
+  return codigo === 'BUSY' ? new ErrorOcupado(mensaje) : new ErrorProtocolo(mensaje);
 }
 
 type TipoRespuesta = 'info' | 'ack' | 'pong';
@@ -119,11 +125,11 @@ const SIN_RESPUESTA: Record<TipoRespuesta, string> = {
 };
 type RespuestaDe<T extends TipoRespuesta> = Extract<MensajeDispositivo, { t: T }>;
 
+/** Quién atiende la respuesta a un `id` enviado. */
 interface Pendiente {
   tipo: TipoRespuesta;
   resolver: (m: MensajeDispositivo) => void;
   rechazar: (e: Error) => void;
-  temporizador: ReturnType<typeof setTimeout>;
 }
 
 type SinId<T> = T extends unknown ? Omit<T, 'id'> : never;
@@ -135,9 +141,15 @@ export class DispositivoWebSerial implements DispositivoBraille {
   private lector: ReadableStreamDefaultReader<string> | null = null;
   private tuberia: Promise<void> | null = null;
   private bucle: Promise<void> | null = null;
-  private siguienteId = 1;
+  /**
+   * Común a todas las instancias: la app crea una por conexión, y si los `id` volvieran a empezar, un
+   * `ack` atrasado de la conexión anterior podría confirmar un signo distinto (ADR-0019).
+   */
+  private static siguienteId = 1;
   private readonly pendientes = new Map<number, Pendiente>();
   private cola: Promise<unknown> = Promise.resolve();
+  /** Termina con error el movimiento en curso, aunque no le quede ningún `id` pendiente. */
+  private cancelarMovimiento: ((motivo: Error) => void) | null = null;
   private latido: ReturnType<typeof setInterval> | null = null;
   private pongsPerdidos = 0;
   /** true desde que se abre el puerto hasta que empieza a cerrarse. */
@@ -161,6 +173,7 @@ export class DispositivoWebSerial implements DispositivoBraille {
   ) {
     this.o = {
       timeoutAckMs: opciones.timeoutAckMs ?? TIMEOUT_ACK_MS,
+      ventanaAckMs: opciones.ventanaAckMs ?? VENTANA_ACK_MS,
       tiempoMaximoSaludoMs: opciones.tiempoMaximoSaludoMs ?? TIEMPO_MAXIMO_SALUDO_MS,
       intervaloSaludoMs: opciones.intervaloSaludoMs ?? INTERVALO_SALUDO_MS,
       intervaloPingMs: opciones.intervaloPingMs ?? INTERVALO_PING_MS,
@@ -292,22 +305,60 @@ export class DispositivoWebSerial implements DispositivoBraille {
     }
   }
 
-  /** `cell`/`clear` con un reintento si no llega el `ack` a tiempo (PROTOCOLO § 5). */
+  /** Mueve la celda y espera la confirmación. */
   private async actuar(mensaje: SinId<Extract<MensajeApp, { t: 'cell' | 'clear' }>>) {
     if (this.estadoActual !== 'listo') throw new ErrorProtocolo('El dispositivo no está listo.');
     this.cambiarEstado('moviendo');
     try {
-      try {
-        await this.pedir(mensaje, 'ack', this.o.timeoutAckMs);
-      } catch (error) {
-        if (!(error instanceof ErrorTiempoAgotado)) throw error;
-        await this.pedir(mensaje, 'ack', this.o.timeoutAckMs);
-      }
+      await this.enTramo(() => this.confirmar(mensaje));
     } finally {
       // Se lee con el getter: el estado pudo cambiar (p. ej. desconexión) mientras se esperaba.
       // Si la conexión se está cerrando, no se pasa por 'listo': otra orden en cola la usaría.
       if (this.estado === 'moviendo' && this.abierto) this.cambiarEstado('listo');
     }
+  }
+
+  /**
+   * Envía la orden y, si no se confirma a tiempo, una vez más con otro `id`. Los dos siguen
+   * pendientes hasta que se cierra la ventana: el `ack` de cualquiera confirma. `BUSY` solo cierra su
+   * `id`, porque el firmware puede estar terminando justo este movimiento; es una falla cuando ya no
+   * queda nada por confirmar (PROTOCOLO § 5, ADR-0019).
+   */
+  private confirmar(mensaje: SinId<Extract<MensajeApp, { t: 'cell' | 'clear' }>>): Promise<void> {
+    return new Promise((resolver, rechazar) => {
+      const sinCerrar = new Set<number>();
+      let quedaReintento = true;
+      const terminar = (error?: Error) => {
+        clearTimeout(reintento);
+        clearTimeout(ventana);
+        for (const id of sinCerrar) this.pendientes.delete(id);
+        this.cancelarMovimiento = null;
+        if (error) rechazar(error);
+        else resolver();
+      };
+      const enviar = () => {
+        const id = this.enviar(mensaje, {
+          tipo: 'ack',
+          resolver: () => terminar(),
+          rechazar: (error) => {
+            sinCerrar.delete(id);
+            const quedaAlgo = quedaReintento || sinCerrar.size > 0;
+            if (!(error instanceof ErrorOcupado) || !quedaAlgo) terminar(error);
+          },
+        });
+        sinCerrar.add(id);
+      };
+      const reintento = setTimeout(() => {
+        quedaReintento = false;
+        enviar();
+      }, this.o.timeoutAckMs);
+      const ventana = setTimeout(
+        () => terminar(new ErrorTiempoAgotado(SIN_RESPUESTA.ack)),
+        this.o.ventanaAckMs,
+      );
+      this.cancelarMovimiento = terminar;
+      enviar();
+    });
   }
 
   /**
@@ -327,40 +378,60 @@ export class DispositivoWebSerial implements DispositivoBraille {
     return resultado;
   }
 
-  private async pedir<T extends TipoRespuesta>(
+  /** Un mensaje con una sola respuesta y un solo envío (`hello` y `ping`). */
+  private pedir<T extends TipoRespuesta>(
     mensaje: SinId<MensajeApp>,
     tipo: T,
     timeoutMs: number,
   ): Promise<RespuestaDe<T>> {
+    return this.enTramo(
+      () =>
+        new Promise<RespuestaDe<T>>((resolver, rechazar) => {
+          const id = this.enviar(mensaje, {
+            tipo,
+            resolver: (m) => {
+              clearTimeout(temporizador);
+              resolver(m as RespuestaDe<T>);
+            },
+            rechazar: (error) => {
+              clearTimeout(temporizador);
+              rechazar(error);
+            },
+          });
+          const temporizador = setTimeout(() => {
+            this.pendientes.delete(id);
+            rechazar(new ErrorTiempoAgotado(SIN_RESPUESTA[tipo]));
+          }, timeoutMs);
+        }),
+    );
+  }
+
+  /**
+   * Espera una respuesta y la descarta si la conexión se interrumpió. La respuesta (o el `err`) pudo
+   * llegar en el mismo bloque de datos que un `boot` posterior: ya no vale.
+   */
+  private async enTramo<T>(esperar: () => Promise<T>): Promise<T> {
     if (!this.abierto) throw new ErrorConexionCerrada('Conexión cerrada.');
     const tramo = this.tramo;
-    const id = this.siguienteId;
-    this.siguienteId = (this.siguienteId % 65_535) + 1;
-    const respuesta = new Promise<RespuestaDe<T>>((resolver, rechazar) => {
-      const temporizador = setTimeout(() => {
-        this.pendientes.delete(id);
-        rechazar(new ErrorTiempoAgotado(SIN_RESPUESTA[tipo]));
-      }, timeoutMs);
-      this.pendientes.set(id, {
-        tipo,
-        resolver: (m) => resolver(m as RespuestaDe<T>),
-        rechazar,
-        temporizador,
-      });
-      this.escribir({ ...mensaje, id } as MensajeApp).catch((error: unknown) => {
-        clearTimeout(temporizador);
-        this.pendientes.delete(id);
-        rechazar(error instanceof Error ? error : new ErrorProtocolo(String(error)));
-      });
-    });
-    // La respuesta (o el `err`) pudo llegar en el mismo bloque que un `boot` posterior: ya no vale.
     try {
-      const mensajeRecibido = await respuesta;
-      if (!tramo.interrupcion) return mensajeRecibido;
+      const respuesta = await esperar();
+      if (!tramo.interrupcion) return respuesta;
     } catch (error) {
       throw tramo.interrupcion ?? error;
     }
     throw tramo.interrupcion;
+  }
+
+  /** Escribe el mensaje con un `id` nuevo y anota quién atiende su respuesta. Devuelve el `id`. */
+  private enviar(mensaje: SinId<MensajeApp>, pendiente: Pendiente): number {
+    const id = DispositivoWebSerial.siguienteId;
+    DispositivoWebSerial.siguienteId = (id % 65_535) + 1;
+    this.pendientes.set(id, pendiente);
+    this.escribir({ ...mensaje, id } as MensajeApp).catch((error: unknown) => {
+      if (!this.pendientes.delete(id)) return; // ya se cerró por otro motivo
+      pendiente.rechazar(error instanceof Error ? error : new ErrorProtocolo(String(error)));
+    });
+    return id;
   }
 
   private async escribir(mensaje: MensajeApp): Promise<void> {
@@ -408,7 +479,6 @@ export class DispositivoWebSerial implements DispositivoBraille {
       case 'pong': {
         const pendiente = this.pendientes.get(mensaje.id);
         if (pendiente?.tipo !== mensaje.t) return;
-        clearTimeout(pendiente.temporizador);
         this.pendientes.delete(mensaje.id);
         pendiente.resolver(mensaje);
         return;
@@ -419,9 +489,8 @@ export class DispositivoWebSerial implements DispositivoBraille {
           this.o.onLineaIgnorada?.(linea, `err sin comando: ${mensaje.code}`);
           return;
         }
-        clearTimeout(pendiente.temporizador);
         this.pendientes.delete(mensaje.id);
-        pendiente.rechazar(new ErrorProtocolo(mensajeDeCodigo(mensaje.code)));
+        pendiente.rechazar(errorDeCodigo(mensaje.code));
         return;
       }
       // Hasta volver a estar listo no se escribe: el acorde pudo empezar antes del `boot`.
@@ -455,8 +524,8 @@ export class DispositivoWebSerial implements DispositivoBraille {
     this.tramo = {};
     this.pongsPerdidos = 0;
     this.cambiarAcordeEnCurso(SIN_ACORDE);
+    this.cancelarMovimiento?.(motivo);
     for (const [id, p] of this.pendientes) {
-      clearTimeout(p.temporizador);
       this.pendientes.delete(id);
       p.rechazar(motivo);
     }

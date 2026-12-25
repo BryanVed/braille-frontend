@@ -45,7 +45,7 @@ export const esquemaInfo = z.object({
 export const esquemaAck = z.object({
   t: z.literal('ack'),
   id: esquemaId,
-  /** Duración real de la actuación en ms (opcional, útil para medir RNF-03). */
+  /** Duración real de la actuación en ms (opcional, útil para medir RNF-04). */
   ms: z.number().int().nonnegative().optional(),
 });
 

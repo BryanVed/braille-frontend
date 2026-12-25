@@ -33,7 +33,7 @@ static const int ANGULO_ARRIBA[6] = {180, 180, 180, 180, 180, 180};
 
 // Tiempo que se deja a cada servo para llegar y asentarse. Un SG90 tarda ≈ 0,1 s por 60°, así
 // que recorrer 180° toma ≈ 0,3 s sin carga. Peor caso con seis servos: 5 × 60 + 450 = 750 ms,
-// dentro de la meta de 1 s (RNF-03).
+// dentro de la meta de 1 s (RNF-04).
 #define TIEMPO_ASENTAMIENTO_MS 450
 // Retardo entre el arranque de un servo y el siguiente: reparte el pico de corriente.
 #define ESCALON_ENTRE_SERVOS_MS 60
