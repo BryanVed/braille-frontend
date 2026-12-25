@@ -12,8 +12,14 @@ export const BAUDIOS = 115_200;
 /** Longitud máxima de una línea; lo que la supere se descarta como ruido. */
 export const LONGITUD_MAXIMA_LINEA = 256;
 
-/** Tiempo máximo que la app espera un `ack` antes de reintentar (un solo reintento). */
+/** Tiempo que la app espera un `ack` antes de reintentar (un solo reintento). */
 export const TIMEOUT_ACK_MS = 1_500;
+
+/**
+ * Ventana total de confirmación, desde el primer envío: mientras dura, un `ack` de cualquiera de los
+ * dos envíos confirma la orden (ADR-0019). Valor inicial, por ajustar con mediciones en la placa.
+ */
+export const VENTANA_ACK_MS = 3_000;
 
 /** Ventana total del saludo inicial (el ESP32 puede estar reiniciándose). */
 export const TIEMPO_MAXIMO_SALUDO_MS = 3_000;

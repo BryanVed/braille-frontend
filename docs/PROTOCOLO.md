@@ -23,7 +23,8 @@ ejecutable de su comportamiento.
 ## 2. Convenciones
 
 - `t`: tipo de mensaje (obligatorio en todos).
-- `id`: entero de 0 a 65535 que asigna la app; la respuesta repite el mismo `id`.
+- `id`: entero de 0 a 65535 que asigna la app; la respuesta repite el mismo `id`. La cuenta no se
+  reinicia al reconectar: así, una respuesta atrasada de la conexión anterior no confirma otra orden.
 - `m`: máscara de la celda, entero de 0 a 63. **El bit (i − 1) representa el punto i.**
 
   | Punto | 1   | 2   | 3   | 4   | 5   | 6   |
@@ -62,6 +63,9 @@ ejecutable de su comportamiento.
 
 Códigos de error definidos: `SERVO_TIMEOUT`, `BUSY` (llegó un `cell`/`clear` mientras otro estaba en
 curso), `BAD_MESSAGE` (JSON inválido o campos faltantes), `UNKNOWN_TYPE`.
+
+`BUSY` dice que el firmware no atendió **ese** `id` porque todavía mueve la celda. No dice que la orden
+anterior fallara: su `ack` llega cuando termine (§ 5, Confirmación lenta).
 
 ## 4. Secuencias
 
@@ -116,13 +120,30 @@ desconectado y lo anuncia. El navegador también emite el evento `disconnect` si
 
 ## 5. Tiempos y reglas
 
-| Regla                             | Valor                                                                                    |
-| --------------------------------- | ---------------------------------------------------------------------------------------- |
-| Espera máxima de `ack`            | 1,5 s; la app reintenta **una vez** y luego informa el error                             |
-| Comandos en curso                 | Uno a la vez: la app no envía otro `cell`/`clear` hasta recibir `ack` o agotar el tiempo |
-| Meta de tiempo por signo (RNF-03) | ≤ 1 s desde `cell` hasta `ack`                                                           |
-| Antirrebote de pulsadores         | ~25 ms (en el firmware)                                                                  |
-| Acorde vacío                      | No se envía (`m` siempre ≥ 1)                                                            |
+| Regla                               | Valor                                                                                                                                                       |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Espera de `ack` antes de reintentar | 1,5 s; la app reintenta **una vez**, con otro `id`                                                                                                          |
+| Ventana de confirmación             | 3 s desde el primer envío; luego informa el error. Valor inicial, por ajustar con la placa                                                                  |
+| Comandos en curso                   | Uno a la vez: la app no envía otro `cell`/`clear` hasta que se confirme, falle o se cierre la ventana. El reintento de la misma orden es la única excepción |
+| Meta de tiempo por signo (RNF-04)   | ≤ 1 s desde `cell` hasta `ack`                                                                                                                              |
+| Antirrebote de pulsadores           | ~25 ms (en el firmware)                                                                                                                                     |
+| Acorde vacío                        | No se envía (`m` siempre ≥ 1)                                                                                                                               |
+
+### Confirmación lenta
+
+La app envía una orden dos veces como máximo y conserva los dos `id`. Los tiempos se cuentan desde el
+primer envío (ADR-0019):
+
+| Suceso                                  | Qué hace la app                                                                  |
+| --------------------------------------- | -------------------------------------------------------------------------------- |
+| Pasan 1,5 s sin `ack`                   | Envía el reintento con un `id` nuevo. Si el primero no se cerró, sigue pendiente |
+| `ack` de cualquiera de los dos          | Confirma la orden y cierra ambos                                                 |
+| `BUSY` del primero, antes del reintento | Cierra ese `id`. El reintento sale a los 1,5 s                                   |
+| `BUSY` de uno, con los dos enviados     | Cierra ese `id` y sigue esperando el otro                                        |
+| `BUSY` de los dos                       | Informa el error: no queda nada por confirmar                                    |
+| Otro `err` de cualquiera de los dos     | Cierra ambos e informa el error                                                  |
+| Se cumplen 3 s                          | Cierra ambos e informa el error. Un `ack` posterior se ignora                    |
+| Desconexión o `boot`                    | Cancela ambos y las órdenes en cola. Rige el aviso de conexión                   |
 
 ## 6. Versionado
 
@@ -148,9 +169,10 @@ desconectado y lo anuncia. El navegador también emite el evento `disconnect` si
 
 ## Historial
 
-| Fecha      | Versión      | Cambio                                                                                      |
-| ---------- | ------------ | ------------------------------------------------------------------------------------------- |
-| 2026-09-27 | 1 (borrador) | Primera propuesta                                                                           |
-| 2026-09-30 | 1 (borrador) | `chord`: una tecla soltada antes de presionar otra ya no cuenta                             |
-| 2026-10-07 | 1 (borrador) | Nuevo mensaje `press`: el acorde en curso, para dibujarlo mientras se escribe               |
-| 2026-12-25 | 1 (borrador) | Se describe qué hace la app ante un `boot` con la conexión abierta. Los mensajes no cambian |
+| Fecha      | Versión      | Cambio                                                                                                    |
+| ---------- | ------------ | --------------------------------------------------------------------------------------------------------- |
+| 2026-09-27 | 1 (borrador) | Primera propuesta                                                                                         |
+| 2026-09-30 | 1 (borrador) | `chord`: una tecla soltada antes de presionar otra ya no cuenta                                           |
+| 2026-10-07 | 1 (borrador) | Nuevo mensaje `press`: el acorde en curso, para dibujarlo mientras se escribe                             |
+| 2026-12-25 | 1 (borrador) | Se describe qué hace la app ante un `boot` con la conexión abierta. Los mensajes no cambian               |
+| 2026-12-25 | 1 (borrador) | Confirmación lenta: ventana de 3 s, dos envíos y qué significa `BUSY` (ADR-0019). Los mensajes no cambian |

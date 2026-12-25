@@ -52,13 +52,17 @@ export class FirmwareFalso {
   readonly senales: { dataTerminalReady?: boolean; requestToSend?: boolean }[] = [];
   /** Máscara que "muestra" la celda. */
   celda = 0;
-  /** Cuántas veces llegó un comando mientras otro estaba en curso (debe ser 0). */
+  /**
+   * Cuántas veces llegó un comando mientras otro estaba en curso. Debe ser 0, salvo que el `ack` tarde
+   * más que la espera del reintento: entonces el reintento de la misma orden cuenta 1.
+   */
   solapamientos = 0;
 
   private controlador: ReadableStreamDefaultController<Uint8Array> | null = null;
   private legible: ReadableStream<Uint8Array> | null = null;
   private escribible: WritableStream<Uint8Array> | null = null;
-  private ocupado = false;
+  /** Movimiento en curso de los servos, si lo hay. */
+  private movimiento: ReturnType<typeof setTimeout> | null = null;
   private arrancando = false;
   private presionados = 0;
   private acorde = 0;
@@ -165,9 +169,11 @@ export class FirmwareFalso {
     if (corte < bytes.length) this.controlador.enqueue(bytes.slice(corte));
   }
 
-  /** Simula un reinicio: registro del ROM + `boot`. */
+  /** Simula un reinicio: olvida el movimiento en curso, baja la celda y envía el registro + `boot`. */
   reiniciar(): void {
-    this.ocupado = false;
+    if (this.movimiento) clearTimeout(this.movimiento);
+    this.movimiento = null;
+    this.celda = 0;
     this.arrancando = false;
     this.presionados = 0;
     this.acorde = 0;
@@ -213,17 +219,16 @@ export class FirmwareFalso {
         return;
       case 'cell':
       case 'clear': {
-        if (this.ocupado) {
+        if (this.movimiento) {
           this.solapamientos += 1;
           this.emitir({ t: 'err', id: mensaje.id, code: 'BUSY' });
           return;
         }
         if (!this.o.responderAck) return;
-        this.ocupado = true;
         const destino = mensaje.t === 'cell' ? mensaje.m : 0;
-        setTimeout(() => {
+        this.movimiento = setTimeout(() => {
           this.celda = destino;
-          this.ocupado = false;
+          this.movimiento = null;
           this.emitir({ t: 'ack', id: mensaje.id, ms: this.o.retardoAckMs });
         }, this.o.retardoAckMs);
         return;

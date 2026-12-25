@@ -97,7 +97,7 @@ describe.each(ORDENES)('RF-04: $nombre', ({ boton, aviso, enEscritura }) => {
 
     await usuario.click(screen.getByRole('button', { name: boton }));
 
-    // Timeout de 1,5 s + un reintento de 1,5 s.
+    // Reintento a los 1,5 s; la ventana de confirmación se cierra a los 3 s.
     const fallo = await screen.findByText(/^La celda no respondió:/, {}, { timeout: 6_000 });
     expect(fallo.textContent).toContain('no confirmó a tiempo');
     expect(anuncios.filter((a) => INVITA_A_TOCAR.test(a))).toEqual([]);
