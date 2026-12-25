@@ -42,4 +42,5 @@ Cada `release/*` mueve lo de "Sin publicar" a su versión.
 
 ### Seguridad
 
+- Sin vulnerabilidades altas ni críticas en `pnpm audit`, solo en el lockfile y con versiones compatibles: `cross-spawn` 7.0.6 → 7.1.2 (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f) y `parse5` 8.1.0 → 8.1.1 (GHSA-wp8c-jm64-5g84).
 - Sin vulnerabilidades altas en `pnpm audit`: `zod` 4.6.5 → 4.6.7 (GHSA-mrhx-c7xc-m3w5) y `vite` 8.3.1 → 8.3.7, ambas parches. Las transitivas `zod` (peer de `eslint-plugin-react-hooks`) y `source-map-js` (de `magicast`) se fuerzan con `overrides` en `pnpm-workspace.yaml`, limitados a los rangos vulnerables.
