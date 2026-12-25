@@ -17,9 +17,10 @@ archivo en el mismo PR. Lo personal va en CLAUDE.local.md (no versionado). -->
 - **Errores que importan:** espejo (1↔4, 2↔5, 3↔6), punto faltante y punto sobrante.
 - **Validación pedagógica:** los signos y el contenido los validan los tiflólogos. No se decide
   nada sobre signos o pedagogía solo desde el código; ante la duda, preguntar.
-- Metas clave: WCAG 2.2 AA (RNF-01), sonido de acierto o error ≤ 100 ms tras soltar el acorde
-  (RNF-02), celda posicionada ≤ 1 s (RNF-03), desconexión detectada (RNF-09: cable retirado al instante; dispositivo que calla, ~5,5 s por el latido), cobertura ≥ 80 %
-  en `braille-core` (RNF-10).
+- Metas clave: WCAG 2.2 AA (RNF-01); celda confirmada ≤ 1 s y sonido de una pulsación ≤ 100 ms, valor
+  por revisar (RNF-04); desconexión detectada (RNF-09: cable retirado al instante; dispositivo que
+  calla, ~5,5 s por el latido); pruebas automatizadas en cada componente (RNF-07), con cobertura
+  ≥ 80 % en `braille-core` (umbral de `vitest.config.ts`).
 
 ## Etapa actual: versión de prueba
 
@@ -94,9 +95,10 @@ cambio por terminado, correr esos cinco en ese orden.
 ## Accesibilidad (requisito, no adorno)
 
 - Meta WCAG 2.2 AA; la Resolución 1519 de 2020 exige como mínimo WCAG 2.1 AA.
-- **Una sola voz:** todo anuncio va a la región `role="status"` `aria-live="polite"` de la app. No
-  usar `speechSynthesis` mientras haya lector de pantalla; la voz propia es solo para un futuro
-  modo autónomo (hoy no existe).
+- **Una sola voz a la vez (ADR-0014):** la persona elige entre dos modos equivalentes, lector de
+  pantalla (región `role="status"` `aria-live="polite"` de la app) y voz del sitio
+  (`speechSynthesis`), y nunca suenan los dos. Hoy solo existe el primero: todo anuncio va a esa
+  región y no se usa `speechSynthesis` hasta construir RF-18.
 - Las teclas F D S J K L solo se capturan dentro del área con `role="application"`; fuera de ella
   pertenecen a la navegación rápida de NVDA y JAWS. El bloque `eslint-disable` de `jsx-a11y`
   alrededor de esa área es intencional: no quitarlo ni ampliarlo.
@@ -154,8 +156,8 @@ cambio por terminado, correr esos cinco en ese orden.
   `feature/RF-xx-descripcion` desde `develop`; las tareas sin RF, en `chore/`, `docs/`, `ci/` o
   `fix/`. `release/X.Y.Z` y `hotfix/X.Y.Z` se integran en `main` y en `develop`.
 - _Conventional Commits_ en español con `(RF-xx)`; tipos y alcances en
-  `.github/workflows/pr-title.yml`. Todo cambio entra por PR a `develop`, revisado por el otro
-  integrante, con el CI en verde y squash merge. Sin enlaces de sesión en commits ni PRs.
+  `.github/workflows/pr-title.yml`. Todo cambio entra por PR a `develop`, con el CI en verde y
+  squash merge; la aprobación del otro integrante es opcional. Sin enlaces de sesión en commits ni PRs.
 - Entorno: Windows con PowerShell, finales de línea LF. Si turbo reporta
   `recursive_turbo_invocations`, falta `pnpm-workspace.yaml` o `turbo.json`.
 
@@ -167,26 +169,18 @@ cambio por terminado, correr esos cinco en ese orden.
 - Si el backend necesita `braille-core`, se publica como paquete privado en GitHub Packages; no se
   copia.
 
-## Diferencias con la propuesta (`../braille-web/CLAUDE.md`)
+## Diferencias con la propuesta del espacio de trabajo
 
-Registrarlas aquí no cambia ni el código ni la propuesta. Las que tocan arquitectura o el contrato
-con el dispositivo exigen un ADR para resolverse.
+ADR-0006, ADR-0007 y ADR-0008 ya resolvieron la forma del repositorio, el puerto del dispositivo,
+el dominio Braille y la ubicación del firmware; el protocolo se rige por `docs/PROTOCOLO.md`.
+Registrar las que siguen no cambia ni el código ni la propuesta. Las que tocan arquitectura o el
+contrato con el dispositivo exigen un ADR para resolverse.
 
-| Tema                     | Propuesta (`braille-web` y docs del espacio de trabajo)                 | Código actual                                                                 |
-| ------------------------ | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Forma del repositorio    | Una app Vite con `src/app`, `features/*`, `shared/*`                    | Monorepo pnpm + turbo: `apps/web` + 3 paquetes                                |
-| Gestor de paquetes       | npm (`npm run …`)                                                       | pnpm (`npm` no se usa)                                                        |
-| Interfaz del dispositivo | `BrailleDevice` en `features/device`                                    | `DispositivoBraille` en `packages/device`                                     |
-| Dominio Braille          | `shared/braille`; datos canónicos desde la API (ADR-0006)               | `packages/braille-core` con tabla propia de 45 signos                         |
-| Protocolo serial         | `docs/arquitectura/protocolo-serial.md`: `{"tipo":…}`, `servos_listos`  | `docs/PROTOCOLO.md`: NDJSON `{"t":…}`, `cell`/`ack`, `press`                  |
-| Firmware                 | Carpeta `hardware/` o repo propio (ADR-0007 propuesto)                  | `firmware/` dentro de este repositorio                                        |
-| Narración                | Guion por claves en `features/narration` + Web Speech API + `aria-live` | Textos en `App.tsx`; solo `aria-live`, sin Web Speech                         |
-| Escritura                | Modos formación/simultáneo y orientación pizarra/Perkins (ADR-0005)     | Solo acorde simultáneo; sin modos ni orientaciones                            |
-| Cliente de la API        | `shared/api` con tipos de `npm run api:types`                           | No existe                                                                     |
-| Pruebas de interfaz      | Testing Library + axe; dispositivo falso en `src/test/`                 | Testing Library + axe en `apps/web/test/`; doble en `@braille/device/pruebas` |
-| Comandos                 | `test:watch`, `api:types`, `preview` en la raíz                         | No existen en la raíz                                                         |
-| Identificadores          | En inglés (CLAUDE.md raíz)                                              | En español                                                                    |
-
-## Problemas conocidos
-
-- `.vscode/` en la raíz no está versionado ni ignorado (aparece en `git status`).
+| Tema                | Propuesta (`braille-web` y docs del espacio de trabajo)                          | Código actual                                                                 |
+| ------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Gestor de paquetes  | npm (`npm run …`)                                                                | pnpm (`npm` no se usa)                                                        |
+| Narración           | Dos modos equivalentes con un guion central (ADR-0014, RF-18)                    | Textos en `App.tsx`; solo `aria-live`, sin voz del sitio                      |
+| Escritura           | Modos formación/simultáneo y orientación pizarra/directa (sin espejo) (ADR-0005) | Solo acorde simultáneo; sin modos ni orientaciones                            |
+| Cliente de la API   | `shared/api` con tipos de `npm run api:types`                                    | No existe                                                                     |
+| Pruebas de interfaz | Testing Library + axe; dispositivo falso en `src/test/`                          | Testing Library + axe en `apps/web/test/`; doble en `@braille/device/pruebas` |
+| Comandos            | `test:watch`, `api:types`, `preview` en la raíz                                  | No existen en la raíz                                                         |
