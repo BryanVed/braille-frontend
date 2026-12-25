@@ -156,8 +156,8 @@ cambio por terminado, correr esos cinco en ese orden.
   `feature/RF-xx-descripcion` desde `develop`; las tareas sin RF, en `chore/`, `docs/`, `ci/` o
   `fix/`. `release/X.Y.Z` y `hotfix/X.Y.Z` se integran en `main` y en `develop`.
 - _Conventional Commits_ en español con `(RF-xx)`; tipos y alcances en
-  `.github/workflows/pr-title.yml`. Todo cambio entra por PR a `develop`, revisado por el otro
-  integrante, con el CI en verde y squash merge. Sin enlaces de sesión en commits ni PRs.
+  `.github/workflows/pr-title.yml`. Todo cambio entra por PR a `develop`, con el CI en verde y
+  squash merge; la aprobación del otro integrante es opcional. Sin enlaces de sesión en commits ni PRs.
 - Entorno: Windows con PowerShell, finales de línea LF. Si turbo reporta
   `recursive_turbo_invocations`, falta `pnpm-workspace.yaml` o `turbo.json`.
 
@@ -176,11 +176,11 @@ el dominio Braille y la ubicación del firmware; el protocolo se rige por `docs/
 Registrar las que siguen no cambia ni el código ni la propuesta. Las que tocan arquitectura o el
 contrato con el dispositivo exigen un ADR para resolverse.
 
-| Tema                | Propuesta (`braille-web` y docs del espacio de trabajo)             | Código actual                                                                 |
-| ------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Gestor de paquetes  | npm (`npm run …`)                                                   | pnpm (`npm` no se usa)                                                        |
-| Narración           | Dos modos equivalentes con un guion central (ADR-0014, RF-18)       | Textos en `App.tsx`; solo `aria-live`, sin voz del sitio                      |
-| Escritura           | Modos formación/simultáneo y orientación pizarra/Perkins (ADR-0005) | Solo acorde simultáneo; sin modos ni orientaciones                            |
-| Cliente de la API   | `shared/api` con tipos de `npm run api:types`                       | No existe                                                                     |
-| Pruebas de interfaz | Testing Library + axe; dispositivo falso en `src/test/`             | Testing Library + axe en `apps/web/test/`; doble en `@braille/device/pruebas` |
-| Comandos            | `test:watch`, `api:types`, `preview` en la raíz                     | No existen en la raíz                                                         |
+| Tema                | Propuesta (`braille-web` y docs del espacio de trabajo)                          | Código actual                                                                 |
+| ------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Gestor de paquetes  | npm (`npm run …`)                                                                | pnpm (`npm` no se usa)                                                        |
+| Narración           | Dos modos equivalentes con un guion central (ADR-0014, RF-18)                    | Textos en `App.tsx`; solo `aria-live`, sin voz del sitio                      |
+| Escritura           | Modos formación/simultáneo y orientación pizarra/directa (sin espejo) (ADR-0005) | Solo acorde simultáneo; sin modos ni orientaciones                            |
+| Cliente de la API   | `shared/api` con tipos de `npm run api:types`                                    | No existe                                                                     |
+| Pruebas de interfaz | Testing Library + axe; dispositivo falso en `src/test/`                          | Testing Library + axe en `apps/web/test/`; doble en `@braille/device/pruebas` |
+| Comandos            | `test:watch`, `api:types`, `preview` en la raíz                                  | No existen en la raíz                                                         |
