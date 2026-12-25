@@ -5,7 +5,13 @@ import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { signoPorId } from '@braille/core';
 import { App } from '../src/App';
-import { ESPERA, conectarDispositivo, puertoFalso, simularSerial } from './ayudas';
+import {
+  ESPERA,
+  completarLectura,
+  conectarDispositivo,
+  puertoFalso,
+  simularSerial,
+} from './ayudas';
 
 afterEach(() => {
   cleanup();
@@ -55,13 +61,14 @@ describe('RF-05: letra o signo', () => {
 
   it('"Mostrar en la celda" levanta la letra que se pide en el ejercicio', async () => {
     const { usuario, falso } = await montarConDispositivo();
+    await completarLectura(usuario); // la escritura se abre al terminar la lectura (RF-48)
 
     await usuario.click(screen.getByRole('button', { name: 'Mostrar en la celda' }));
-    await usuario.selectOptions(screen.getByLabelText('Letra que se dicta'), 'm');
+    await usuario.selectOptions(screen.getByLabelText('Letra que se dicta'), 'd');
     await usuario.click(screen.getByRole('button', { name: 'Mostrar en la celda' }));
 
-    await vi.waitFor(() => expect(movimientos(falso)).toEqual([1, 13]), ESPERA); // a y m
-  });
+    await vi.waitFor(() => expect(movimientos(falso).slice(10)).toEqual([1, 25]), ESPERA); // a y d
+  }, 20_000);
 });
 
 describe('RF-05: punto suelto', () => {

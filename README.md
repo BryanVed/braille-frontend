@@ -17,7 +17,7 @@ el software.
 ```text
 braille-frontend/
 ├─ apps/
-│  └─ web/                  PWA (Vite + React). Hoy: demo de integración de la serie a–j
+│  └─ web/                  PWA (Vite + React). Hoy: demo de los módulos 1 a 3 por series
 ├─ packages/
 │  ├─ braille-core/         Celda, tabla de signos, traducción y evaluación de errores
 │  ├─ protocol/             Contrato app ↔ ESP32: esquemas Zod, NDJSON y tiempos
@@ -62,7 +62,8 @@ Para un solo paquete: `pnpm --filter @braille/core test`.
 ## Probar la demo
 
 1. `pnpm dev` y abrir http://localhost:5173 en Chrome o Edge.
-2. **Sin dispositivo:** enfocar el área de escritura y escribir con F, D, S (puntos 1, 2, 3) y
+2. **Sin dispositivo:** presentar las 10 letras del módulo 1 para abrir la escritura; luego enfocar
+   el área de escritura y escribir con F, D, S (puntos 1, 2, 3) y
    J, K, L (puntos 4, 5, 6); el acorde se confirma al soltar todas las teclas. También sirve la
    celda virtual.
 3. **Con dispositivo:** cargar el firmware (`firmware/README.md`), **cerrar el monitor serie** de

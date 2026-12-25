@@ -8,11 +8,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
 import {
   ESPERA,
+  MASCARAS_A_J,
   NOMBRE_BOTON_RECONECTAR,
+  completarLectura,
   conectarDispositivo,
   puertoFalso,
   simularSerial,
 } from './ayudas';
+
+// Hasta terminar la lectura del módulo no hay escritura (RF-48): estas pruebas la recorren antes.
+vi.setConfig({ testTimeout: 20_000 });
 
 const PRESENTAR = 'Presentar la letra';
 const SIGUIENTE = 'Siguiente letra';
@@ -136,32 +141,32 @@ describe('RF-07: tecla Repetir del dispositivo', () => {
   });
 
   it('tras escribir, repite la instrucción de escritura y no mueve la celda', async () => {
-    const { usuario, falso, anuncios } = await montar();
-    await presentar(usuario, anuncios);
+    const { usuario, falso } = await montar();
+    await completarLectura(usuario);
     escribirConPulsadores(falso, [1]); // la a: acierto
     await screen.findByText(/Ahora escribe la be\.$/, {}, ESPERA);
-    await esperarCell(falso, 2); // el eco de lo escrito
+    await esperarCell(falso, 11); // el eco de lo escrito
 
     pulsarRepetir(falso);
 
     await screen.findByText('Escribe la be.', {}, ESPERA);
     await new Promise((r) => setTimeout(r, 100));
-    expect(mascaras(falso)).toEqual([1, 1]);
+    expect(mascaras(falso)).toEqual([...MASCARAS_A_J, 1]);
   });
 
-  it('sin haber presentado nada, repite la instrucción de escritura', async () => {
+  it('sin haber presentado nada, repite qué falta y no mueve la celda (RF-48)', async () => {
     const { falso } = await montar();
 
     pulsarRepetir(falso);
 
-    await screen.findByText('Escribe la a.', {}, ESPERA);
+    await screen.findByText('Módulo 1, Serie 1. Faltan 10 letras por presentar.', {}, ESPERA);
     await new Promise((r) => setTimeout(r, 100));
     expect(mascaras(falso)).toEqual([]);
   });
 
   it('tras reconectar, repite lo último narrado: la instrucción de escritura', async () => {
-    const { usuario, falso, anuncios } = await montar();
-    await presentar(usuario, anuncios);
+    const { usuario, falso } = await montar();
+    await completarLectura(usuario);
     falso.desconectarCable();
     await screen.findByText(AVISO_DESCONEXION, {}, ESPERA);
     await usuario.click(screen.getByRole('button', { name: NOMBRE_BOTON_RECONECTAR }));
@@ -171,19 +176,22 @@ describe('RF-07: tecla Repetir del dispositivo', () => {
 
     await screen.findByText('Escribe la a.', {}, ESPERA);
     await new Promise((r) => setTimeout(r, 100));
-    expect(mascaras(falso)).toEqual([1]);
+    expect(mascaras(falso)).toHaveLength(10);
   });
 
-  it('tras cambiar de serie, repite la instrucción de escritura de la serie nueva', async () => {
-    const { usuario, falso, anuncios } = await montar();
-    await presentar(usuario, anuncios);
-    await usuario.click(screen.getByRole('radio', { name: /Serie 2/ }));
-    await screen.findByText(/^Serie 2:/, {}, ESPERA);
+  it('tras cambiar de módulo, repite la instrucción del módulo nuevo', async () => {
+    const { usuario, falso } = await montar();
+    await completarLectura(usuario);
+    MASCARAS_A_J.forEach((m) => falso.emitir({ t: 'chord', m }));
+    await screen.findByText(/Se abrió el módulo 2/, {}, ESPERA);
+    await esperarCell(falso, 20); // 10 presentaciones y 10 ecos
+    await usuario.click(screen.getByRole('button', { name: /^Módulo 2/ }));
+    await screen.findByText(/^Módulo 2, Serie 2: /, {}, ESPERA);
 
     pulsarRepetir(falso);
 
-    await screen.findByText('Escribe la ka.', {}, ESPERA);
-    expect(mascaras(falso)).toEqual([1]);
+    await screen.findByText('Módulo 2, Serie 2. Faltan 10 letras por presentar.', {}, ESPERA);
+    expect(mascaras(falso)).toHaveLength(20);
   });
 });
 

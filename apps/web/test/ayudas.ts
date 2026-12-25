@@ -45,3 +45,47 @@ export async function conectarDispositivo(usuario: Usuario) {
   await usuario.click(screen.getByRole('button', { name: NOMBRE_BOTON_CONECTAR }));
   await screen.findByText(/^Dispositivo listo\./, {}, ESPERA);
 }
+
+/** Máscaras del módulo 1 escritas a mano, en orden de enseñanza (a–j). */
+export const MASCARAS_A_J = [1, 3, 9, 25, 17, 11, 27, 19, 10, 26];
+
+/**
+ * Presenta `cuantas` letras seguidas desde la actual, que es la número `desde`, y espera la
+ * narración de cada una. Queda en la última que presentó.
+ */
+export async function presentarLetras(usuario: Usuario, cuantas: number, desde = 1) {
+  for (let i = 0; i < cuantas; i += 1) {
+    if (i > 0) await usuario.click(screen.getByRole('button', { name: 'Siguiente letra' }));
+    await usuario.click(screen.getByRole('button', { name: 'Presentar la letra' }));
+    await screen.findByText(new RegExp(`^Letra ${desde + i} de \\d+\\. Toque`), {}, ESPERA);
+  }
+}
+
+/** Espera a que el firmware falso reciba la orden `cell` número `n` (desde 1) y la devuelve. */
+export async function esperarOrdenCell(falso: FirmwareFalso, n: number) {
+  return vi.waitFor(() => {
+    const orden = falso.recibidos.filter((m) => m.t === 'cell')[n - 1];
+    if (!orden) throw new Error(`Todavía no llega el cell ${n}.`);
+    return orden;
+  }, ESPERA);
+}
+
+/** Como `presentarLetras`, con un firmware que no confirma: el `ack` de cada letra va a mano. */
+export async function presentarLetrasConfirmando(
+  usuario: Usuario,
+  falso: FirmwareFalso,
+  cuantas: number,
+) {
+  for (let n = 1; n <= cuantas; n += 1) {
+    if (n > 1) await usuario.click(screen.getByRole('button', { name: 'Siguiente letra' }));
+    await usuario.click(screen.getByRole('button', { name: 'Presentar la letra' }));
+    falso.emitir({ t: 'ack', id: (await esperarOrdenCell(falso, n)).id, ms: 5 });
+    await screen.findByText(new RegExp(`^Letra ${n} de \\d+\\. Toque`), {}, ESPERA);
+  }
+}
+
+/** Presenta las 10 letras del módulo 1: hasta entonces no hay escritura (RF-48). */
+export async function completarLectura(usuario: Usuario) {
+  await presentarLetras(usuario, 10);
+  await screen.findByRole('application', {}, ESPERA);
+}
