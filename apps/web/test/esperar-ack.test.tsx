@@ -6,11 +6,16 @@ import { App } from '../src/App';
 import {
   ESPERA,
   conectarDispositivo,
+  esperarOrdenCell,
+  presentarLetrasConfirmando,
   puertoFalso,
   registrarAnuncios,
   simularSerial,
   type Usuario,
 } from './ayudas';
+
+// Hasta terminar la lectura del módulo no hay escritura (RF-48): estas pruebas la recorren antes.
+vi.setConfig({ testTimeout: 20_000 });
 
 /**
  * Tiempo que tarda el firmware falso en confirmar con `ack`: lento de verdad, pero menor que el
@@ -27,16 +32,19 @@ const ORDENES = [
     nombre: 'Levantar en la celda',
     boton: 'Levantar en la celda',
     aviso: /Ya puedes tocar la celda\.$/,
+    enEscritura: false,
   },
   {
     nombre: 'Mostrar en la celda',
     boton: 'Mostrar en la celda',
     aviso: /Tócala y luego escríbela\.$/,
+    enEscritura: true,
   },
   {
     nombre: 'Levantar el punto 4',
     boton: 'Levantar el punto 4',
     aviso: /^Punto 4\. Ya puedes tocar la celda\./,
+    enEscritura: false,
   },
 ] as const;
 
@@ -45,11 +53,20 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function montarYConectar(opciones: Parameters<typeof puertoFalso>[0], usuario: Usuario) {
+/** Con `enEscritura` recorre antes la lectura: exige `responderAck: false`. */
+async function montarYConectar(
+  opciones: Parameters<typeof puertoFalso>[0],
+  usuario: Usuario,
+  enEscritura = false,
+) {
   const { falso, puerto } = puertoFalso(opciones);
   simularSerial(() => Promise.resolve(puerto));
   render(<App />);
   await conectarDispositivo(usuario);
+  if (enEscritura) {
+    await presentarLetrasConfirmando(usuario, falso, 10);
+    falso.recibidos.length = 0;
+  }
   return { falso, anuncios: registrarAnuncios(screen.getByRole('status')) };
 }
 
@@ -57,21 +74,26 @@ const esperarMs = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const celdaEsperada = () =>
   screen.getByText(/^Todavía no se ha levantado nada con este dispositivo\./);
 
-describe.each(ORDENES)('RF-04: $nombre', ({ boton, aviso }) => {
+describe.each(ORDENES)('RF-04: $nombre', ({ boton, aviso, enEscritura }) => {
   it('no invita a tocar antes del ack y sí después', async () => {
     const usuario = userEvent.setup();
-    const { anuncios } = await montarYConectar({ retardoAckMs: RETARDO_ACK_MS }, usuario);
+    const { falso, anuncios } = await montarYConectar(
+      enEscritura ? { responderAck: false } : { retardoAckMs: RETARDO_ACK_MS },
+      usuario,
+      enEscritura,
+    );
 
     await usuario.click(screen.getByRole('button', { name: boton }));
     await esperarMs(RETARDO_ACK_MS / 2);
     expect(anuncios.filter((a) => INVITA_A_TOCAR.test(a))).toEqual([]);
+    if (enEscritura) falso.emitir({ t: 'ack', id: (await esperarOrdenCell(falso, 1)).id, ms: 5 });
 
     await screen.findByText(aviso, {}, ESPERA);
   });
 
   it('si el firmware nunca confirma, no invita a tocar y explica el fallo', async () => {
     const usuario = userEvent.setup();
-    const { anuncios } = await montarYConectar({ responderAck: false }, usuario);
+    const { anuncios } = await montarYConectar({ responderAck: false }, usuario, enEscritura);
 
     await usuario.click(screen.getByRole('button', { name: boton }));
 
@@ -79,11 +101,15 @@ describe.each(ORDENES)('RF-04: $nombre', ({ boton, aviso }) => {
     const fallo = await screen.findByText(/^La celda no respondió:/, {}, { timeout: 6_000 });
     expect(fallo.textContent).toContain('no confirmó a tiempo');
     expect(anuncios.filter((a) => INVITA_A_TOCAR.test(a))).toEqual([]);
-  }, 10_000);
+  }, 20_000);
 
   it('si el firmware responde con un error, no invita a tocar y lo explica', async () => {
     const usuario = userEvent.setup();
-    const { falso, anuncios } = await montarYConectar({ responderAck: false }, usuario);
+    const { falso, anuncios } = await montarYConectar(
+      { responderAck: false },
+      usuario,
+      enEscritura,
+    );
 
     await usuario.click(screen.getByRole('button', { name: boton }));
     const orden = await vi.waitFor(() => {
@@ -116,16 +142,16 @@ describe('RF-04: texto de la celda', () => {
 describe('RF-04: retroalimentación al escribir', () => {
   it('no espera al ack de la celda y no invita a tocar', async () => {
     const usuario = userEvent.setup();
-    // Un ack lento de verdad (1 s, menor que el timeout de 1,5 s): con máquina cargada, la
-    // retroalimentación puede tardar más de 300 ms en aparecer.
-    const { falso, anuncios } = await montarYConectar({ retardoAckMs: 1_000 }, usuario);
+    // El `ack` del eco se envía a mano: la retroalimentación tiene que salir antes.
+    const { falso, anuncios } = await montarYConectar({ responderAck: false }, usuario, true);
 
     falso.emitir({ t: 'chord', m: 2 }); // la letra pedida es la a (punto 1): se escribe mal
-    const retroalimentacion = await screen.findByText(/Intenta de nuevo/, {}, ESPERA);
+    await screen.findByText(/Intenta de nuevo/, {}, ESPERA);
 
-    expect(retroalimentacion).toBeTruthy();
-    expect(falso.celda).toBe(0); // todavía no llegó el ack del eco
-    await vi.waitFor(() => expect(falso.celda).toBe(2), ESPERA);
+    const eco = await esperarOrdenCell(falso, 1);
+    expect(eco).toMatchObject({ m: 2 });
+    falso.emitir({ t: 'ack', id: eco.id, ms: 5 });
+    await esperarMs(200);
     expect(anuncios.filter((a) => INVITA_A_TOCAR.test(a))).toEqual([]);
   });
 });

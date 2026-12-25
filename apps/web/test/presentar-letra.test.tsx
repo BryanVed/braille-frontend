@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
 import {
   ESPERA,
+  completarLectura,
   conectarDispositivo,
   puertoFalso,
   registrarAnuncios,
@@ -45,8 +46,11 @@ describe('RF-06: presentar la letra', () => {
     await screen.findByText('Letra 1 de 10. Toque la celda. Esta es la a.', {}, ESPERA);
     expect(mascaras(falso)).toEqual([1]);
     expect(screen.queryByText(/Correcto|Escribiste|Intenta/)).toBeNull();
-    expect(screen.getByText('la a').tagName).toBe('STRONG'); // el ejercicio de escritura no cambia
-  });
+
+    // Presentar no avanza el ejercicio de escritura, que se abre al terminar la lectura (RF-48).
+    await completarLectura(usuario);
+    expect(screen.getByText('la a').tagName).toBe('STRONG');
+  }, 20_000);
 
   it('con figura describe la forma y no menciona puntos', async () => {
     const { usuario, falso } = await montar();
@@ -111,12 +115,12 @@ describe('RF-06: siguiente letra', () => {
     expect(mascaras(falso)).toEqual([3]); // b = puntos 1 y 2
   });
 
-  it('tras la última letra de la serie vuelve a la primera y lo dice', async () => {
+  it('tras la última letra del módulo vuelve a la primera y lo dice', async () => {
     const { usuario, falso } = await montar();
     for (let i = 0; i < 9; i += 1) await usuario.click(boton(SIGUIENTE)); // llega a la j
 
     await usuario.click(boton(SIGUIENTE));
-    await screen.findByText('Volviste a la primera letra de la serie. Letra 1 de 10.', {}, ESPERA);
+    await screen.findByText('Volviste a la primera letra del módulo. Letra 1 de 10.', {}, ESPERA);
     await usuario.click(boton(PRESENTAR));
 
     await vi.waitFor(() => expect(mascaras(falso)).toEqual([1]), ESPERA);

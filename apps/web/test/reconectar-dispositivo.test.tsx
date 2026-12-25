@@ -5,13 +5,19 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
 import {
   ESPERA,
+  MASCARAS_A_J,
   NOMBRE_BOTON_RECONECTAR,
+  completarLectura,
   conectarDispositivo,
+  presentarLetras,
   puertoFalso,
   registrarAnuncios,
   simularSerial,
   type Usuario,
 } from './ayudas';
+
+// Hasta terminar la lectura del módulo no hay escritura (RF-48): estas pruebas la recorren antes.
+vi.setConfig({ testTimeout: 20_000 });
 
 const AVISO_DESCONEXION = /^Se desconectó el dispositivo\./;
 
@@ -74,6 +80,7 @@ describe('RF-02: aviso de desconexión', () => {
     simularSerial(() => Promise.resolve(puerto));
     render(<App />);
     await conectarDispositivo(usuario);
+    await completarLectura(usuario);
     falso.presionarPunto(1);
     await screen.findByText(/^Escribiendo con el dispositivo/);
 
@@ -85,12 +92,17 @@ describe('RF-02: aviso de desconexión', () => {
 });
 
 describe('RF-02: reconectar', () => {
-  it('conserva la serie y la letra del ejercicio', async () => {
+  it('conserva el módulo y la letra del ejercicio', async () => {
     const usuario = userEvent.setup();
     const { falso, puerto } = puertoFalso();
     simularSerial(() => Promise.resolve(puerto), [puerto]);
     render(<App />);
     await conectarDispositivo(usuario);
+    await completarLectura(usuario);
+    MASCARAS_A_J.forEach((m) => falso.emitir({ t: 'chord', m }));
+    await screen.findByText(/Se abrió el módulo 2/, {}, ESPERA);
+    await usuario.click(screen.getByRole('button', { name: /^Módulo 2/ }));
+    await presentarLetras(usuario, 10);
     await usuario.selectOptions(screen.getByLabelText('Letra que se dicta'), 'm');
     falso.desconectarCable();
     await screen.findByText(AVISO_DESCONEXION, {}, ESPERA);
@@ -98,7 +110,7 @@ describe('RF-02: reconectar', () => {
     await usuario.click(screen.getByRole('button', { name: NOMBRE_BOTON_RECONECTAR }));
 
     await screen.findByText(/^Dispositivo listo\. Escribe la eme\./, {}, ESPERA);
-    expect((screen.getByRole('radio', { name: /Serie 2/ }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByRole('button', { current: true }).textContent).toMatch(/^Módulo 2,/);
   });
 
   it('con un solo puerto autorizado no abre el selector', async () => {
@@ -153,7 +165,10 @@ describe('RF-02: reconectar', () => {
     const { falso, puerto } = puertoFalso();
     simularSerial(() => Promise.resolve(puerto), [puerto]);
     render(<App />);
-    await conectarYDesconectar(usuario, () => falso.desconectarCable());
+    await conectarDispositivo(usuario);
+    await completarLectura(usuario);
+    falso.desconectarCable();
+    await screen.findByText(AVISO_DESCONEXION, {}, ESPERA);
 
     await usuario.click(screen.getByRole('button', { name: NOMBRE_BOTON_RECONECTAR }));
     await screen.findByText(/^Dispositivo listo\./, {}, ESPERA);

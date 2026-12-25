@@ -33,7 +33,7 @@ const encabezados = () =>
   }));
 
 describe('distribución de la pantalla', () => {
-  it('en desarrollo hay tres zonas en este orden: Aprender, Practicar y Herramientas de prueba', async () => {
+  it('en desarrollo, tras los módulos hay tres zonas en este orden: Aprender, Practicar y Herramientas de prueba', async () => {
     await esperarPantallaLista(true);
 
     const zonas = encabezados()
@@ -42,6 +42,7 @@ describe('distribución de la pantalla', () => {
 
     expect(zonas).toEqual([
       'Dispositivo',
+      'Módulos',
       'Aprender: lectura',
       'Practicar: escritura',
       'Herramientas de prueba',

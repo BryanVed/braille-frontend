@@ -9,6 +9,7 @@ import {
   ESPERA,
   NOMBRE_BOTON_CONECTAR,
   NOMBRE_BOTON_RECONECTAR,
+  completarLectura,
   conectarDispositivo,
   puertoFalso,
   registrarAnuncios,
@@ -82,7 +83,9 @@ describe('RF-34: al entrar', () => {
 
     expect(screen.getByRole('region', { name: 'Presentación de letras' })).toBeTruthy();
     expect(screen.getByRole('region', { name: 'Escritura' })).toBeTruthy();
-    expect(screen.getByRole('status').textContent).toMatch(/^Dispositivo listo\. Escribe la a\./);
+    expect(screen.getByRole('status').textContent).toMatch(
+      /^Dispositivo listo\. Módulo 1, Serie 1\./,
+    );
   });
 
   it('si la conexión falla no cae al simulador y deja volver a intentar', async () => {
@@ -151,18 +154,19 @@ describe('RF-34: si se pierde el dispositivo', () => {
     expect(screen.getByRole('status').textContent).toBe(DESCONEXION);
   });
 
-  it('al reconectar vuelve la práctica con la misma serie y letra y el foco en el área', async () => {
+  it('al reconectar vuelve la práctica con el mismo módulo y letra y el foco en el área', async () => {
     const { usuario, falso } = await conectarYPerder();
-    await usuario.selectOptions(screen.getByLabelText('Letra que se dicta'), 'm');
+    await completarLectura(usuario);
+    await usuario.selectOptions(screen.getByLabelText('Letra que se dicta'), 'd');
     falso.desconectarCable();
     await screen.findByText(DESCONEXION, {}, ESPERA);
 
     await usuario.click(screen.getByRole('button', { name: NOMBRE_BOTON_RECONECTAR }));
 
-    await screen.findByText(/^Dispositivo listo\. Escribe la eme\./, {}, ESPERA);
-    expect((screen.getByRole('radio', { name: /Serie 2/ }) as HTMLInputElement).checked).toBe(true);
+    await screen.findByText(/^Dispositivo listo\. Escribe la de\./, {}, ESPERA);
+    expect(screen.getByRole('button', { current: true }).textContent).toMatch(/^Módulo 1,/);
     expect(document.activeElement).toBe(screen.getByRole('application'));
-  });
+  }, 20_000);
 });
 
 describe('RF-34: modo de desarrollo', () => {
