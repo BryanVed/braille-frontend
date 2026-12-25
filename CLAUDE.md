@@ -43,7 +43,7 @@ Arduino, ArduinoJson 7 y ESP32Servo 3.
 ```text
 apps/web/                 @braille/web: Vite + React; App.tsx (pantalla única), estilos.css, main.tsx
 packages/
-├── braille-core/         @braille/core: celda.ts, tabla.ts (45 signos), traduccion.ts, evaluacion.ts, presentacion.ts
+├── braille-core/         @braille/core: celda.ts, tabla.ts (45 signos), modulos.ts, traduccion.ts, evaluacion.ts, presentacion.ts
 │   └── test/             Pruebas, oráculo independiente (referencia.ts) y umbral de cobertura 80 %
 ├── protocol/             @braille/protocol: mensajes.ts (Zod), codec.ts (NDJSON), constantes.ts, ejemplos.ts
 └── device/               @braille/device: puerto.ts (DispositivoBraille), simulador.ts, web-serial.ts,
