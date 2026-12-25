@@ -11,7 +11,6 @@ import {
   PUNTOS,
   TABLA,
   describirEvaluacion,
-  describirPresentacion,
   describirPuntos,
   escrituraHabilitada,
   esLetra,
@@ -26,7 +25,6 @@ import {
   registrarAcierto,
   registrarPresentacion,
   signoPorId,
-  signoPorMascara,
   signosDeSerie,
   type Mascara,
   type Modulo,
@@ -51,6 +49,8 @@ import {
   type PuertoSerie,
 } from '@braille/device';
 import { ListaModulos } from './ListaModulos';
+import * as guion from './narracion/guion';
+import type { OrigenAcorde, SituacionDelEjercicio } from './narracion/guion';
 import { PresentacionLetras } from './PresentacionLetras';
 
 /**
@@ -66,15 +66,6 @@ const SERIES: readonly { serie: Serie; rango: string }[] = [
   { serie: 2, rango: 'k–t' },
   { serie: 3, rango: 'u–z' },
 ];
-
-/** Lo que se anuncia al verificar el dispositivo (RF-34). Están escritos para ser escuchados. */
-const MENSAJE_SIN_DISPOSITIVO =
-  'No hay un dispositivo conectado. Conecta el cable USB y activa «Conectar dispositivo por USB». Si no funciona, pide ayuda a tu tutor.';
-const MENSAJE_SIN_WEB_SERIAL =
-  'Este navegador no permite usar el dispositivo. Abre el sitio en Chrome o Edge de escritorio, o pide ayuda a tu tutor.';
-const MENSAJE_DESCONEXION =
-  'Se desconectó el dispositivo. Revisa el cable y activa «Reconectar». Tu ejercicio sigue donde lo dejaste.';
-const MENSAJE_ACTUALIZACION = 'El dispositivo necesita una actualización. Pide ayuda a tu tutor.';
 
 /**
  * Al cargar la página NVDA está leyendo el título y descarta un aviso de la región en vivo que
@@ -118,8 +109,6 @@ const GRUPOS_DE_SIGNOS: readonly GrupoDeSignos[] = [
   { titulo: 'Puntuación', signos: TABLA.filter((s) => s.categoria === 'puntuacion') },
 ];
 
-type OrigenAcorde = 'teclado' | 'celda virtual' | 'dispositivo';
-
 /** Lo que repite la tecla Repetir del dispositivo (RF-07). */
 type Actividad = 'presentacion' | 'instruccion';
 
@@ -128,18 +117,8 @@ interface AcordeEscrito {
   origen: OrigenAcorde;
 }
 
-const TEXTO_ORIGEN: Record<OrigenAcorde, string> = {
-  teclado: 'con el teclado',
-  'celda virtual': 'con la celda virtual',
-  dispositivo: 'con el dispositivo',
-};
-
 /** Módulo en curso y lo avanzado en él. Vive solo en memoria: recargar la página lo reinicia. */
-interface Ejercicio {
-  modulo: Modulo;
-  progreso: Progreso;
-  /** Letra que se pide escribir. */
-  objetivo: Signo;
+interface Ejercicio extends SituacionDelEjercicio {
   /** Posición, dentro del módulo, de la letra que se presenta (RF-06). */
   indicePresentacion: number;
 }
@@ -158,6 +137,10 @@ function ejercicioDe(modulo: Modulo, progreso: Progreso): Ejercicio {
 
 const EJERCICIO_INICIAL = ejercicioDe(MODULOS_DISPONIBLES[0]!, PROGRESO_INICIAL);
 
+/** El módulo que se abre al aprobar este, si hay. */
+const moduloSiguiente = (modulo: Modulo): Modulo | undefined =>
+  MODULOS_DISPONIBLES[MODULOS_DISPONIBLES.indexOf(modulo) + 1];
+
 /** La siguiente letra sin acierto, en orden y volviendo al principio; si no quedan, la que sigue. */
 function siguienteObjetivo(modulo: Modulo, progreso: Progreso, actual: Signo): Signo {
   const letras = letrasDeModulo(modulo);
@@ -167,61 +150,7 @@ function siguienteObjetivo(modulo: Modulo, progreso: Progreso, actual: Signo): S
   return enOrden.find((s) => pendientes.includes(s)) ?? enOrden[0]!;
 }
 
-/** "Faltan 3 letras por presentar. La primera que falta es la e." */
-function describirPorPresentar({ modulo, progreso }: Ejercicio): string {
-  const pendientes = pendientesDePresentar(progreso, modulo);
-  const primera = nombreConArticulo(pendientes[0]!);
-  if (pendientes.length === 1) return `Falta presentar ${primera}.`;
-  const cuantas = `Faltan ${pendientes.length} letras por presentar.`;
-  return pendientes.length === letrasDeModulo(modulo).length
-    ? cuantas
-    : `${cuantas} La primera que falta es ${primera}.`;
-}
-
-function describirPorEscribir({ modulo, progreso }: Ejercicio): string {
-  const pendientes = pendientesDeEscribir(progreso, modulo);
-  if (pendientes.length === 0) return 'Módulo aprobado: cada letra tiene al menos un acierto.';
-  return pendientes.length === 1
-    ? `Falta escribir ${nombreConArticulo(pendientes[0]!)}.`
-    : `Faltan ${pendientes.length} letras por escribir.`;
-}
-
-/** Lo que hay que hacer ahora: qué falta por presentar o qué letra escribir. */
-function describirInstruccion(ejercicio: Ejercicio): string {
-  const { modulo, progreso, objetivo } = ejercicio;
-  return escrituraHabilitada(progreso, modulo)
-    ? `Escribe ${nombreConArticulo(objetivo)}.`
-    : `Módulo ${modulo.numero}, ${modulo.nombre}. ${describirPorPresentar(ejercicio)}`;
-}
-
-const enumerar = (signos: readonly Signo[]) => signos.map(nombreConArticulo).join(' y ');
-
-/** "Módulo 1 aprobado. Se abrió el módulo 2, Serie 2." */
-function describirAprobacion(modulo: Modulo): string {
-  const siguiente = MODULOS_DISPONIBLES[MODULOS_DISPONIBLES.indexOf(modulo) + 1];
-  const apertura = siguiente ? ` Se abrió el módulo ${siguiente.numero}, ${siguiente.nombre}.` : '';
-  return `Módulo ${modulo.numero} aprobado.${apertura}`;
-}
-
-/** "Módulo 3, Últimas letras: de la u a la zeta, más la eñe y la uve doble. Faltan 7 letras…" */
-function describirEntradaAlModulo(ejercicio: Ejercicio): string {
-  const { modulo, progreso } = ejercicio;
-  const [serie = [], ...otros] = modulo.tipo === 'nucleo' ? modulo.bloques : [];
-  const rango = `de ${nombreConArticulo(serie[0]!)} a ${nombreConArticulo(serie.at(-1)!)}`;
-  const resto = otros.map((bloque) => `, más ${enumerar(bloque)}`).join('');
-  const falta = escrituraHabilitada(progreso, modulo)
-    ? describirInstruccion(ejercicio)
-    : describirPorPresentar(ejercicio);
-  return `Módulo ${modulo.numero}, ${modulo.nombre}: ${rango}${resto}. ${falta}`;
-}
-
-const mayuscula = (texto: string) => texto.charAt(0).toLocaleUpperCase('es') + texto.slice(1);
 const bit = (punto: number) => 1 << (punto - 1);
-
-function describirSigno(signo: Signo): string {
-  const figura = signo.figura ? ` Figura: ${signo.figura}.` : '';
-  return `${mayuscula(nombreConArticulo(signo))}: ${describirPuntos(signo.mascara)}.${figura}`;
-}
 
 type EstadoPunto = 'presionado' | 'soltado' | 'escrito' | 'vacio';
 
@@ -254,23 +183,10 @@ function VisorCelda({ teclado, pulsadores, celdaVirtual, ultimo }: PropsVisor) {
     return ultimo && ultimo.mascara & bit(p) ? 'escrito' : 'vacio';
   }
 
-  let texto: string;
-  if (escritura) {
-    const { presionados, acorde } = escritura.estado;
-    const sueltos = acorde & ~presionados;
-    texto =
-      `Escribiendo ${TEXTO_ORIGEN[escritura.origen]}: ${describirPuntos(acorde)}.` +
-      (sueltos ? ` Ya soltaste ${describirPuntos(sueltos)}, pero sigue en el acorde.` : '');
-  } else if (celdaVirtual !== 0) {
-    texto = `Marcando en la celda virtual: ${describirPuntos(celdaVirtual)}.`;
-  } else if (ultimo) {
-    const signo = signoPorMascara(ultimo.mascara);
-    texto =
-      `Último acorde ${TEXTO_ORIGEN[ultimo.origen]}: ${describirPuntos(ultimo.mascara)}` +
-      (signo ? `, ${nombreConArticulo(signo)}.` : ', que no corresponde a ningún signo.');
-  } else {
-    texto = 'Todavía no has presionado ningún punto.';
-  }
+  let texto = guion.SIN_PUNTOS_ESCRITOS;
+  if (escritura) texto = guion.acordeEnCurso(escritura.estado, escritura.origen);
+  else if (celdaVirtual !== 0) texto = guion.marcandoEnCeldaVirtual(celdaVirtual);
+  else if (ultimo) texto = guion.ultimoAcorde(ultimo.mascara, ultimo.origen);
 
   return (
     <section aria-labelledby="t-visor" className="bloque">
@@ -304,16 +220,6 @@ function OpcionesDeSignos({ grupos }: { grupos: readonly GrupoDeSignos[] }) {
   ));
 }
 
-function describirCeldaLevantada(mascara: Mascara | null): string {
-  if (mascara === null) return 'Todavía no se ha levantado nada con este dispositivo.';
-  if (mascara === 0) return 'Todos los puntos están abajo.';
-  const signo = signoPorMascara(mascara);
-  return (
-    `En la celda: ${describirPuntos(mascara)}` +
-    (signo ? `, ${nombreConArticulo(signo)}.` : ', que no corresponde a ningún signo.')
-  );
-}
-
 interface PropsLectura {
   /** Lo que la celda tiene levantado ahora; null si todavía no se movió con este dispositivo. */
   levantada: Mascara | null;
@@ -343,10 +249,7 @@ function SeccionLectura({
   return (
     <section aria-labelledby="t-lectura" className="panel">
       <h3 id="t-lectura">Lectura</h3>
-      <p className="nota">
-        Elige un signo y levántalo en {esFisico ? 'los servos del dispositivo' : 'el simulador'}{' '}
-        para tocarlo.
-      </p>
+      <p className="nota">{guion.notaLectura(esFisico)}</p>
       <div className="formulario">
         <label className="campo">
           Signo
@@ -380,13 +283,11 @@ function SeccionLectura({
             </span>
           ))}
         </div>
-        <p className="estado-celda">{describirCeldaLevantada(levantada)}</p>
+        <p className="estado-celda">{guion.celdaLevantada(levantada)}</p>
       </div>
       <section aria-labelledby="t-puntos" className="bloque">
         <h4 id="t-puntos">Puntos sueltos</h4>
-        <p className="nota">
-          Levanta un solo punto, para reconocer su posición o revisar que cada servo sube y baja.
-        </p>
+        <p className="nota">{guion.NOTA_PUNTOS_SUELTOS}</p>
         <div className="celda" role="group" aria-labelledby="t-puntos">
           {PUNTOS.map((p) => (
             <button
@@ -501,7 +402,7 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
    * interrupción puede llegar entre que la orden se cumple y este código sigue.
    */
   const moverCelda = useCallback(
-    async (mascara: Mascara, alQuedarQuieta?: () => void, textoFallo = 'La celda no respondió') => {
+    async (mascara: Mascara, alQuedarQuieta?: () => void, textoFallo = guion.FALLO_DE_CELDA) => {
       const interrupciones = interrupcionesRef.current;
       const vigente = () => interrupciones === interrupcionesRef.current;
       try {
@@ -553,7 +454,7 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
       ultimaActividadRef.current = 'instruccion';
       // Con la lectura sin terminar no se evalúa ni se mueve la celda, que se puede estar tocando.
       if (!abierta) {
-        anunciar(`Todavía no se puede escribir. ${describirPorPresentar(actual)}`);
+        anunciar(guion.escrituraCerrada(actual));
         return;
       }
       setUltimoAcorde({ mascara, origen });
@@ -569,22 +470,22 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
         actualizarEjercicio({ progreso: conAcierto, objetivo: siguiente });
         anunciar(
           seAprobo
-            ? `${mensaje} ${describirAprobacion(actual.modulo)}`
-            : `${mensaje} Ahora escribe ${nombreConArticulo(siguiente)}.`,
+            ? guion.aciertoQueAprueba(mensaje, actual.modulo, moduloSiguiente(actual.modulo))
+            : guion.acierto(mensaje, siguiente),
         );
       } else {
-        anunciar(`${mensaje} Intenta de nuevo ${nombreConArticulo(esperado)}.`);
+        anunciar(guion.error(mensaje, esperado));
       }
       // Eco: la celda de lectura levanta lo que se escribió, para tocarlo. La retroalimentación
       // no espera a los servos (RNF-02).
-      void moverCelda(mascara, undefined, 'No se pudo levantar en la celda lo que escribiste');
+      void moverCelda(mascara, undefined, guion.FALLO_DEL_ECO);
     },
     [actualizarEjercicio, anunciar, dispositivo, moverCelda],
   );
 
   const repetirInstruccion = useCallback(() => {
     ultimaActividadRef.current = 'instruccion';
-    anunciar(describirInstruccion(ejercicioRef.current));
+    anunciar(guion.instruccion(ejercicioRef.current));
   }, [anunciar]);
 
   /** Se reemplaza en cada render: así la tecla Repetir presenta la letra actual, no una vieja. */
@@ -602,7 +503,7 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
     if (permitirSimulador) return;
     const temporizador = window.setTimeout(() => {
       if (intentoDeConexionRef.current) return;
-      anunciar(webSerialDisponible() ? MENSAJE_SIN_DISPOSITIVO : MENSAJE_SIN_WEB_SERIAL);
+      anunciar(webSerialDisponible() ? guion.SIN_DISPOSITIVO : guion.SIN_WEB_SERIAL);
     }, RETARDO_AVISO_INICIAL_MS);
     return () => window.clearTimeout(temporizador);
   }, [permitirSimulador, anunciar]);
@@ -624,12 +525,12 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
         } else if (nuevo === 'listo' && reiniciado) {
           reiniciado = false;
           ultimaActividadRef.current = 'instruccion';
-          anunciar(`Dispositivo listo. ${describirInstruccion(ejercicioRef.current)}`);
+          anunciar(guion.dispositivoListo(ejercicioRef.current));
         }
         anterior = nuevo;
         if (nuevo === 'listo') setPracticaDisponible(true);
         else if (nuevo === 'desconectado' || nuevo === 'error') setPracticaDisponible(false);
-        if (nuevo === 'desconectado' && dispositivo !== simulador) anunciar(MENSAJE_DESCONEXION);
+        if (nuevo === 'desconectado' && dispositivo !== simulador) anunciar(guion.DESCONEXION);
       }),
       dispositivo.onAcorde(manejarAcorde),
       dispositivo.onAcordeEnCurso(manejarPulsadores),
@@ -643,17 +544,14 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
         .then((info) => {
           // Lo último narrado es la instrucción: Repetir debe repetirla (RF-07).
           ultimaActividadRef.current = 'instruccion';
-          anunciar(
-            `${info.firmware === 'simulador' ? 'Simulador' : 'Dispositivo'} listo. ` +
-              describirInstruccion(ejercicioRef.current),
-          );
+          anunciar(guion.dispositivoListo(ejercicioRef.current, info.firmware === 'simulador'));
           reconectandoRef.current = false;
         })
         .catch((error: Error) => {
           anunciar(
             error instanceof ErrorIncompatible
-              ? MENSAJE_ACTUALIZACION
-              : `No se pudo conectar: ${error.message}`,
+              ? guion.ACTUALIZACION
+              : guion.noSePudoConectar(error.message),
           );
           // Si falla, el dispositivo queda en error con "Reconectar" a mano. Solo en desarrollo, y
           // en la primera conexión, se vuelve al simulador.
@@ -724,7 +622,7 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
     } catch (error) {
       reconectandoRef.current = false;
       enfocarPracticaRef.current = false;
-      anunciar(`No se abrió ningún puerto: ${(error as Error).message}`);
+      anunciar(guion.noSeAbrioPuerto((error as Error).message));
     }
   }
 
@@ -751,12 +649,12 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
     const actual = ejercicioRef.current;
     const posicion = MODULOS_DISPONIBLES.indexOf(nuevo);
     if (posicion === -1) {
-      anunciar(`Módulo ${nuevo.numero}, ${nuevo.nombre}: todavía no está disponible.`);
+      anunciar(guion.moduloNoDisponible(nuevo));
       return;
     }
     if (!moduloAbierto(actual.progreso, nuevo, MODULOS_DISPONIBLES)) {
       const anterior = MODULOS_DISPONIBLES[posicion - 1]!;
-      anunciar(`Módulo ${nuevo.numero} cerrado. Se abre al aprobar el módulo ${anterior.numero}.`);
+      anunciar(guion.moduloCerrado(nuevo, anterior));
       return;
     }
     ultimaActividadRef.current = 'instruccion';
@@ -764,7 +662,7 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
       actualizarEjercicio(ejercicioDe(nuevo, actual.progreso));
       setCeldaVirtual(0);
     }
-    anunciar(describirEntradaAlModulo(ejercicioRef.current));
+    anunciar(guion.entradaAlModulo(ejercicioRef.current));
   }
 
   /**
@@ -790,15 +688,8 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
       if (antes.modulo !== pedido) return;
       actualizarEjercicio({ progreso: registrarPresentacion(antes.progreso, pedido, letra) });
       const ahora = ejercicioRef.current;
-      const abierta = escrituraHabilitada(ahora.progreso, pedido);
-      let fase = '';
-      if (abierta && !escrituraHabilitada(antes.progreso, pedido)) {
-        fase = ` Se abrió la escritura. ${describirInstruccion(ahora)}`;
-      } else if (!abierta && indicePresentacion === letras.length - 1) {
-        fase = ` ${describirPorPresentar(ahora)}`;
-      }
       // Si un reinicio calla la narración antes de que suene, la letra no se presentó.
-      anunciar(describirPresentacion(letra, indicePresentacion + 1, letras.length) + fase, () =>
+      anunciar(guion.presentacion(letra, antes, ahora), () =>
         actualizarEjercicio({ progreso: antes.progreso }),
       );
     });
@@ -814,44 +705,32 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
     const letras = letrasDeModulo(actual);
     const siguiente = (indicePresentacion + 1) % letras.length;
     actualizarEjercicio({ indicePresentacion: siguiente });
-    const posicion = `Letra ${siguiente + 1} de ${letras.length}.`;
-    const bloqueNuevo =
-      actual.tipo === 'nucleo' && actual.bloques.slice(1).find((b) => b[0] === letras[siguiente]);
-    if (siguiente === 0) anunciar(`Volviste a la primera letra del módulo. ${posicion}`);
-    else if (bloqueNuevo) {
-      anunciar(
-        `${posicion} Ahora vienen dos letras que no siguen la serie: ${enumerar(bloqueNuevo)}.`,
-      );
-    } else anunciar(posicion);
+    anunciar(guion.cambioDeLetra(actual, letras[siguiente]!));
   }
 
   async function mostrarEnCelda() {
     ultimaActividadRef.current = 'instruccion';
     await moverCelda(objetivo.mascara, () => {
       if (ejercicioRef.current.objetivo !== objetivo) return; // ya se pide otra letra
-      anunciar(`${describirSigno(objetivo)} Tócala y luego escríbela.`);
+      anunciar(guion.letraMostrada(objetivo));
     });
   }
 
   async function levantarSigno(signo: Signo) {
-    await moverCelda(signo.mascara, () =>
-      anunciar(`${describirSigno(signo)} Ya puedes tocar la celda.`),
-    );
+    await moverCelda(signo.mascara, () => anunciar(guion.signoLevantado(signo)));
   }
 
   async function levantarPunto(punto: number) {
-    await moverCelda(bit(punto), () =>
-      anunciar(`${mayuscula(describirPuntos(bit(punto)))}. Ya puedes tocar la celda.`),
-    );
+    await moverCelda(bit(punto), () => anunciar(guion.puntoLevantado(bit(punto))));
   }
 
   async function bajarCelda() {
-    await moverCelda(0, () => anunciar('Todos los puntos están abajo.'));
+    await moverCelda(0, () => anunciar(guion.PUNTOS_ABAJO));
   }
 
   function enviarCeldaVirtual() {
     if (celdaVirtual === 0) {
-      anunciar('La celda está vacía: marca al menos un punto.');
+      anunciar(guion.CELDA_VIRTUAL_VACIA);
       return;
     }
     escribir(celdaVirtual, 'celda virtual');
@@ -939,13 +818,12 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
               <h3 id="t-escritura">Escritura</h3>
               {!escrituraAbierta && (
                 <p className="nota">
-                  La escritura se abre cuando se presentan todas las letras del módulo.{' '}
-                  {describirPorPresentar(ejercicio)}
+                  {guion.NOTA_ESCRITURA_CERRADA} {guion.porPresentar(ejercicio)}
                 </p>
               )}
               {escrituraAbierta && (
                 <>
-                  <p className="nota">{describirPorEscribir(ejercicio)}</p>
+                  <p className="nota">{guion.porEscribir(ejercicio)}</p>
 
                   <section aria-labelledby="t-ejercicio">
                     <h4 id="t-ejercicio">Ejercicio</h4>
@@ -965,7 +843,7 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
                       </label>
                     </div>
                     <p className="consigna">
-                      Escribe <strong>{nombreConArticulo(objetivo)}</strong>.
+                      {guion.CONSIGNA_ESCRITA} <strong>{nombreConArticulo(objetivo)}</strong>.
                     </p>
                     <div className="acciones">
                       <button type="button" onClick={repetirInstruccion}>
@@ -987,7 +865,7 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
                       className="area-escritura"
                       role="application"
                       tabIndex={0}
-                      aria-label="Área de escritura. Usa F, D y S para los puntos 1, 2 y 3; J, K y L para los puntos 4, 5 y 6. Suelta todas las teclas para confirmar. Espacio repite la instrucción."
+                      aria-label={guion.AREA_DE_ESCRITURA}
                       onKeyDown={(e) => {
                         if (lector().teclaAbajo(e.code, e.repeat)) e.preventDefault();
                         else if (e.code === 'Space') {
