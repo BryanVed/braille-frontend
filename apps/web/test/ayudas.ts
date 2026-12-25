@@ -40,6 +40,21 @@ export function registrarAnuncios(region: HTMLElement): string[] {
   return textos;
 }
 
+/**
+ * Cada anuncio, aunque repita el texto del anterior. `registrarAnuncios` junta los iguales
+ * seguidos; aquí se cuentan, para ver un aviso dicho dos veces.
+ */
+export function registrarCadaAnuncio(region: HTMLElement): string[] {
+  const textos: string[] = [];
+  let anterior = region.textContent ?? '';
+  new MutationObserver(() => {
+    const texto = region.textContent ?? '';
+    if (texto !== '' && texto !== anterior) textos.push(texto);
+    anterior = texto;
+  }).observe(region, { childList: true, characterData: true, subtree: true });
+  return textos;
+}
+
 /** Conecta el dispositivo con un clic y espera a que quede listo. */
 export async function conectarDispositivo(usuario: Usuario) {
   await usuario.click(screen.getByRole('button', { name: NOMBRE_BOTON_CONECTAR }));

@@ -445,6 +445,12 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
   const { modulo, progreso, objetivo } = ejercicio;
   const escrituraAbierta = escrituraHabilitada(progreso, modulo);
   const esFisico = dispositivo !== simulador;
+  /**
+   * Con la práctica en pantalla, `conectando` es un reinicio del dispositivo que se recupera solo.
+   * Los botones siguen habilitados para no perder el foco: lo que se pida entonces se cancela y lo
+   * explica el aviso de conexión.
+   */
+  const celdaHabilitada = puedeMoverCelda(estado) || estado === 'conectando';
   const usandoSimulador = !esFisico && permitirSimulador;
 
   /** El ejercicio al día para los eventos que llegan antes del siguiente render. */
@@ -454,15 +460,29 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
     setEjercicio(ejercicioRef.current);
   }, []);
 
+  /** Anuncio que todavía no ha llegado a la región live, y qué deshacer si un reinicio lo calla. */
+  const anuncioPendienteRef = useRef<{ temporizador: number; alCallar?: () => void } | null>(null);
   /** Región ARIA live: el lector de pantalla lo lee con la voz que la persona ya configuró. */
-  const anunciar = useCallback((texto: string) => {
+  const anunciar = useCallback((texto: string, alCallar?: () => void) => {
+    window.clearTimeout(anuncioPendienteRef.current?.temporizador);
     setAnuncio(''); // vaciar primero permite repetir un mensaje idéntico
-    window.setTimeout(() => setAnuncio(texto), 60);
+    const temporizador = window.setTimeout(() => {
+      anuncioPendienteRef.current = null;
+      setAnuncio(texto);
+    }, 60);
+    anuncioPendienteRef.current = { temporizador, alCallar };
+  }, []);
+  const callarAnuncioPendiente = useCallback(() => {
+    const pendiente = anuncioPendienteRef.current;
+    if (!pendiente) return;
+    anuncioPendienteRef.current = null;
+    window.clearTimeout(pendiente.temporizador);
+    pendiente.alCallar?.();
   }, []);
 
   /**
-   * Anuncia que una orden a la celda falló. Si falló porque se cerró la conexión, no dice nada:
-   * el aviso de desconexión ya lo explica y dos mensajes seguidos se pisan.
+   * Anuncia que una orden a la celda falló. Si falló porque se cerró la conexión o el dispositivo se
+   * reinició, no dice nada: el aviso de conexión ya lo explica y dos mensajes seguidos se pisan.
    */
   const anunciarFalloDeCelda = useCallback(
     (texto: string, error: unknown) => {
@@ -472,13 +492,29 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
     [anunciar],
   );
 
-  /** Mueve la celda de lectura; resuelve cuando quedó quieta y se puede tocar. */
-  const levantar = useCallback(
-    async (mascara: Mascara) => {
-      await dispositivo.mostrarCelda(mascara);
+  /** Sube cada vez que el dispositivo deja de estar listo (reinicio o desconexión). */
+  const interrupcionesRef = useRef(0);
+  /**
+   * Mueve la celda y, cuando quedó quieta, llama a `alQuedarQuieta`; si falla, lo anuncia. Si el
+   * dispositivo se interrumpió mientras tanto, la celda ya no muestra lo pedido: no hace nada, porque
+   * lo explica el aviso de conexión (RF-04). Se comprueba aquí y no solo en el adaptador porque la
+   * interrupción puede llegar entre que la orden se cumple y este código sigue.
+   */
+  const moverCelda = useCallback(
+    async (mascara: Mascara, alQuedarQuieta?: () => void, textoFallo = 'La celda no respondió') => {
+      const interrupciones = interrupcionesRef.current;
+      const vigente = () => interrupciones === interrupcionesRef.current;
+      try {
+        await (mascara === 0 ? dispositivo.limpiar() : dispositivo.mostrarCelda(mascara));
+      } catch (error) {
+        if (vigente()) anunciarFalloDeCelda(textoFallo, error);
+        return;
+      }
+      if (!vigente()) return;
       setCeldaLevantada(mascara);
+      alQuedarQuieta?.();
     },
-    [dispositivo],
+    [anunciarFalloDeCelda, dispositivo],
   );
 
   /**
@@ -541,11 +577,9 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
       }
       // Eco: la celda de lectura levanta lo que se escribió, para tocarlo. La retroalimentación
       // no espera a los servos (RNF-02).
-      levantar(mascara).catch((error: unknown) =>
-        anunciarFalloDeCelda('No se pudo levantar en la celda lo que escribiste', error),
-      );
+      void moverCelda(mascara, undefined, 'No se pudo levantar en la celda lo que escribiste');
     },
-    [actualizarEjercicio, anunciar, anunciarFalloDeCelda, dispositivo, levantar],
+    [actualizarEjercicio, anunciar, dispositivo, moverCelda],
   );
 
   const repetirInstruccion = useCallback(() => {
@@ -575,9 +609,24 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
 
   // Suscripción a los eventos del dispositivo activo y conexión inicial.
   useEffect(() => {
+    let anterior = dispositivo.estado;
+    let reiniciado = false;
     const cancelar = [
       dispositivo.onEstado((nuevo) => {
         setEstado(nuevo);
+        if (!puedeMoverCelda(nuevo)) interrupcionesRef.current += 1;
+        if (nuevo === 'conectando' && puedeMoverCelda(anterior)) {
+          // Se reinició estando listo: el firmware bajó la celda, así que una invitación a tocarla
+          // que todavía no sonó ya no vale (RF-04).
+          reiniciado = true;
+          callarAnuncioPendiente();
+          setCeldaLevantada(0);
+        } else if (nuevo === 'listo' && reiniciado) {
+          reiniciado = false;
+          ultimaActividadRef.current = 'instruccion';
+          anunciar(`Dispositivo listo. ${describirInstruccion(ejercicioRef.current)}`);
+        }
+        anterior = nuevo;
         if (nuevo === 'listo') setPracticaDisponible(true);
         else if (nuevo === 'desconectado' || nuevo === 'error') setPracticaDisponible(false);
         if (nuevo === 'desconectado' && dispositivo !== simulador) anunciar(MENSAJE_DESCONEXION);
@@ -622,6 +671,7 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
     manejarPulsadores,
     repetirUltimo,
     anunciar,
+    callarAnuncioPendiente,
   ]);
 
   // El foco no se pierde cuando la práctica aparece o desaparece: al perder el dispositivo va a
@@ -735,8 +785,7 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
     const { modulo: pedido, indicePresentacion } = ejercicioRef.current;
     const letras = letrasDeModulo(pedido);
     const letra = letras[indicePresentacion]!;
-    try {
-      await levantar(letra.mascara);
+    await moverCelda(letra.mascara, () => {
       const antes = ejercicioRef.current;
       if (antes.modulo !== pedido) return;
       actualizarEjercicio({ progreso: registrarPresentacion(antes.progreso, pedido, letra) });
@@ -748,10 +797,11 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
       } else if (!abierta && indicePresentacion === letras.length - 1) {
         fase = ` ${describirPorPresentar(ahora)}`;
       }
-      anunciar(describirPresentacion(letra, indicePresentacion + 1, letras.length) + fase);
-    } catch (error) {
-      anunciarFalloDeCelda('La celda no respondió', error);
-    }
+      // Si un reinicio calla la narración antes de que suene, la letra no se presentó.
+      anunciar(describirPresentacion(letra, indicePresentacion + 1, letras.length) + fase, () =>
+        actualizarEjercicio({ progreso: antes.progreso }),
+      );
+    });
   }
 
   useEffect(() => {
@@ -777,41 +827,26 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
 
   async function mostrarEnCelda() {
     ultimaActividadRef.current = 'instruccion';
-    try {
-      await levantar(objetivo.mascara);
+    await moverCelda(objetivo.mascara, () => {
       if (ejercicioRef.current.objetivo !== objetivo) return; // ya se pide otra letra
       anunciar(`${describirSigno(objetivo)} Tócala y luego escríbela.`);
-    } catch (error) {
-      anunciarFalloDeCelda('La celda no respondió', error);
-    }
+    });
   }
 
   async function levantarSigno(signo: Signo) {
-    try {
-      await levantar(signo.mascara);
-      anunciar(`${describirSigno(signo)} Ya puedes tocar la celda.`);
-    } catch (error) {
-      anunciarFalloDeCelda('La celda no respondió', error);
-    }
+    await moverCelda(signo.mascara, () =>
+      anunciar(`${describirSigno(signo)} Ya puedes tocar la celda.`),
+    );
   }
 
   async function levantarPunto(punto: number) {
-    try {
-      await levantar(bit(punto));
-      anunciar(`${mayuscula(describirPuntos(bit(punto)))}. Ya puedes tocar la celda.`);
-    } catch (error) {
-      anunciarFalloDeCelda('La celda no respondió', error);
-    }
+    await moverCelda(bit(punto), () =>
+      anunciar(`${mayuscula(describirPuntos(bit(punto)))}. Ya puedes tocar la celda.`),
+    );
   }
 
   async function bajarCelda() {
-    try {
-      await dispositivo.limpiar();
-      setCeldaLevantada(0);
-      anunciar('Todos los puntos están abajo.');
-    } catch (error) {
-      anunciarFalloDeCelda('La celda no respondió', error);
-    }
+    await moverCelda(0, () => anunciar('Todos los puntos están abajo.'));
   }
 
   function enviarCeldaVirtual() {
@@ -889,7 +924,7 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
               Aprender: lectura
             </h2>
             <PresentacionLetras
-              habilitada={puedeMoverCelda(estado)}
+              habilitada={celdaHabilitada}
               refPresentar={presentarRef}
               onPresentar={presentarLetra}
               onSiguiente={siguienteLetra}
@@ -936,11 +971,7 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
                       <button type="button" onClick={repetirInstruccion}>
                         Repetir instrucción
                       </button>
-                      <button
-                        type="button"
-                        onClick={mostrarEnCelda}
-                        disabled={!puedeMoverCelda(estado)}
-                      >
+                      <button type="button" onClick={mostrarEnCelda} disabled={!celdaHabilitada}>
                         Mostrar en la celda
                       </button>
                     </div>
@@ -1019,7 +1050,7 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
               <SeccionLectura
                 levantada={celdaLevantada}
                 esFisico={esFisico}
-                habilitada={puedeMoverCelda(estado)}
+                habilitada={celdaHabilitada}
                 onLevantar={levantarSigno}
                 onLevantarPunto={levantarPunto}
                 onBajar={bajarCelda}
