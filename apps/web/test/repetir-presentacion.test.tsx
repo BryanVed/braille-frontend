@@ -13,6 +13,7 @@ import {
   completarLectura,
   conectarDispositivo,
   puertoFalso,
+  registrarCadaAnuncio,
   simularSerial,
 } from './ayudas';
 
@@ -31,21 +32,6 @@ afterEach(() => {
 });
 
 type Falso = ReturnType<typeof puertoFalso>['falso'];
-
-/**
- * Cada anuncio, aunque repita el texto del anterior. `registrarAnuncios` junta los iguales
- * seguidos; aquí se cuentan porque repetir es justamente decir lo mismo otra vez.
- */
-function registrarCadaAnuncio(region: HTMLElement): string[] {
-  const textos: string[] = [];
-  let anterior = region.textContent ?? '';
-  new MutationObserver(() => {
-    const texto = region.textContent ?? '';
-    if (texto !== '' && texto !== anterior) textos.push(texto);
-    anterior = texto;
-  }).observe(region, { childList: true, characterData: true, subtree: true });
-  return textos;
-}
 
 async function montar(opciones: Parameters<typeof puertoFalso>[0] = {}) {
   const usuario = userEvent.setup();

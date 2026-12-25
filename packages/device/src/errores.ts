@@ -9,7 +9,10 @@ export class ErrorTiempoAgotado extends ErrorProtocolo {
 export class ErrorIncompatible extends ErrorProtocolo {
   override name = 'ErrorIncompatible';
 }
-/** Una orden en curso se canceló porque la conexión se cerró (cable retirado, desconexión). */
+/**
+ * Una orden en curso o en cola se canceló porque la conexión se cerró (cable retirado,
+ * desconexión) o porque el dispositivo se reinició.
+ */
 export class ErrorConexionCerrada extends ErrorProtocolo {
   override name = 'ErrorConexionCerrada';
 }

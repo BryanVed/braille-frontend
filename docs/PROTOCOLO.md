@@ -97,6 +97,18 @@ curso), `BAD_MESSAGE` (JSON inválido o campos faltantes), `UNKNOWN_TYPE`.
 6. La app envía `cell` con ese acorde para que la persona toque lo que escribió. No espera el `ack`
    para dar la retroalimentación del paso 5.
 
+### Reinicio con la conexión abierta
+
+Un `boot` con la conexión ya establecida significa que el ESP32 se reinició: bajó la celda y olvidó la
+orden que tenía. La app:
+
+1. Cancela la orden en curso y las que esperan en cola. No las envía después ni anuncia una falla de
+   la celda: rige el aviso de conexión. Un `ack` anterior al `boot` no confirma nada.
+2. Descarta el acorde a medias e ignora `press` y `chord` hasta volver a estar **lista**.
+3. Saluda otra vez con las reglas de la conexión, incluida la comprobación de `proto`. Si no hay
+   respuesta en 3 s o la versión es otra, da el dispositivo por desconectado.
+4. Empieza de cero la cuenta de `pong` perdidos: un `ping` interrumpido por el `boot` no cuenta.
+
 ### Latido
 
 La app envía `ping` cada 2 s. Tras 2 `pong` perdidos seguidos, la app considera el dispositivo
@@ -136,8 +148,9 @@ desconectado y lo anuncia. El navegador también emite el evento `disconnect` si
 
 ## Historial
 
-| Fecha      | Versión      | Cambio                                                                        |
-| ---------- | ------------ | ----------------------------------------------------------------------------- |
-| 2026-09-27 | 1 (borrador) | Primera propuesta                                                             |
-| 2026-09-30 | 1 (borrador) | `chord`: una tecla soltada antes de presionar otra ya no cuenta               |
-| 2026-10-07 | 1 (borrador) | Nuevo mensaje `press`: el acorde en curso, para dibujarlo mientras se escribe |
+| Fecha      | Versión      | Cambio                                                                                      |
+| ---------- | ------------ | ------------------------------------------------------------------------------------------- |
+| 2026-09-27 | 1 (borrador) | Primera propuesta                                                                           |
+| 2026-09-30 | 1 (borrador) | `chord`: una tecla soltada antes de presionar otra ya no cuenta                             |
+| 2026-10-07 | 1 (borrador) | Nuevo mensaje `press`: el acorde en curso, para dibujarlo mientras se escribe               |
+| 2026-12-25 | 1 (borrador) | Se describe qué hace la app ante un `boot` con la conexión abierta. Los mensajes no cambian |

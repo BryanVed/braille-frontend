@@ -54,7 +54,15 @@ export interface OpcionesWebSerial {
   onLineaIgnorada?: (linea: string, motivo: string) => void;
 }
 
-class ErrorReinicio extends ErrorProtocolo {}
+class ErrorReinicio extends ErrorConexionCerrada {}
+
+/**
+ * Tramo de la conexión entre dos interrupciones (un `boot` o un cierre). Lo que se pidió en un tramo
+ * no se cumple en otro: el firmware ya no recuerda la orden y bajó la celda.
+ */
+interface Tramo {
+  interrupcion?: ErrorConexionCerrada;
+}
 
 /**
  * La Web Serial API rechaza con una DOMException cuyo mensaje está en inglés ("Failed to open
@@ -132,7 +140,12 @@ export class DispositivoWebSerial implements DispositivoBraille {
   private cola: Promise<unknown> = Promise.resolve();
   private latido: ReturnType<typeof setInterval> | null = null;
   private pongsPerdidos = 0;
-  private cerrando = false;
+  /** true desde que se abre el puerto hasta que empieza a cerrarse. */
+  private abierto = false;
+  /** true mientras conectar() no ha terminado. */
+  private estableciendo = false;
+  private cierre: Promise<void> | null = null;
+  private tramo: Tramo = {};
   private readonly codificador = new TextEncoder();
   private readonly acordes = new Emisor<Mascara>();
   private enCurso: AcordeEnCurso = SIN_ACORDE;
@@ -159,10 +172,25 @@ export class DispositivoWebSerial implements DispositivoBraille {
     return this.estadoActual;
   }
 
+  /** El saludo terminó: hay latido, escritura y órdenes a la celda. */
+  private get listo(): boolean {
+    return this.estadoActual === 'listo' || this.estadoActual === 'moviendo';
+  }
+
+  /**
+   * Se cierra el puerto o se vuelve a saludar tras un `boot`. El cambio de estado que sigue
+   * (`desconectado` o `listo`) ya lo explica: una orden pedida ahora se cancela sin otro aviso.
+   */
+  private get interrumpido(): boolean {
+    return this.listo ? !this.abierto : this.estadoActual === 'conectando' && !this.estableciendo;
+  }
+
   async conectar(): Promise<InfoDispositivo> {
     if (this.estadoActual !== 'desconectado' && this.estadoActual !== 'error') {
       throw new ErrorProtocolo('Ya hay una conexión.');
     }
+    const tramo = this.tramo;
+    this.estableciendo = true;
     this.cambiarEstado('conectando');
     try {
       await this.puerto.open({ baudRate: BAUDIOS }).catch((error: unknown) => {
@@ -172,25 +200,24 @@ export class DispositivoWebSerial implements DispositivoBraille {
       await this.puerto
         .setSignals?.({ dataTerminalReady: false, requestToSend: false })
         .catch(() => {});
+      if (tramo.interrupcion) throw tramo.interrupcion; // desconectar() mientras se abría
       if (!this.puerto.readable || !this.puerto.writable) {
         throw new ErrorProtocolo('El puerto no tiene flujos de lectura y escritura.');
       }
       this.escritor = this.puerto.writable.getWriter();
+      this.abierto = true;
       this.bucle = this.leer(this.puerto.readable);
 
       const info = await this.saludar();
-      if (info.proto !== VERSION_PROTOCOLO) {
-        throw new ErrorIncompatible(
-          `El firmware habla el protocolo ${info.proto} y la app el ${VERSION_PROTOCOLO}.`,
-        );
-      }
-      this.cambiarEstado('listo');
-      this.iniciarLatido();
       return { protocolo: info.proto, firmware: info.fw, teclas: info.keys };
     } catch (error) {
       await this.cerrarRecursos();
-      this.cambiarEstado('error'); // desde 'error' se puede volver a llamar conectar()
+      // Desde 'error' se puede volver a llamar conectar(). Si mientras tanto se pidió desconectar,
+      // el estado ya es 'desconectado' y no se toca. Se lee con el getter porque pudo cambiar.
+      if (this.estado === 'conectando') this.cambiarEstado('error');
       throw error;
+    } finally {
+      this.estableciendo = false;
     }
   }
 
@@ -230,18 +257,34 @@ export class DispositivoWebSerial implements DispositivoBraille {
 
   // ───────────────────────── internos ─────────────────────────
 
-  /** Envía `hello` hasta recibir `info`, dentro de la ventana de saludo (PROTOCOLO § 4). */
+  /**
+   * Envía `hello` hasta recibir `info`, dentro de la ventana de saludo, comprueba la versión del
+   * protocolo y pasa a listo (PROTOCOLO § 4). Vale para la conexión y para el saludo que sigue a un
+   * `boot`.
+   */
   private async saludar(): Promise<RespuestaDe<'info'>> {
     const limite = Date.now() + this.o.tiempoMaximoSaludoMs;
     for (;;) {
       const restante = limite - Date.now();
       if (restante <= 0) throw new ErrorTiempoAgotado('El dispositivo no respondió al saludo.');
+      const tramo = this.tramo;
       try {
-        return await this.pedir(
+        const info = await this.pedir(
           { t: 'hello' },
           'info',
           Math.min(this.o.intervaloSaludoMs, restante),
         );
+        // Entre recibir el `info` y seguir aquí pudo llegar otro `boot` o un cierre. Desde esta
+        // comprobación hasta quedar listo no hay esperas.
+        if (tramo.interrupcion) throw tramo.interrupcion;
+        if (info.proto !== VERSION_PROTOCOLO) {
+          throw new ErrorIncompatible(
+            `El firmware habla el protocolo ${info.proto} y la app el ${VERSION_PROTOCOLO}.`,
+          );
+        }
+        this.iniciarLatido(); // antes de avisar: quien reciba el aviso puede desconectar
+        this.cambiarEstado('listo');
+        return info;
       } catch (error) {
         if (!(error instanceof ErrorTiempoAgotado) && !(error instanceof ErrorReinicio))
           throw error;
@@ -263,25 +306,37 @@ export class DispositivoWebSerial implements DispositivoBraille {
     } finally {
       // Se lee con el getter: el estado pudo cambiar (p. ej. desconexión) mientras se esperaba.
       // Si la conexión se está cerrando, no se pasa por 'listo': otra orden en cola la usaría.
-      if (this.estado === 'moviendo' && !this.cerrando) this.cambiarEstado('listo');
+      if (this.estado === 'moviendo' && this.abierto) this.cambiarEstado('listo');
     }
   }
 
-  /** Un comando a la vez: los siguientes esperan su turno. */
+  /**
+   * Un comando a la vez: los siguientes esperan su turno. Los que esperaban cuando la conexión se
+   * interrumpió se cancelan sin enviarse.
+   */
   private enCola<T>(tarea: () => Promise<T>): Promise<T> {
-    const resultado = this.cola.then(tarea, tarea);
+    if (this.interrumpido) {
+      return Promise.reject(new ErrorConexionCerrada('Conexión interrumpida.'));
+    }
+    const tramo = this.tramo;
+    const resultado = this.cola.then(() => {
+      if (tramo.interrupcion) throw tramo.interrupcion;
+      return tarea();
+    });
     this.cola = resultado.catch(() => undefined);
     return resultado;
   }
 
-  private pedir<T extends TipoRespuesta>(
+  private async pedir<T extends TipoRespuesta>(
     mensaje: SinId<MensajeApp>,
     tipo: T,
     timeoutMs: number,
   ): Promise<RespuestaDe<T>> {
+    if (!this.abierto) throw new ErrorConexionCerrada('Conexión cerrada.');
+    const tramo = this.tramo;
     const id = this.siguienteId;
     this.siguienteId = (this.siguienteId % 65_535) + 1;
-    return new Promise<RespuestaDe<T>>((resolver, rechazar) => {
+    const respuesta = new Promise<RespuestaDe<T>>((resolver, rechazar) => {
       const temporizador = setTimeout(() => {
         this.pendientes.delete(id);
         rechazar(new ErrorTiempoAgotado(SIN_RESPUESTA[tipo]));
@@ -298,6 +353,14 @@ export class DispositivoWebSerial implements DispositivoBraille {
         rechazar(error instanceof Error ? error : new ErrorProtocolo(String(error)));
       });
     });
+    // La respuesta (o el `err`) pudo llegar en el mismo bloque que un `boot` posterior: ya no vale.
+    try {
+      const mensajeRecibido = await respuesta;
+      if (!tramo.interrupcion) return mensajeRecibido;
+    } catch (error) {
+      throw tramo.interrupcion ?? error;
+    }
+    throw tramo.interrupcion;
   }
 
   private async escribir(mensaje: MensajeApp): Promise<void> {
@@ -325,10 +388,11 @@ export class DispositivoWebSerial implements DispositivoBraille {
     } catch {
       // El flujo falla cuando se retira el cable: se trata abajo como desconexión.
     }
-    if (!this.cerrando) void this.perderConexion();
+    if (this.abierto) void this.perderConexion();
   }
 
   private procesar(linea: string): void {
+    if (!this.abierto) return;
     const resultado = decodificarDispositivo(linea);
     if (!resultado.ok) {
       this.o.onLineaIgnorada?.(linea, resultado.motivo);
@@ -360,10 +424,13 @@ export class DispositivoWebSerial implements DispositivoBraille {
         pendiente.rechazar(new ErrorProtocolo(mensajeDeCodigo(mensaje.code)));
         return;
       }
+      // Hasta volver a estar listo no se escribe: el acorde pudo empezar antes del `boot`.
       case 'press':
+        if (!this.listo) return;
         this.cambiarAcordeEnCurso({ presionados: mensaje.p, acorde: mensaje.m });
         return;
       case 'chord':
+        if (!this.listo) return;
         this.cambiarAcordeEnCurso(SIN_ACORDE);
         this.acordes.emitir(mensaje.m);
         return;
@@ -375,29 +442,37 @@ export class DispositivoWebSerial implements DispositivoBraille {
 
   /** `boot` inesperado: el ESP32 se reinició. Durante el saludo, se reenvía `hello` de inmediato. */
   private alReiniciarse(): void {
+    this.interrumpir(new ErrorReinicio('El dispositivo se reinició.'));
+    if (this.listo) {
+      this.cambiarEstado('conectando');
+      this.saludar().catch(() => this.perderConexion());
+    }
+  }
+
+  /** Cancela lo pendiente y lo que esté en cola, y olvida el acorde y los `pong` perdidos. */
+  private interrumpir(motivo: ErrorConexionCerrada): void {
+    this.tramo.interrupcion = motivo;
+    this.tramo = {};
+    this.pongsPerdidos = 0;
     this.cambiarAcordeEnCurso(SIN_ACORDE);
     for (const [id, p] of this.pendientes) {
       clearTimeout(p.temporizador);
       this.pendientes.delete(id);
-      p.rechazar(new ErrorReinicio('El dispositivo se reinició.'));
-    }
-    if (this.estadoActual === 'listo' || this.estadoActual === 'moviendo') {
-      this.cambiarEstado('conectando');
-      this.saludar()
-        .then(() => this.cambiarEstado('listo'))
-        .catch(() => this.perderConexion());
+      p.rechazar(motivo);
     }
   }
 
   private iniciarLatido(): void {
-    if (this.o.intervaloPingMs <= 0) return;
+    if (this.o.intervaloPingMs <= 0 || this.latido) return;
     this.latido = setInterval(() => {
-      if (this.estadoActual !== 'listo' && this.estadoActual !== 'moviendo') return;
+      if (!this.listo) return;
+      const tramo = this.tramo;
       this.pedir({ t: 'ping' }, 'pong', Math.min(this.o.timeoutAckMs, this.o.intervaloPingMs))
         .then(() => {
           this.pongsPerdidos = 0;
         })
         .catch(() => {
+          if (tramo.interrupcion) return; // interrumpido, no perdido
           this.pongsPerdidos += 1;
           if (this.pongsPerdidos >= PONGS_PERDIDOS_MAXIMOS) void this.perderConexion();
         });
@@ -406,25 +481,25 @@ export class DispositivoWebSerial implements DispositivoBraille {
 
   private async perderConexion(): Promise<void> {
     if (this.estadoActual === 'desconectado') return;
+    // Si se pierde durante conectar(), el resultado lo da conectar(): un solo aviso.
+    const loAvisaConectar = this.estableciendo && this.estadoActual === 'conectando';
     await this.cerrarRecursos();
-    this.cambiarEstado('desconectado');
+    if (!loAvisaConectar) this.cambiarEstado('desconectado');
   }
 
-  private rechazarPendientes(motivo: string): void {
-    for (const [id, p] of this.pendientes) {
-      clearTimeout(p.temporizador);
-      this.pendientes.delete(id);
-      p.rechazar(new ErrorConexionCerrada(motivo));
-    }
+  /** Si ya se está cerrando (cable retirado y `desconectar()` a la vez), espera ese mismo cierre. */
+  private cerrarRecursos(): Promise<void> {
+    this.cierre ??= this.cerrar().finally(() => {
+      this.cierre = null;
+    });
+    return this.cierre;
   }
 
-  private async cerrarRecursos(): Promise<void> {
-    this.cerrando = true;
+  private async cerrar(): Promise<void> {
+    this.abierto = false;
     if (this.latido) clearInterval(this.latido);
     this.latido = null;
-    this.pongsPerdidos = 0;
-    this.cambiarAcordeEnCurso(SIN_ACORDE);
-    this.rechazarPendientes('Conexión cerrada.');
+    this.interrumpir(new ErrorConexionCerrada('Conexión cerrada.'));
     await this.lector?.cancel().catch(() => undefined);
     await this.bucle;
     await this.tuberia;
@@ -437,7 +512,6 @@ export class DispositivoWebSerial implements DispositivoBraille {
       this.escritor = null;
     }
     await this.puerto.close().catch(() => undefined);
-    this.cerrando = false;
   }
 
   private cambiarAcordeEnCurso(estado: AcordeEnCurso): void {

@@ -29,6 +29,8 @@ export class SimuladorDispositivo implements DispositivoBraille {
   private estadoActual: EstadoConexion = 'desconectado';
   private celda: Mascara = 0;
   private cola: Promise<unknown> = Promise.resolve();
+  /** Sube al desconectar: una orden en cola de la conexión anterior ya no se cumple. */
+  private conexion = 0;
   /** Cancela el movimiento en curso, si lo hay (lo usa `desconectar`). */
   private cancelarMovimiento: (() => void) | null = null;
   private readonly acordes = new Emisor<Mascara>();
@@ -55,6 +57,7 @@ export class SimuladorDispositivo implements DispositivoBraille {
   }
 
   async desconectar(): Promise<void> {
+    this.conexion += 1;
     this.cancelarMovimiento?.();
     this.cambiarEstado('desconectado');
   }
@@ -108,7 +111,11 @@ export class SimuladorDispositivo implements DispositivoBraille {
 
   /** Un movimiento a la vez, en el orden en que llegan las órdenes. */
   private enCola<T>(tarea: () => Promise<T>): Promise<T> {
-    const resultado = this.cola.then(tarea, tarea);
+    const conexion = this.conexion;
+    const resultado = this.cola.then(() => {
+      if (conexion !== this.conexion) throw new ErrorConexionCerrada('Conexión cerrada.');
+      return tarea();
+    });
     this.cola = resultado.catch(() => undefined);
     return resultado;
   }

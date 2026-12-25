@@ -35,6 +35,9 @@ Cada `release/*` mueve lo de "Sin publicar" a su versión.
 
 ### Corregido
 
+- Reinicio del ESP32 con la conexión abierta (RF-02): un `boot` ya no cuenta como `pong` perdido ni puede dar una desconexión falsa; las órdenes en curso y en cola se cancelan sin enviarse después; `press` y `chord` se ignoran hasta volver a estar listo, y la versión del protocolo se comprueba también en ese saludo. Al recuperarse se anuncia «Dispositivo listo.» con la instrucción actual, en vez de «La celda no respondió»; la letra interrumpida no cuenta como presentada, la pantalla deja de mostrarla levantada y los botones conservan el foco. Pruebas en `packages/device/test/reinicio-y-cierre.test.ts` y `apps/web/test/reinicio-dispositivo.test.tsx`; caso N-31 en `docs/PRUEBAS-NVDA.md`.
+- Dos cierres a la vez de la conexión (retirar el cable durante el saludo, o `desconectar()` repetido) fallaban con un `TypeError` en inglés que la interfaz podía anunciar. Ahora comparten un solo cierre y hay un solo aviso (RF-02).
+- Al desconectar, las órdenes en cola se rechazan con `ErrorConexionCerrada`, también en el simulador; antes daban «El dispositivo no está listo.» y se anunciaban como falla de la celda (RF-02).
 - El check "Conventional Commits" no corría en ningún PR: `.github/workflows/pr-title.yml` usaba `pull_request_target`, que GitHub toma de la rama por defecto (`main`), donde el flujo no existe. Ahora usa `pull_request`.
 - Pruebas de `esperar-ack.test.tsx` más estables: el `ack` falso pasó de 300 ms a 1 s, porque con la máquina cargada el clic tardaba más que la mitad del `ack` y fallaban de forma intermitente (RF-06).
 - El aviso de "sin dispositivo" al entrar espera 1,5 s: NVDA descartaba el que llegaba justo al cargar la página y solo se oía al señalarlo con el mouse. Si la persona ya empezó a conectar, el aviso no se repite (RF-34).

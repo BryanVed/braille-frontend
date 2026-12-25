@@ -155,6 +155,23 @@ describe.each(BANCOS)('contrato del dispositivo: $nombre', ({ crear }) => {
     expect(estados).toEqual(['moviendo', 'desconectado']);
   });
 
+  it('si se desconecta con órdenes en cola, todas se rechazan con el mismo error', async () => {
+    const { dispositivo, movimientos } = crear();
+    await dispositivo.conectar();
+
+    const rechazos = [
+      dispositivo.mostrarCelda(9),
+      dispositivo.mostrarCelda(3),
+      dispositivo.limpiar(),
+    ].map((orden) => expect(orden).rejects.toBeInstanceOf(ErrorConexionCerrada));
+    await new Promise((r) => setTimeout(r, 10));
+    const antes = movimientos();
+    await dispositivo.desconectar();
+
+    await Promise.all(rechazos);
+    expect(movimientos()).toBe(antes);
+  });
+
   it('entrega los acordes y las teclas, y deja de hacerlo al cancelar la suscripción', async () => {
     const { dispositivo, escribirAcorde, pulsarTecla } = crear();
     await dispositivo.conectar();
