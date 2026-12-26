@@ -134,6 +134,9 @@ describe('RF-48: errores', () => {
     await esperarAnuncio('Correcto: la jota. Módulo 1 aprobado. Se abrió el módulo 2, Serie 2.');
     await usuario.click(boton(/^Módulo 2/));
     await esperarAnuncio('Módulo 2, Serie 2: de la ka a la te. Faltan 10 letras por presentar.');
+    // Terminan los ecos de lo escrito: así la ka se empieza a mover antes de cambiar de módulo.
+    await vi.waitFor(() => expect(falso.celda).toBe(26), { timeout: 10_000 });
+    await pausa(300);
     anuncios.length = 0;
 
     await usuario.click(boton(PRESENTAR));
@@ -141,6 +144,28 @@ describe('RF-48: errores', () => {
     await vi.waitFor(() => expect(falso.celda).toBe(5), { timeout: 10_000 }); // la k ya subió
     await pausa(300);
 
+    expect(anuncios.filter((a) => /la ka/.test(a))).toEqual([]);
+    await usuario.click(boton(/^Módulo 2/));
+    expect(escritura().getByText(/Faltan 10 letras por presentar\.$/)).toBeTruthy();
+  }, 30_000);
+
+  it('cambiar de módulo con la letra todavía en la espera: ni sube, ni se narra, ni cuenta', async () => {
+    const { usuario, falso, anuncios } = await montar({ retardoAckMs: 200 });
+    await completarLectura(usuario);
+    escribir(falso, MASCARAS_A_J);
+    await esperarAnuncio('Correcto: la jota. Módulo 1 aprobado. Se abrió el módulo 2, Serie 2.');
+    await usuario.click(boton(/^Módulo 2/));
+    await esperarAnuncio('Módulo 2, Serie 2: de la ka a la te. Faltan 10 letras por presentar.');
+    anuncios.length = 0;
+
+    await usuario.click(boton(PRESENTAR));
+    await usuario.click(boton(/^Módulo 1/));
+    expect(celdas(falso).length).toBeLessThan(20); // los ecos siguen: la ka está en la espera
+    await vi.waitFor(() => expect(celdas(falso)).toHaveLength(20), { timeout: 10_000 });
+    await pausa(500);
+
+    expect(celdas(falso).at(-1)).toMatchObject({ m: 26 }); // el eco de la jota es lo último
+    expect(celdas(falso)).toHaveLength(20);
     expect(anuncios.filter((a) => /la ka/.test(a))).toEqual([]);
     await usuario.click(boton(/^Módulo 2/));
     expect(escritura().getByText(/Faltan 10 letras por presentar\.$/)).toBeTruthy();

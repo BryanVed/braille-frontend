@@ -307,6 +307,19 @@ function SeccionLectura({
   );
 }
 
+interface OpcionesAnuncio {
+  /** Supone la celda quieta como quedó («toque la celda»): no suena si se vuelve a mover (RF-04). */
+  sobreLaCelda?: boolean;
+  /** Se llama una vez: con true cuando llega a la región live; con false si otro lo calló antes. */
+  alResolver?: (sono: boolean) => void;
+}
+
+interface OpcionesMovimiento {
+  textoFallo?: string;
+  /** No envía la orden si, al llegar su turno, la persona ya pidió otra cosa. */
+  omitirSiVieja?: boolean;
+}
+
 interface PropsApp {
   /**
    * El simulador solo sirve para desarrollo y pruebas (ADR-0012): el estudiante siempre usa el
@@ -361,25 +374,59 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
     setEjercicio(ejercicioRef.current);
   }, []);
 
-  /** Anuncio que todavía no ha llegado a la región live, y qué deshacer si un reinicio lo calla. */
-  const anuncioPendienteRef = useRef<{ temporizador: number; alCallar?: () => void } | null>(null);
-  /** Región ARIA live: el lector de pantalla lo lee con la voz que la persona ya configuró. */
-  const anunciar = useCallback((texto: string, alCallar?: () => void) => {
-    window.clearTimeout(anuncioPendienteRef.current?.temporizador);
-    setAnuncio(''); // vaciar primero permite repetir un mensaje idéntico
-    const temporizador = window.setTimeout(() => {
-      anuncioPendienteRef.current = null;
-      setAnuncio(texto);
-    }, 60);
-    anuncioPendienteRef.current = { temporizador, alCallar };
-  }, []);
+  /** Anuncio que todavía no ha llegado a la región live. */
+  const anuncioPendienteRef = useRef<(OpcionesAnuncio & { temporizador: number }) | null>(null);
+  /** true si lo que dice ahora la región live supone la celda quieta como quedó. */
+  const anuncioSobreLaCeldaRef = useRef(false);
   const callarAnuncioPendiente = useCallback(() => {
     const pendiente = anuncioPendienteRef.current;
     if (!pendiente) return;
     anuncioPendienteRef.current = null;
     window.clearTimeout(pendiente.temporizador);
-    pendiente.alCallar?.();
+    pendiente.alResolver?.(false);
   }, []);
+  /** Región ARIA live: el lector de pantalla lo lee con la voz que la persona ya configuró. */
+  const anunciar = useCallback(
+    (texto: string, opciones: OpcionesAnuncio = {}) => {
+      callarAnuncioPendiente();
+      setAnuncio(''); // vaciar primero permite repetir un mensaje idéntico
+      anuncioSobreLaCeldaRef.current = false;
+      const temporizador = window.setTimeout(() => {
+        anuncioPendienteRef.current = null;
+        setAnuncio(texto);
+        anuncioSobreLaCeldaRef.current = opciones.sobreLaCelda ?? false;
+        opciones.alResolver?.(true);
+      }, 60);
+      anuncioPendienteRef.current = { ...opciones, temporizador };
+    },
+    [callarAnuncioPendiente],
+  );
+
+  /** Pedido de la presentación que se va a narrar: se está moviendo o todavía no suena (RF-06). */
+  const presentacionRef = useRef<number | null>(null);
+  /** Cambia cuando empieza y cuando termina o se cancela una presentación. */
+  const cambiosDePresentacionRef = useRef(0);
+  const cambiarPresentacion = useCallback((pedido: number | null) => {
+    presentacionRef.current = pedido;
+    cambiosDePresentacionRef.current += 1;
+  }, []);
+
+  /**
+   * Número de lo último que se pidió: una orden a la celda, otra letra, otro módulo o repetir. Lo
+   * que se pidió antes ya no se narra (RF-18), y la invitación a tocar lo que la celda mostraba se
+   * calla o se retira (RF-04).
+   */
+  const pedidoRef = useRef(0);
+  const nuevoPedido = useCallback(() => {
+    if (anuncioPendienteRef.current?.sobreLaCelda) callarAnuncioPendiente();
+    if (anuncioSobreLaCeldaRef.current) {
+      anuncioSobreLaCeldaRef.current = false;
+      setAnuncio('');
+    }
+    if (presentacionRef.current !== null) cambiarPresentacion(null);
+    pedidoRef.current += 1;
+    return pedidoRef.current;
+  }, [callarAnuncioPendiente, cambiarPresentacion]);
 
   /**
    * Anuncia que una orden a la celda falló. Si falló porque se cerró la conexión o el dispositivo se
@@ -395,35 +442,59 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
 
   /** Sube cada vez que el dispositivo deja de estar listo (reinicio o desconexión). */
   const interrupcionesRef = useRef(0);
+  /** La última orden a la celda; termina bien aunque la orden falle. */
+  const ultimaOrdenRef = useRef<Promise<unknown>>(Promise.resolve());
   /**
-   * Mueve la celda y, cuando quedó quieta, llama a `alQuedarQuieta`; si falla, lo anuncia. Si el
-   * dispositivo se interrumpió mientras tanto, la celda ya no muestra lo pedido: no hace nada, porque
-   * lo explica el aviso de conexión (RF-04). Se comprueba aquí y no solo en el adaptador porque la
-   * interrupción puede llegar entre que la orden se cumple y este código sigue.
+   * Mueve la celda y, cuando quedó quieta, llama a `alQuedarQuieta`; si falla, lo anuncia. No dice
+   * nada si mientras tanto se pidió otra cosa: vale lo último (RF-18). Si el dispositivo se
+   * interrumpió, la celda ya no muestra lo pedido: tampoco hace nada, porque lo explica el aviso de
+   * conexión (RF-04). Se comprueba aquí y no solo en el adaptador porque la interrupción puede llegar
+   * entre que la orden se cumple y este código sigue.
    */
   const moverCelda = useCallback(
-    async (mascara: Mascara, alQuedarQuieta?: () => void, textoFallo = guion.FALLO_DE_CELDA) => {
+    async (
+      mascara: Mascara,
+      alQuedarQuieta?: () => void,
+      { textoFallo = guion.FALLO_DE_CELDA, omitirSiVieja = false }: OpcionesMovimiento = {},
+    ) => {
+      const pedido = nuevoPedido();
+      const vigente = () => pedido === pedidoRef.current;
       const interrupciones = interrupcionesRef.current;
-      const vigente = () => interrupciones === interrupcionesRef.current;
-      try {
+      const sinInterrupcion = () => interrupciones === interrupcionesRef.current;
+      const anterior = ultimaOrdenRef.current;
+      const mover = async (): Promise<boolean> => {
+        if (omitirSiVieja) {
+          await anterior;
+          if (!vigente() || !sinInterrupcion()) return false;
+        }
         await (mascara === 0 ? dispositivo.limpiar() : dispositivo.mostrarCelda(mascara));
+        return true;
+      };
+      const orden = mover();
+      ultimaOrdenRef.current = orden.catch(() => undefined);
+      try {
+        if (!(await orden)) return;
       } catch (error) {
-        if (vigente()) anunciarFalloDeCelda(textoFallo, error);
+        if (vigente() && sinInterrupcion()) anunciarFalloDeCelda(textoFallo, error);
         return;
       }
-      if (!vigente()) return;
+      if (!sinInterrupcion()) return;
       setCeldaLevantada(mascara);
-      alQuedarQuieta?.();
+      if (vigente()) alQuedarQuieta?.();
     },
-    [anunciarFalloDeCelda, dispositivo],
+    [anunciarFalloDeCelda, dispositivo, nuevoPedido],
   );
 
   /**
    * Módulo y fase en que se empezó a presionar el acorde de los pulsadores. Si cambian antes de
    * soltarlo (un dedo apoyado mientras se lee la última letra), ese acorde no responde a la
-   * consigna actual.
+   * consigna actual. `cambiosDePresentacion` dice si entretanto se presentó una letra.
    */
-  const inicioAcordeRef = useRef<{ modulo: Modulo; escrituraAbierta: boolean } | null>(null);
+  const inicioAcordeRef = useRef<{
+    modulo: Modulo;
+    escrituraAbierta: boolean;
+    cambiosDePresentacion: number;
+  } | null>(null);
   const pulsandoRef = useRef(false);
   const manejarPulsadores = useCallback((enCurso: AcordeEnCurso) => {
     setPulsadores(enCurso);
@@ -433,6 +504,7 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
       inicioAcordeRef.current = {
         modulo: actual,
         escrituraAbierta: escrituraHabilitada(avance, actual),
+        cambiosDePresentacion: cambiosDePresentacionRef.current,
       };
     }
     pulsandoRef.current = pulsando;
@@ -442,10 +514,17 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
     (mascara: Mascara) => {
       const origen = origenRef.current ?? 'dispositivo';
       origenRef.current = null;
-      const inicio = origen === 'dispositivo' ? inicioAcordeRef.current : null;
-      inicioAcordeRef.current = null;
+      let inicio: typeof inicioAcordeRef.current = null;
+      if (origen === 'dispositivo') {
+        inicio = inicioAcordeRef.current;
+        inicioAcordeRef.current = null;
+      }
       // Mientras se conecta no hay práctica en pantalla: nada se evalúa ni cuenta (RF-34).
       if (!puedeMoverCelda(dispositivo.estado)) return;
+      // Un roce de los pulsadores mientras se presenta una letra no es un pedido: ni se evalúa ni
+      // calla la narración (RF-18).
+      if (origen === 'dispositivo' && presentacionRef.current !== null) return;
+      if (inicio && inicio.cambiosDePresentacion !== cambiosDePresentacionRef.current) return;
       const actual = ejercicioRef.current;
       const abierta = escrituraHabilitada(actual.progreso, actual.modulo);
       if (inicio && (inicio.modulo !== actual.modulo || inicio.escrituraAbierta !== abierta)) {
@@ -478,15 +557,16 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
       }
       // Eco: la celda de lectura levanta lo que se escribió, para tocarlo. La retroalimentación
       // no espera a los servos (RNF-02).
-      void moverCelda(mascara, undefined, guion.FALLO_DEL_ECO);
+      void moverCelda(mascara, undefined, { textoFallo: guion.FALLO_DEL_ECO });
     },
     [actualizarEjercicio, anunciar, dispositivo, moverCelda],
   );
 
   const repetirInstruccion = useCallback(() => {
     ultimaActividadRef.current = 'instruccion';
+    nuevoPedido();
     anunciar(guion.instruccion(ejercicioRef.current));
-  }, [anunciar]);
+  }, [anunciar, nuevoPedido]);
 
   /** Se reemplaza en cada render: así la tecla Repetir presenta la letra actual, no una vieja. */
   const presentarLetraRef = useRef<() => Promise<void>>(() => Promise.resolve());
@@ -609,6 +689,8 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
 
   /** Lo que mostraba el dispositivo anterior ya no aplica al nuevo. */
   function cambiarDispositivo(nuevo: DispositivoBraille) {
+    nuevoPedido();
+    interrupcionesRef.current += 1;
     setDispositivo(nuevo);
     setPracticaDisponible(false);
     setCeldaLevantada(null);
@@ -646,6 +728,7 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
   }
 
   function elegirModulo(nuevo: Modulo) {
+    nuevoPedido();
     const actual = ejercicioRef.current;
     const posicion = MODULOS_DISPONIBLES.indexOf(nuevo);
     if (posicion === -1) {
@@ -675,24 +758,39 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
   }
 
   /**
-   * RF-06: levanta la letra y solo cuando la celda quedó quieta (ack) invita a tocarla y la cuenta
-   * como presentada (RF-48). Si mientras tanto se cambió de módulo, ni se narra ni cuenta.
+   * RF-06: levanta la letra y solo cuando la celda quedó quieta (ack) invita a tocarla. Cuenta como
+   * presentada (RF-48) cuando la narración llega a sonar. Pedirla otra vez antes de eso es la misma
+   * orden: suena una sola vez (RF-18).
    */
   async function presentarLetra() {
     ultimaActividadRef.current = 'presentacion';
-    const { modulo: pedido, indicePresentacion } = ejercicioRef.current;
-    const letras = letrasDeModulo(pedido);
-    const letra = letras[indicePresentacion]!;
-    await moverCelda(letra.mascara, () => {
-      const antes = ejercicioRef.current;
-      if (antes.modulo !== pedido) return;
-      actualizarEjercicio({ progreso: registrarPresentacion(antes.progreso, pedido, letra) });
-      const ahora = ejercicioRef.current;
-      // Si un reinicio calla la narración antes de que suene, la letra no se presentó.
-      anunciar(guion.presentacion(letra, antes, ahora), () =>
-        actualizarEjercicio({ progreso: antes.progreso }),
-      );
-    });
+    if (presentacionRef.current !== null) return;
+    const { modulo: actual, indicePresentacion } = ejercicioRef.current;
+    const letra = letrasDeModulo(actual)[indicePresentacion]!;
+    let porSonar = false;
+    const movimiento = moverCelda(
+      letra.mascara,
+      () => {
+        porSonar = true;
+        const antes = ejercicioRef.current;
+        const progreso = registrarPresentacion(antes.progreso, antes.modulo, letra);
+        anunciar(guion.presentacion(letra, antes, { ...antes, progreso }), {
+          sobreLaCelda: true,
+          alResolver: (sono) => {
+            terminar();
+            if (sono) actualizarEjercicio({ progreso });
+          },
+        });
+      },
+      { omitirSiVieja: true },
+    );
+    const pedido = pedidoRef.current;
+    cambiarPresentacion(pedido);
+    const terminar = () => {
+      if (presentacionRef.current === pedido) cambiarPresentacion(null);
+    };
+    await movimiento;
+    if (!porSonar) terminar();
   }
 
   useEffect(() => {
@@ -701,6 +799,7 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
 
   function siguienteLetra() {
     ultimaActividadRef.current = 'presentacion';
+    nuevoPedido();
     const { modulo: actual, indicePresentacion } = ejercicioRef.current;
     const letras = letrasDeModulo(actual);
     const siguiente = (indicePresentacion + 1) % letras.length;
@@ -712,20 +811,24 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
     ultimaActividadRef.current = 'instruccion';
     await moverCelda(objetivo.mascara, () => {
       if (ejercicioRef.current.objetivo !== objetivo) return; // ya se pide otra letra
-      anunciar(guion.letraMostrada(objetivo));
+      anunciar(guion.letraMostrada(objetivo), { sobreLaCelda: true });
     });
   }
 
   async function levantarSigno(signo: Signo) {
-    await moverCelda(signo.mascara, () => anunciar(guion.signoLevantado(signo)));
+    await moverCelda(signo.mascara, () =>
+      anunciar(guion.signoLevantado(signo), { sobreLaCelda: true }),
+    );
   }
 
   async function levantarPunto(punto: number) {
-    await moverCelda(bit(punto), () => anunciar(guion.puntoLevantado(bit(punto))));
+    await moverCelda(bit(punto), () =>
+      anunciar(guion.puntoLevantado(bit(punto)), { sobreLaCelda: true }),
+    );
   }
 
   async function bajarCelda() {
-    await moverCelda(0, () => anunciar(guion.PUNTOS_ABAJO));
+    await moverCelda(0, () => anunciar(guion.PUNTOS_ABAJO, { sobreLaCelda: true }));
   }
 
   function enviarCeldaVirtual() {
