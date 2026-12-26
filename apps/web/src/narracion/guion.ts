@@ -38,12 +38,12 @@ const mayuscula = (texto: string) => texto.charAt(0).toLocaleUpperCase('es') + t
 // ───────────────────────── conexión del dispositivo ─────────────────────────
 
 export const SIN_DISPOSITIVO =
-  'No hay un dispositivo conectado. Conecta el cable USB y activa «Conectar dispositivo por USB». Si no funciona, pide ayuda a tu tutor.';
+  'No hay un dispositivo conectado. Conecte el cable USB y active «Conectar dispositivo por USB». Si no funciona, pida ayuda a su tutor.';
 export const SIN_WEB_SERIAL =
-  'Este navegador no permite usar el dispositivo. Abre el sitio en Chrome o Edge de escritorio, o pide ayuda a tu tutor.';
+  'Este navegador no permite usar el dispositivo. Abra el sitio en Chrome o Edge de escritorio, o pida ayuda a su tutor.';
 export const DESCONEXION =
-  'Se desconectó el dispositivo. Revisa el cable y activa «Reconectar». Tu ejercicio sigue donde lo dejaste.';
-export const ACTUALIZACION = 'El dispositivo necesita una actualización. Pide ayuda a tu tutor.';
+  'Se desconectó el dispositivo. Revise el cable y active «Reconectar». Su ejercicio sigue donde lo dejó.';
+export const ACTUALIZACION = 'El dispositivo necesita una actualización. Pida ayuda a su tutor.';
 
 export const dispositivoListo = (situacion: SituacionDelEjercicio, esSimulador = false) =>
   `${esSimulador ? 'Simulador' : 'Dispositivo'} listo. ${instruccion(situacion)}`;
@@ -75,7 +75,7 @@ export function porEscribir({ modulo, progreso }: SituacionDelEjercicio): string
 export function instruccion(situacion: SituacionDelEjercicio): string {
   const { modulo, progreso, objetivo } = situacion;
   return escrituraHabilitada(progreso, modulo)
-    ? `Escribe ${nombreConArticulo(objetivo)}.`
+    ? `Escriba ${nombreConArticulo(objetivo)}.`
     : `Módulo ${modulo.numero}, ${modulo.nombre}. ${porPresentar(situacion)}`;
 }
 
@@ -105,7 +105,7 @@ function aprobacion(modulo: Modulo, siguiente: Modulo | undefined): string {
 // ───────────────────────── lectura ─────────────────────────
 
 export const NOTA_PRESENTACION =
-  'Se levanta una letra en la celda para que la reconozcas al tacto por su forma. Puedes presentarla cuantas veces quieras.';
+  'Se levanta una letra en la celda para que la reconozca al tacto por su forma. Puede presentarla cuantas veces quiera.';
 
 /**
  * Presentación de una letra (RF-06), con lo que cambia en el módulo: `antes` y `despues` son la
@@ -133,7 +133,7 @@ export function cambioDeLetra(modulo: Modulo, letra: Signo): string {
   const letras = letrasDeModulo(modulo);
   const indice = letras.indexOf(letra);
   const posicion = `Letra ${indice + 1} de ${letras.length}.`;
-  if (indice === 0) return `Volviste a la primera letra del módulo. ${posicion}`;
+  if (indice === 0) return `Volvió a la primera letra del módulo. ${posicion}`;
   const bloqueNuevo =
     modulo.tipo === 'nucleo' && modulo.bloques.slice(1).find((b) => b[0] === letra);
   return bloqueNuevo
@@ -147,22 +147,22 @@ export const escrituraCerrada = (situacion: SituacionDelEjercicio) =>
   `Todavía no se puede escribir. ${porPresentar(situacion)}`;
 export const NOTA_ESCRITURA_CERRADA =
   'La escritura se abre cuando se presentan todas las letras del módulo.';
-export const CELDA_VIRTUAL_VACIA = 'La celda está vacía: marca al menos un punto.';
+export const CELDA_VIRTUAL_VACIA = 'La celda está vacía: marque al menos un punto.';
 export const AREA_DE_ESCRITURA =
-  'Área de escritura. Usa F, D y S para los puntos 1, 2 y 3; J, K y L para los puntos 4, 5 y 6. Suelta todas las teclas para confirmar. Espacio repite la instrucción.';
+  'Área de escritura. Use F, D y S para los puntos 1, 2 y 3; J, K y L para los puntos 4, 5 y 6. Suelte todas las teclas para confirmar. Espacio repite la instrucción.';
 
-/** La consigna escrita, con la letra aparte para destacarla: «Escribe **la a**.» */
-export const CONSIGNA_ESCRITA = 'Escribe';
+/** La consigna escrita, con la letra aparte para destacarla: «Escriba **la a**.» */
+export const CONSIGNA_ESCRITA = 'Escriba';
 
 export const acierto = (evaluacion: string, siguiente: Signo) =>
-  `${evaluacion} Ahora escribe ${nombreConArticulo(siguiente)}.`;
+  `${evaluacion} Ahora escriba ${nombreConArticulo(siguiente)}.`;
 export const aciertoQueAprueba = (
   evaluacion: string,
   modulo: Modulo,
   siguiente: Modulo | undefined,
 ) => `${evaluacion} ${aprobacion(modulo, siguiente)}`;
 export const error = (evaluacion: string, esperado: Signo) =>
-  `${evaluacion} Intenta de nuevo ${nombreConArticulo(esperado)}.`;
+  `${evaluacion} Intente de nuevo ${nombreConArticulo(esperado)}.`;
 
 const TEXTO_ORIGEN: Record<OrigenAcorde, string> = {
   teclado: 'con el teclado',
@@ -170,13 +170,13 @@ const TEXTO_ORIGEN: Record<OrigenAcorde, string> = {
   dispositivo: 'con el dispositivo',
 };
 
-export const SIN_PUNTOS_ESCRITOS = 'Todavía no has presionado ningún punto.';
+export const SIN_PUNTOS_ESCRITOS = 'Todavía no ha presionado ningún punto.';
 
 export function acordeEnCurso({ presionados, acorde }: AcordeEnCurso, origen: OrigenAcorde) {
   const sueltos = acorde & ~presionados;
   return (
     `Escribiendo ${TEXTO_ORIGEN[origen]}: ${describirPuntos(acorde)}.` +
-    (sueltos ? ` Ya soltaste ${describirPuntos(sueltos)}, pero sigue en el acorde.` : '')
+    (sueltos ? ` Ya soltó ${describirPuntos(sueltos)}, pero sigue en el acorde.` : '')
   );
 }
 
@@ -188,14 +188,14 @@ export const ultimoAcorde = (mascara: Mascara, origen: OrigenAcorde) =>
 // ───────────────────────── celda de lectura ─────────────────────────
 
 export const FALLO_DE_CELDA = 'La celda no respondió';
-export const FALLO_DEL_ECO = 'No se pudo levantar en la celda lo que escribiste';
+export const FALLO_DEL_ECO = 'No se pudo levantar en la celda lo que escribió';
 export const PUNTOS_ABAJO = 'Todos los puntos están abajo.';
 export const NOTA_PUNTOS_SUELTOS =
-  'Levanta un solo punto, para reconocer su posición o revisar que cada servo sube y baja.';
+  'Levante un solo punto, para reconocer su posición o revisar que cada servo sube y baja.';
 export const notaLectura = (esFisico: boolean) =>
-  `Elige un signo y levántalo en ${esFisico ? 'los servos del dispositivo' : 'el simulador'} para tocarlo.`;
+  `Elija un signo y levántelo en ${esFisico ? 'los servos del dispositivo' : 'el simulador'} para tocarlo.`;
 
-const YA_PUEDE_TOCAR = 'Ya puedes tocar la celda.';
+const YA_PUEDE_TOCAR = 'Ya puede tocar la celda.';
 
 function describirSigno(signo: Signo): string {
   const figura = signo.figura ? ` Figura: ${signo.figura}.` : '';
@@ -210,7 +210,8 @@ const puntosYSigno = (mascara: Mascara) => {
   );
 };
 
-export const letraMostrada = (signo: Signo) => `${describirSigno(signo)} Tócala y luego escríbela.`;
+export const letraMostrada = (signo: Signo) =>
+  `${describirSigno(signo)} Tóquela y luego escríbala.`;
 export const signoLevantado = (signo: Signo) => `${describirSigno(signo)} ${YA_PUEDE_TOCAR}`;
 export const puntoLevantado = (mascara: Mascara) =>
   `${mayuscula(describirPuntos(mascara))}. ${YA_PUEDE_TOCAR}`;

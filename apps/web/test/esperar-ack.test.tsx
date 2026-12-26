@@ -24,26 +24,26 @@ vi.setConfig({ testTimeout: 20_000 });
  */
 const RETARDO_ACK_MS = 1_000;
 /** Lo que no debe oírse antes del `ack`: cualquier invitación a tocar la celda. */
-const INVITA_A_TOCAR = /t[oó]c/i;
+const INVITA_A_TOCAR = /t[oó](c|qu)/i;
 
 /** Las tres órdenes de la sección Lectura que narran algo sobre la celda levantada. */
 const ORDENES = [
   {
     nombre: 'Levantar en la celda',
     boton: 'Levantar en la celda',
-    aviso: /Ya puedes tocar la celda\.$/,
+    aviso: /Ya puede tocar la celda\.$/,
     enEscritura: false,
   },
   {
     nombre: 'Mostrar en la celda',
     boton: 'Mostrar en la celda',
-    aviso: /Tócala y luego escríbela\.$/,
+    aviso: /Tóquela y luego escríbala\.$/,
     enEscritura: true,
   },
   {
     nombre: 'Levantar el punto 4',
     boton: 'Levantar el punto 4',
-    aviso: /^Punto 4\. Ya puedes tocar la celda\./,
+    aviso: /^Punto 4\. Ya puede tocar la celda\./,
     enEscritura: false,
   },
 ] as const;
@@ -146,7 +146,7 @@ describe('RF-04: retroalimentación al escribir', () => {
     const { falso, anuncios } = await montarYConectar({ responderAck: false }, usuario, true);
 
     falso.emitir({ t: 'chord', m: 2 }); // la letra pedida es la a (punto 1): se escribe mal
-    await screen.findByText(/Intenta de nuevo/, {}, ESPERA);
+    await screen.findByText(/Intente de nuevo/, {}, ESPERA);
 
     const eco = await esperarOrdenCell(falso, 1);
     expect(eco).toMatchObject({ m: 2 });
@@ -167,7 +167,7 @@ describe('RF-04: accesibilidad mientras se espera el ack', () => {
     expect(document.activeElement).toBe(boton);
     expect((boton as HTMLButtonElement).disabled).toBe(false);
 
-    await screen.findByText(/Ya puedes tocar la celda\.$/, {}, ESPERA);
+    await screen.findByText(/Ya puede tocar la celda\.$/, {}, ESPERA);
     expect(document.activeElement).toBe(boton);
     expect((boton as HTMLButtonElement).disabled).toBe(false);
   });

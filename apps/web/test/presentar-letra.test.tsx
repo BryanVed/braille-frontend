@@ -45,7 +45,7 @@ describe('RF-06: presentar la letra', () => {
 
     await screen.findByText('Letra 1 de 10. Toque la celda. Esta es la a.', {}, ESPERA);
     expect(mascaras(falso)).toEqual([1]);
-    expect(screen.queryByText(/Correcto|Escribiste|Intenta/)).toBeNull();
+    expect(screen.queryByText(/Correcto|Escribió|Intente/)).toBeNull();
 
     // Presentar no avanza el ejercicio de escritura, que se abre al terminar la lectura (RF-48).
     await completarLectura(usuario);
@@ -120,7 +120,7 @@ describe('RF-06: siguiente letra', () => {
     for (let i = 0; i < 9; i += 1) await usuario.click(boton(SIGUIENTE)); // llega a la j
 
     await usuario.click(boton(SIGUIENTE));
-    await screen.findByText('Volviste a la primera letra del módulo. Letra 1 de 10.', {}, ESPERA);
+    await screen.findByText('Volvió a la primera letra del módulo. Letra 1 de 10.', {}, ESPERA);
     await usuario.click(boton(PRESENTAR));
 
     await vi.waitFor(() => expect(mascaras(falso)).toEqual([1]), ESPERA);

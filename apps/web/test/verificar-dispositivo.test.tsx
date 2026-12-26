@@ -17,12 +17,12 @@ import {
 } from './ayudas';
 
 const SIN_DISPOSITIVO =
-  'No hay un dispositivo conectado. Conecta el cable USB y activa «Conectar dispositivo por USB». Si no funciona, pide ayuda a tu tutor.';
+  'No hay un dispositivo conectado. Conecte el cable USB y active «Conectar dispositivo por USB». Si no funciona, pida ayuda a su tutor.';
 const SIN_WEB_SERIAL =
-  'Este navegador no permite usar el dispositivo. Abre el sitio en Chrome o Edge de escritorio, o pide ayuda a tu tutor.';
+  'Este navegador no permite usar el dispositivo. Abra el sitio en Chrome o Edge de escritorio, o pida ayuda a su tutor.';
 const DESCONEXION =
-  'Se desconectó el dispositivo. Revisa el cable y activa «Reconectar». Tu ejercicio sigue donde lo dejaste.';
-const ACTUALIZACION = 'El dispositivo necesita una actualización. Pide ayuda a tu tutor.';
+  'Se desconectó el dispositivo. Revise el cable y active «Reconectar». Su ejercicio sigue donde lo dejó.';
+const ACTUALIZACION = 'El dispositivo necesita una actualización. Pida ayuda a su tutor.';
 
 afterEach(() => {
   cleanup();
@@ -163,7 +163,7 @@ describe('RF-34: si se pierde el dispositivo', () => {
 
     await usuario.click(screen.getByRole('button', { name: NOMBRE_BOTON_RECONECTAR }));
 
-    await screen.findByText(/^Dispositivo listo\. Escribe la de\./, {}, ESPERA);
+    await screen.findByText(/^Dispositivo listo\. Escriba la de\./, {}, ESPERA);
     expect(screen.getByRole('button', { current: true }).textContent).toMatch(/^Módulo 1,/);
     expect(document.activeElement).toBe(screen.getByRole('application'));
   }, 20_000);

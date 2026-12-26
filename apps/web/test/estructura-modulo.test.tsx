@@ -129,7 +129,7 @@ describe('RF-48: la lectura abre la escritura', () => {
 
     const texto =
       'Letra 10 de 10. Toque la celda. Esta es la jota. Su forma: codo hacia abajo, a la derecha. ' +
-      'Se abrió la escritura. Escribe la a.';
+      'Se abrió la escritura. Escriba la a.';
     await esperarAnuncio(texto);
     await pausa(200);
     expect(anuncios).toEqual([texto]);
@@ -163,7 +163,7 @@ describe('RF-48: la lectura abre la escritura', () => {
     for (let i = 0; i < 5; i += 1) await usuario.click(boton(SIGUIENTE));
     await usuario.click(boton(PRESENTAR));
     await esperarAnuncio(
-      'Letra 5 de 10. Toque la celda. Esta es la e. Se abrió la escritura. Escribe la a.',
+      'Letra 5 de 10. Toque la celda. Esta es la e. Se abrió la escritura. Escriba la a.',
     );
   });
 
@@ -182,7 +182,7 @@ describe('RF-48: escritura y aprobación', () => {
     await completarLectura(usuario);
     screen.getByRole('application').focus();
     escribir(falso, MASCARAS_A_J.slice(0, 9));
-    await esperarAnuncio('Correcto: la i. Ahora escribe la jota.');
+    await esperarAnuncio('Correcto: la i. Ahora escriba la jota.');
     expect(escritura().getByText('Falta escribir la jota.')).toBeTruthy();
     expect(boton(/^Módulo 2/).textContent).toContain('cerrado');
 
@@ -210,7 +210,7 @@ describe('RF-48: escritura y aprobación', () => {
 
     await usuario.click(boton(/^Módulo 1/));
 
-    await esperarAnuncio('Módulo 1, Serie 1: de la a a la jota. Escribe la a.');
+    await esperarAnuncio('Módulo 1, Serie 1: de la a a la jota. Escriba la a.');
     expect(boton(/^Módulo 1/).textContent).toBe('Módulo 1, Serie 1, aprobado');
     expect(boton(/^Módulo 2/).textContent).toBe('Módulo 2, Serie 2, abierto');
   });
@@ -219,18 +219,18 @@ describe('RF-48: escritura y aprobación', () => {
     const { usuario, falso } = await montar();
     await completarLectura(usuario);
     escribir(falso, [1]);
-    await esperarAnuncio('Correcto: la a. Ahora escribe la be.');
+    await esperarAnuncio('Correcto: la a. Ahora escriba la be.');
     const lista = screen.getByLabelText('Letra que se dicta');
     await usuario.selectOptions(lista, 'c');
     escribir(falso, [9]);
-    await esperarAnuncio('Correcto: la ce. Ahora escribe la de.');
+    await esperarAnuncio('Correcto: la ce. Ahora escriba la de.');
     await usuario.selectOptions(lista, 'e');
     escribir(falso, MASCARAS_A_J.slice(4));
-    await esperarAnuncio('Correcto: la jota. Ahora escribe la be.');
+    await esperarAnuncio('Correcto: la jota. Ahora escriba la be.');
 
     escribir(falso, [3]);
 
-    await esperarAnuncio('Correcto: la be. Ahora escribe la de.');
+    await esperarAnuncio('Correcto: la be. Ahora escriba la de.');
   });
 
   it('"Letra que se dicta" solo ofrece las letras del módulo', async () => {
@@ -270,11 +270,11 @@ describe('RF-48: escritura y aprobación', () => {
     await usuario.click(boton(SIGUIENTE));
     await usuario.click(boton(PRESENTAR));
     await esperarAnuncio(
-      'Letra 7 de 7. Toque la celda. Esta es la uve doble. Se abrió la escritura. Escribe la u.',
+      'Letra 7 de 7. Toque la celda. Esta es la uve doble. Se abrió la escritura. Escriba la u.',
     );
 
     escribir(falso, MASCARAS_MODULO_3.slice(0, 6));
-    await esperarAnuncio('Correcto: la eñe. Ahora escribe la uve doble.');
+    await esperarAnuncio('Correcto: la eñe. Ahora escriba la uve doble.');
     escribir(falso, [58]);
     await esperarAnuncio('Correcto: la uve doble. Módulo 3 aprobado.');
     expect(boton(/^Módulo 0/).textContent).toContain('todavía no disponible');
@@ -286,13 +286,13 @@ describe('RF-48: accesibilidad', () => {
     const { usuario, falso } = await montar();
     await completarLectura(usuario);
     escribir(falso, [1]);
-    await esperarAnuncio('Correcto: la a. Ahora escribe la be.');
+    await esperarAnuncio('Correcto: la a. Ahora escriba la be.');
     falso.desconectarCable();
     await screen.findByText(/^Se desconectó el dispositivo\./, {}, ESPERA);
 
     await usuario.click(boton(NOMBRE_BOTON_RECONECTAR));
 
-    await esperarAnuncio('Dispositivo listo. Escribe la be.');
+    await esperarAnuncio('Dispositivo listo. Escriba la be.');
     expect(document.activeElement).toBe(screen.getByRole('application'));
     expect(escritura().getByText('Faltan 9 letras por escribir.')).toBeTruthy();
   });

@@ -25,7 +25,7 @@ const esperarMs = (ms: number) => new Promise((r) => setTimeout(r, ms));
 describe('RF-04: confirmación lenta', () => {
   it.each([
     ['Presentar la letra', 'Letra 1 de 10. Toque la celda. Esta es la a.'],
-    ['Levantar el punto 4', 'Punto 4. Ya puedes tocar la celda.'],
+    ['Levantar el punto 4', 'Punto 4. Ya puede tocar la celda.'],
   ])('«%s»: no anuncia una falla e invita a tocar una vez, tras el ack', async (nombre, aviso) => {
     const usuario = userEvent.setup();
     const { falso, puerto } = puertoFalso({ responderAck: false });

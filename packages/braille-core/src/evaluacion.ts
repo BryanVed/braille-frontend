@@ -51,22 +51,22 @@ function frasePuntos(verboSingular: string, verboPlural: string, puntos: readonl
 
 /**
  * Mensaje breve en español para la retroalimentación por voz o ARIA live.
- * Ejemplo: "Escribiste la efe: es la de en espejo."
+ * Ejemplo: "Escribió la efe: es la de en espejo."
  */
 export function describirEvaluacion(evaluacion: Evaluacion, esperado: Signo): string {
   const { tipo, faltantes, sobrantes, signoRecibido } = evaluacion;
-  const escribiste = signoRecibido ? `Escribiste ${nombreConArticulo(signoRecibido)}. ` : '';
+  const escribio = signoRecibido ? `Escribió ${nombreConArticulo(signoRecibido)}. ` : '';
 
   switch (tipo) {
     case 'acierto':
       return `Correcto: ${nombreConArticulo(esperado)}.`;
     case 'espejo':
-      return `${escribiste}Es ${nombreConArticulo(esperado)} en espejo.`;
+      return `${escribio}Es ${nombreConArticulo(esperado)} en espejo.`;
     case 'faltante':
-      return `${escribiste}${frasePuntos('Falta', 'Faltan', faltantes)}.`;
+      return `${escribio}${frasePuntos('Falta', 'Faltan', faltantes)}.`;
     case 'sobrante':
-      return `${escribiste}${frasePuntos('Sobra', 'Sobran', sobrantes)}.`;
+      return `${escribio}${frasePuntos('Sobra', 'Sobran', sobrantes)}.`;
     case 'mixto':
-      return `${escribiste}${frasePuntos('Falta', 'Faltan', faltantes)} y ${frasePuntos('sobra', 'sobran', sobrantes)}.`;
+      return `${escribio}${frasePuntos('Falta', 'Faltan', faltantes)} y ${frasePuntos('sobra', 'sobran', sobrantes)}.`;
   }
 }

@@ -41,7 +41,8 @@ Arduino, ArduinoJson 7 y ESP32Servo 3.
 ## Estructura actual
 
 ```text
-apps/web/                 @braille/web: Vite + React; App.tsx (pantalla única), estilos.css, main.tsx
+apps/web/                 @braille/web: Vite + React; App.tsx (pantalla única), narracion/guion.ts (textos),
+                          estilos.css, main.tsx
 packages/
 ├── braille-core/         @braille/core: celda.ts, tabla.ts (45 signos), modulos.ts, progreso.ts, traduccion.ts, evaluacion.ts, presentacion.ts
 │   └── test/             Pruebas, oráculo independiente (referencia.ts) y umbral de cobertura 80 %
@@ -105,7 +106,7 @@ cambio por terminado, correr esos cinco en ese orden.
 - Celda virtual: cada punto es un botón conmutador (`aria-pressed`) llamado "Punto 1"…"Punto 6".
 - Nada solo visual: acierto y error se comunican con relieve, sonido y texto (el sonido aún no
   está implementado: hoy hay texto anunciado y eco en la celda). Textos en español
-  claro, escritos para ser escuchados; traducir los errores del navegador antes de anunciarlos.
+  claro y de «usted», escritos para ser escuchados y reunidos en `apps/web/src/narracion/guion.ts`; traducir los errores del navegador antes de anunciarlos.
 - Contraste ≥ 4,5:1 en texto y ≥ 3:1 en componentes; controles ≥ 24 × 24 px (meta 44 × 44); respetar
   `prefers-reduced-motion`, `prefers-contrast` y `forced-colors`. No relajar reglas de `jsx-a11y`.
 - Claude no puede probar con NVDA ni con el hardware. Al terminar un cambio de interacción, decir
@@ -179,7 +180,7 @@ contrato con el dispositivo exigen un ADR para resolverse.
 | Tema                | Propuesta (`braille-web` y docs del espacio de trabajo)                          | Código actual                                                                 |
 | ------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | Gestor de paquetes  | npm (`npm run …`)                                                                | pnpm (`npm` no se usa)                                                        |
-| Narración           | Dos modos equivalentes con un guion central (ADR-0014, RF-18)                    | Textos en `App.tsx`; solo `aria-live`, sin voz del sitio                      |
+| Narración           | Dos modos equivalentes con un guion central (ADR-0014, RF-18)                    | Guion central (`narracion/guion.ts`); solo `aria-live`, sin voz del sitio     |
 | Escritura           | Modos formación/simultáneo y orientación pizarra/directa (sin espejo) (ADR-0005) | Solo acorde simultáneo; sin modos ni orientaciones                            |
 | Cliente de la API   | `shared/api` con tipos de `npm run api:types`                                    | No existe                                                                     |
 | Pruebas de interfaz | Testing Library + axe; dispositivo falso en `src/test/`                          | Testing Library + axe en `apps/web/test/`; doble en `@braille/device/pruebas` |

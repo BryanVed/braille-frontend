@@ -70,7 +70,7 @@ describe('RF-02: reinicio durante una orden a la celda', () => {
     await usuario.click(boton(nombre));
     await esperarMovimiento(falso);
     falso.reiniciar();
-    await esperarAviso(anuncios, enEscritura ? 'Dispositivo listo. Escribe la a.' : AVISO_LECTURA);
+    await esperarAviso(anuncios, enEscritura ? 'Dispositivo listo. Escriba la a.' : AVISO_LECTURA);
     await esperarMs(200);
 
     expect(anuncios).toHaveLength(1);
@@ -81,10 +81,10 @@ describe('RF-02: reinicio durante una orden a la celda', () => {
     const { falso, anuncios } = await montar({ enEscritura: true });
 
     falso.emitir({ t: 'chord', m: 2 });
-    await screen.findByText(/Intenta de nuevo/, {}, ESPERA);
+    await screen.findByText(/Intente de nuevo/, {}, ESPERA);
     await esperarMovimiento(falso);
     falso.reiniciar();
-    await esperarAviso(anuncios, 'Dispositivo listo. Escribe la a.');
+    await esperarAviso(anuncios, 'Dispositivo listo. Escriba la a.');
     await esperarMs(200);
 
     expect(anuncios).toHaveLength(2);

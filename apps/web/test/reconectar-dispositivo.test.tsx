@@ -44,7 +44,7 @@ describe('RF-02: aviso de desconexión', () => {
 
     const aviso = screen.getByRole('status');
     expect(aviso.textContent).toBe(
-      'Se desconectó el dispositivo. Revisa el cable y activa «Reconectar». Tu ejercicio sigue donde lo dejaste.',
+      'Se desconectó el dispositivo. Revise el cable y active «Reconectar». Su ejercicio sigue donde lo dejó.',
     );
     expect(screen.getByRole('button', { name: NOMBRE_BOTON_RECONECTAR })).toBeTruthy();
   });
@@ -109,7 +109,7 @@ describe('RF-02: reconectar', () => {
 
     await usuario.click(screen.getByRole('button', { name: NOMBRE_BOTON_RECONECTAR }));
 
-    await screen.findByText(/^Dispositivo listo\. Escribe la eme\./, {}, ESPERA);
+    await screen.findByText(/^Dispositivo listo\. Escriba la eme\./, {}, ESPERA);
     expect(screen.getByRole('button', { current: true }).textContent).toMatch(/^Módulo 2,/);
   });
 
