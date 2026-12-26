@@ -12,6 +12,8 @@ export interface OpcionesMensaje {
   sobreLaCelda?: boolean;
   /** Pide escribir una letra: no vale si se elige otra para dictar. */
   sobreElObjetivo?: boolean;
+  /** Presenta una letra: ver `diciendoPresentacion`. */
+  esPresentacion?: boolean;
   /** Lo que queda escrito si la voz falla antes de empezar; por defecto, el mismo texto. */
   siNoSuena?: string;
   /**
@@ -73,6 +75,14 @@ export class Narrador {
     private readonly alEscribir: (escrito: Escrito) => void,
     private modo: ModoNarracion | null,
   ) {}
+
+  /**
+   * true mientras la voz del sitio dice una letra presentada; deja de serlo al terminar, cortarse o
+   * fallar. Con el lector de pantalla siempre es false: no se sabe cuándo termina.
+   */
+  get diciendoPresentacion(): boolean {
+    return this.modo === 'voz' && this.actual?.esPresentacion === true;
+  }
 
   narrar(texto: string, opciones: OpcionesMensaje = {}): void {
     const mensaje: Mensaje = { ...opciones, texto };

@@ -43,8 +43,14 @@ const FALTAN_10 = /Faltan 10 letras por presentar\.$/;
 const FALTAN_9 = /Faltan 9 letras por presentar\. La primera que falta es la be\.$/;
 const REPOSO_MS = 200;
 
-afterEach(() => {
+/** La placa de la prueba en curso. */
+let placa: FirmwareFalso | null = null;
+
+afterEach(async () => {
   cleanup();
+  // Una orden sin confirmar vencería durante la prueba siguiente, y su aviso sonaría en ella.
+  placa?.desconectarCable();
+  await pausa(0);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -59,6 +65,7 @@ function entrar({ preferencia = null, sintesis = new SintesisFalsa() }: Entrada 
   if (preferencia === null) localStorage.removeItem(CLAVE);
   else localStorage.setItem(CLAVE, preferencia);
   const { falso, puerto } = puertoFalso({ responderAck: false });
+  placa = falso;
   simularSerial(() => Promise.resolve(puerto), [puerto]);
   instalarSintesis(sintesis);
   render(<App permitirSimulador={false} />);
@@ -489,6 +496,115 @@ describe('RF-18: practicar con la voz del sitio', () => {
     expect(screen.queryByText(LETRA_A)).toBeNull();
     await confirmar(falso);
     await esperarDichas(sintesis, [LETRA_A, LETRA_A]);
+  });
+});
+
+describe('RF-18: con la voz, un roce de los pulsadores no corta la letra que suena', () => {
+  const NO_SE_PUEDE = /^Todavía no se puede escribir\./;
+  const rozar = (falso: FirmwareFalso) => {
+    falso.presionarPunto(1);
+    falso.soltarPunto(1);
+  };
+  /** Presenta la letra actual y la deja sonando. */
+  async function dejarSonando({ usuario, falso, sintesis }: ReturnType<typeof entrar>) {
+    await usuario.click(boton(PRESENTAR));
+    await confirmar(falso);
+    await vi.waitFor(() => expect(sintesis.sonando).toMatch(/Toque la celda/), ESPERA);
+    return sintesis.sonando;
+  }
+
+  it('se ignora mientras suena, y al terminar vuelve a valer', async () => {
+    const todo = await practicar('voz');
+    const { falso, sintesis } = todo;
+    await dejarSonando(todo);
+    rozar(falso);
+    await pausa(REPOSO_MS);
+    expect(sintesis.sonando).toBe(LETRA_A);
+    sintesis.terminar();
+    await pausa(REPOSO_MS);
+    expect(sintesis.dichas).toEqual([LETRA_A]);
+    expect(escritura().getByText(FALTAN_9)).toBeTruthy(); // cuenta desde que empezó
+
+    rozar(falso);
+    await vi.waitFor(() => expect(sintesis.sonando).toMatch(NO_SE_PUEDE), ESPERA);
+  });
+
+  it('un acorde que empieza mientras suena y se suelta después tampoco cuenta', async () => {
+    const todo = await practicar('voz');
+    const { falso, sintesis } = todo;
+    await dejarSonando(todo);
+    falso.presionarPunto(1);
+    await pausa(REPOSO_MS);
+    sintesis.terminar();
+    falso.soltarPunto(1);
+    await pausa(REPOSO_MS);
+    expect(sintesis.dichas).toEqual([LETRA_A]);
+  });
+
+  it.each(['otra petición', 'una falla de la voz', 'un cambio de modo'])(
+    'si la corta %s, deja de ignorarse',
+    async (causa) => {
+      const todo = await practicar('voz');
+      const { usuario, falso, sintesis, anuncios } = todo;
+      await dejarSonando(todo);
+      if (causa === 'otra petición') await usuario.click(boton(SIGUIENTE));
+      else if (causa === 'una falla de la voz') sintesis.fallar();
+      else await usuario.click(boton(USAR_LECTOR));
+      await pausa(REPOSO_MS);
+
+      rozar(falso);
+      const salida = () =>
+        causa === 'un cambio de modo' ? (anuncios.at(-1) ?? '') : sintesis.sonando;
+      await vi.waitFor(() => expect(salida()).toMatch(NO_SE_PUEDE), ESPERA);
+    },
+  );
+
+  it('si la corta una desconexión, al reconectar los pulsadores valen', async () => {
+    const todo = await practicar('voz');
+    const { falso, sintesis } = todo;
+    await dejarSonando(todo);
+    falso.desconectarCable();
+    await vi.waitFor(() => expect(sintesis.sonando).toBe(DESCONEXION), ESPERA);
+    fireEvent.click(boton('Reconectar'));
+    await vi.waitFor(() => expect(sintesis.sonando).toMatch(/^Dispositivo listo/), ESPERA);
+    rozar(falso);
+    await vi.waitFor(() => expect(sintesis.sonando).toMatch(NO_SE_PUEDE), ESPERA);
+  });
+
+  it('con la última letra, que abre la escritura, no se evalúa hasta que termine', async () => {
+    const todo = await practicar('voz', 9);
+    const { usuario, falso, sintesis } = todo;
+    await usuario.click(boton(SIGUIENTE));
+    const jota = await dejarSonando(todo);
+    expect(jota).toMatch(/Se abrió la escritura\. Escriba la a\.$/);
+    await vi.waitFor(() => expect(hayAreaDeEscritura()).toBe(true), ESPERA);
+    falso.emitir({ t: 'chord', m: 1 }); // la respuesta correcta, aunque se pierda el `press`
+    await pausa(REPOSO_MS);
+    expect(sintesis.sonando).toBe(jota);
+
+    sintesis.terminar();
+    rozar(falso);
+    await vi.waitFor(() => expect(sintesis.sonando).toMatch(/^Correcto: la a\./), ESPERA);
+  });
+
+  it('con la escritura abierta, tampoco; el teclado y la tecla Repetir siguen igual', async () => {
+    const todo = await practicar('voz', 10);
+    const { falso, sintesis } = todo;
+    const jota = await dejarSonando(todo);
+    const pedidas = celdas(falso).length;
+    rozar(falso);
+    await pausa(REPOSO_MS);
+    expect(sintesis.sonando).toBe(jota);
+    expect(celdas(falso)).toHaveLength(pedidas); // sin eco
+
+    falso.emitir({ t: 'key', k: 'repeat' });
+    await confirmar(falso);
+    await vi.waitFor(() => expect(sintesis.dichas).toEqual([jota, jota]), ESPERA);
+
+    const area = screen.getByRole('application');
+    fireEvent.keyDown(area, { key: 'f', code: 'KeyF' });
+    fireEvent.keyUp(area, { key: 'f', code: 'KeyF' });
+    await vi.waitFor(() => expect(sintesis.sonando).toMatch(/^Correcto: la a\./), ESPERA);
   });
 });
 

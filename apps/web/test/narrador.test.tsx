@@ -165,6 +165,32 @@ describe('RF-18: con la voz del sitio la letra cuenta cuando empieza a sonar', (
   );
 });
 
+describe('RF-18: saber si la voz está diciendo una letra presentada', () => {
+  const LETRA = { esPresentacion: true };
+
+  it.each(['terminar', 'otro mensaje', 'una falla', 'callar', 'un cambio de modo'])(
+    'lo está hasta %s',
+    (causa) => {
+      const { narrador, empezar, terminar, fallar } = montar('voz');
+      narrador.narrar('Letra.', LETRA);
+      empezar();
+      expect(narrador.diciendoPresentacion).toBe(true);
+      if (causa === 'terminar') terminar();
+      else if (causa === 'otro mensaje') narrador.narrar('Otra.');
+      else if (causa === 'una falla') fallar();
+      else if (causa === 'callar') narrador.callar();
+      else narrador.cambiarModo('lector');
+      expect(narrador.diciendoPresentacion).toBe(false);
+    },
+  );
+
+  it('con el lector de pantalla nunca: no se sabe cuándo termina', () => {
+    const { narrador } = montar('lector');
+    narrador.narrar('Letra.', LETRA);
+    expect(narrador.diciendoPresentacion).toBe(false);
+  });
+});
+
 describe('RF-04: la invitación a tocar vale solo con la celda quieta', () => {
   it('P4: se calla de inmediato y se quita de la pantalla', () => {
     const { narrador, callada, empezar, escrito } = montar('voz');

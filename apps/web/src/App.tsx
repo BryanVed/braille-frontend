@@ -466,27 +466,33 @@ function Practica({
   /**
    * Módulo y fase en que se empezó a presionar el acorde de los pulsadores. Si cambian antes de
    * soltarlo (un dedo apoyado mientras se lee la última letra), ese acorde no responde a la
-   * consigna actual. `cambiosDePresentacion` dice si entretanto se presentó una letra.
+   * consigna actual. `cambiosDePresentacion` dice si entretanto se presentó una letra, y
+   * `duranteLetra`, si la voz del sitio la estaba diciendo.
    */
   const inicioAcordeRef = useRef<{
     modulo: Modulo;
     escrituraAbierta: boolean;
     cambiosDePresentacion: number;
+    duranteLetra: boolean;
   } | null>(null);
   const pulsandoRef = useRef(false);
-  const manejarPulsadores = useCallback((enCurso: AcordeEnCurso) => {
-    setPulsadores(enCurso);
-    const pulsando = enCurso.acorde !== 0;
-    if (pulsando && !pulsandoRef.current) {
-      const { modulo: actual, progreso: avance } = ejercicioRef.current;
-      inicioAcordeRef.current = {
-        modulo: actual,
-        escrituraAbierta: escrituraHabilitada(avance, actual),
-        cambiosDePresentacion: cambiosDePresentacionRef.current,
-      };
-    }
-    pulsandoRef.current = pulsando;
-  }, []);
+  const manejarPulsadores = useCallback(
+    (enCurso: AcordeEnCurso) => {
+      setPulsadores(enCurso);
+      const pulsando = enCurso.acorde !== 0;
+      if (pulsando && !pulsandoRef.current) {
+        const { modulo: actual, progreso: avance } = ejercicioRef.current;
+        inicioAcordeRef.current = {
+          modulo: actual,
+          escrituraAbierta: escrituraHabilitada(avance, actual),
+          cambiosDePresentacion: cambiosDePresentacionRef.current,
+          duranteLetra: narrador.diciendoPresentacion,
+        };
+      }
+      pulsandoRef.current = pulsando;
+    },
+    [narrador],
+  );
 
   const manejarAcorde = useCallback(
     (mascara: Mascara) => {
@@ -500,8 +506,11 @@ function Practica({
       // Mientras se conecta no hay práctica en pantalla: nada se evalúa ni cuenta (RF-34).
       if (!puedeMoverCelda(dispositivo.estado)) return;
       // Un roce de los pulsadores mientras se presenta una letra no es un pedido: ni se evalúa ni
-      // calla la narración (RF-18).
-      if (origen === 'dispositivo' && presentacionRef.current !== null) return;
+      // calla la narración (RF-18). Con la voz del sitio vale hasta que termina de decirla.
+      if (origen === 'dispositivo') {
+        if (presentacionRef.current !== null || narrador.diciendoPresentacion) return;
+        if (inicio?.duranteLetra) return;
+      }
       if (inicio && inicio.cambiosDePresentacion !== cambiosDePresentacionRef.current) return;
       const actual = ejercicioRef.current;
       const abierta = escrituraHabilitada(actual.progreso, actual.modulo);
@@ -538,7 +547,7 @@ function Practica({
       // no espera a los servos (RNF-02).
       void moverCelda(mascara, undefined, { textoFallo: guion.FALLO_DEL_ECO });
     },
-    [actualizarEjercicio, anunciar, dispositivo, moverCelda],
+    [actualizarEjercicio, anunciar, dispositivo, moverCelda, narrador],
   );
 
   const repetirInstruccion = useCallback(() => {
@@ -764,6 +773,7 @@ function Practica({
         const progreso = registrarPresentacion(antes.progreso, antes.modulo, letra);
         anunciar(guion.presentacion(letra, antes, { ...antes, progreso }), {
           sobreLaCelda: true,
+          esPresentacion: true,
           // Sin sonar no cuenta: no puede quedar escrito que se abrió la escritura.
           siNoSuena: guion.presentacion(letra, antes, antes),
           alResolver: (sono) => {
