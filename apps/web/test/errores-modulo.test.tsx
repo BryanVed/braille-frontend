@@ -91,7 +91,7 @@ describe('RF-48: errores', () => {
       'Todavía no se puede escribir. Faltan 8 letras por presentar. La primera que falta es la ce.',
     );
     await pausa(100);
-    expect(anuncios.filter((a) => /Correcto|Escribiste/.test(a))).toEqual([]);
+    expect(anuncios.filter((a) => /Correcto|Escribió/.test(a))).toEqual([]);
     expect(celdas(falso)).toHaveLength(2);
   });
 
@@ -111,7 +111,7 @@ describe('RF-48: errores', () => {
 
     escribir(falso, [2]);
 
-    await screen.findByText(/Intenta de nuevo la a\.$/, {}, ESPERA);
+    await screen.findByText(/Intente de nuevo la a\.$/, {}, ESPERA);
     expect(escritura().getByText('Faltan 10 letras por escribir.')).toBeTruthy();
   });
 
@@ -134,6 +134,9 @@ describe('RF-48: errores', () => {
     await esperarAnuncio('Correcto: la jota. Módulo 1 aprobado. Se abrió el módulo 2, Serie 2.');
     await usuario.click(boton(/^Módulo 2/));
     await esperarAnuncio('Módulo 2, Serie 2: de la ka a la te. Faltan 10 letras por presentar.');
+    // Terminan los ecos de lo escrito: así la ka se empieza a mover antes de cambiar de módulo.
+    await vi.waitFor(() => expect(falso.celda).toBe(26), { timeout: 10_000 });
+    await pausa(300);
     anuncios.length = 0;
 
     await usuario.click(boton(PRESENTAR));
@@ -141,6 +144,28 @@ describe('RF-48: errores', () => {
     await vi.waitFor(() => expect(falso.celda).toBe(5), { timeout: 10_000 }); // la k ya subió
     await pausa(300);
 
+    expect(anuncios.filter((a) => /la ka/.test(a))).toEqual([]);
+    await usuario.click(boton(/^Módulo 2/));
+    expect(escritura().getByText(/Faltan 10 letras por presentar\.$/)).toBeTruthy();
+  }, 30_000);
+
+  it('cambiar de módulo con la letra todavía en la espera: ni sube, ni se narra, ni cuenta', async () => {
+    const { usuario, falso, anuncios } = await montar({ retardoAckMs: 200 });
+    await completarLectura(usuario);
+    escribir(falso, MASCARAS_A_J);
+    await esperarAnuncio('Correcto: la jota. Módulo 1 aprobado. Se abrió el módulo 2, Serie 2.');
+    await usuario.click(boton(/^Módulo 2/));
+    await esperarAnuncio('Módulo 2, Serie 2: de la ka a la te. Faltan 10 letras por presentar.');
+    anuncios.length = 0;
+
+    await usuario.click(boton(PRESENTAR));
+    await usuario.click(boton(/^Módulo 1/));
+    expect(celdas(falso).length).toBeLessThan(20); // los ecos siguen: la ka está en la espera
+    await vi.waitFor(() => expect(celdas(falso)).toHaveLength(20), { timeout: 10_000 });
+    await pausa(500);
+
+    expect(celdas(falso).at(-1)).toMatchObject({ m: 26 }); // el eco de la jota es lo último
+    expect(celdas(falso)).toHaveLength(20);
     expect(anuncios.filter((a) => /la ka/.test(a))).toEqual([]);
     await usuario.click(boton(/^Módulo 2/));
     expect(escritura().getByText(/Faltan 10 letras por presentar\.$/)).toBeTruthy();
@@ -165,7 +190,7 @@ describe('RF-48: acordes y órdenes que cruzan un cambio de fase', () => {
 
     falso.presionarPunto(1);
     falso.soltarPunto(1);
-    await esperarAnuncio('Correcto: la a. Ahora escribe la be.');
+    await esperarAnuncio('Correcto: la a. Ahora escriba la be.');
   });
 
   it('un acorde empezado en un módulo no se evalúa en otro', async () => {
@@ -176,7 +201,7 @@ describe('RF-48: acordes y órdenes que cruzan un cambio de fase', () => {
     await usuario.click(boton(/^Módulo 2/));
     falso.presionarPunto(1);
     await usuario.click(boton(/^Módulo 1/));
-    await esperarAnuncio('Módulo 1, Serie 1: de la a a la jota. Escribe la a.');
+    await esperarAnuncio('Módulo 1, Serie 1: de la a a la jota. Escriba la a.');
     anuncios.length = 0;
 
     falso.soltarPunto(1);
@@ -202,7 +227,7 @@ describe('RF-48: acordes y órdenes que cruzan un cambio de fase', () => {
     escribir(segundo.falso, [1]);
 
     await pausa(200);
-    expect(anuncios.filter((a) => /Correcto|Escribiste/.test(a))).toEqual([]);
+    expect(anuncios.filter((a) => /Correcto|Escribió/.test(a))).toEqual([]);
   });
 
   it('"Mostrar en la celda" no narra una letra que ya no se pide', async () => {
@@ -211,7 +236,7 @@ describe('RF-48: acordes y órdenes que cruzan un cambio de fase', () => {
     await usuario.click(boton('Mostrar en la celda'));
     const orden = await esperarOrdenCell(falso, 11);
     escribir(falso, [1]);
-    await esperarAnuncio('Correcto: la a. Ahora escribe la be.');
+    await esperarAnuncio('Correcto: la a. Ahora escriba la be.');
     anuncios.length = 0;
 
     falso.emitir({ t: 'ack', id: orden.id, ms: 5 });
@@ -232,13 +257,13 @@ describe('RF-48: entradas de pantalla y avance parcial', () => {
 
     screen.getByRole('application').focus();
     await usuario.keyboard('f');
-    await esperarAnuncio('Correcto: la a. Ahora escribe la be.');
+    await esperarAnuncio('Correcto: la a. Ahora escriba la be.');
     const celdaVirtual = within(screen.getByRole('region', { name: 'Celda virtual' }));
     await usuario.click(celdaVirtual.getByRole('button', { name: '1' }));
     await usuario.click(celdaVirtual.getByRole('button', { name: '2' }));
     await usuario.click(boton('Enviar celda'));
 
-    await esperarAnuncio('Correcto: la be. Ahora escribe la ce.');
+    await esperarAnuncio('Correcto: la be. Ahora escriba la ce.');
     expect(escritura().getByText('Faltan 8 letras por escribir.')).toBeTruthy();
   });
 
@@ -265,10 +290,10 @@ describe('RF-48: entradas de pantalla y avance parcial', () => {
     await presentarLetras(usuario, 7, 4);
     expect(escritura().getByText('Marcados: ninguno')).toBeTruthy();
     escribir(falso, MASCARAS_K_T.slice(0, 2));
-    await esperarAnuncio('Correcto: la ele. Ahora escribe la eme.');
+    await esperarAnuncio('Correcto: la ele. Ahora escriba la eme.');
     await usuario.click(boton(/^Módulo 1/));
     await usuario.click(boton(/^Módulo 2/));
-    await esperarAnuncio('Módulo 2, Serie 2: de la ka a la te. Escribe la eme.');
+    await esperarAnuncio('Módulo 2, Serie 2: de la ka a la te. Escriba la eme.');
     expect(escritura().getByText('Faltan 8 letras por escribir.')).toBeTruthy();
   });
 });

@@ -49,20 +49,20 @@ describe('mensajes de retroalimentación', () => {
   });
 
   it('espejo nombra la letra que escribió', () => {
-    expect(mensaje('d', s('f').mascara)).toBe('Escribiste la efe. Es la de en espejo.');
+    expect(mensaje('d', s('f').mascara)).toBe('Escribió la efe. Es la de en espejo.');
   });
 
   it('faltante', () => {
-    expect(mensaje('d', s('c').mascara)).toBe('Escribiste la ce. Falta el punto 5.');
+    expect(mensaje('d', s('c').mascara)).toBe('Escribió la ce. Falta el punto 5.');
   });
 
   it('sobrante con varios puntos', () => {
-    expect(mensaje('a', s('m').mascara)).toBe('Escribiste la eme. Sobran los puntos 3 y 4.');
+    expect(mensaje('a', s('m').mascara)).toBe('Escribió la eme. Sobran los puntos 3 y 4.');
   });
 
   it('mixto', () => {
     expect(mensaje('c', s('b').mascara)).toBe(
-      'Escribiste la be. Falta el punto 4 y sobra el punto 2.',
+      'Escribió la be. Falta el punto 4 y sobra el punto 2.',
     );
   });
 

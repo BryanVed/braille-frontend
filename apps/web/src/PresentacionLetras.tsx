@@ -1,4 +1,5 @@
 import type { Ref } from 'react';
+import { NOTA_PRESENTACION } from './narracion/guion';
 
 interface PropsPresentacion {
   /** El dispositivo acepta órdenes a la celda. */
@@ -23,10 +24,7 @@ export function PresentacionLetras({
   return (
     <section aria-labelledby="t-presentacion" className="panel">
       <h3 id="t-presentacion">Presentación de letras</h3>
-      <p className="nota">
-        Se levanta una letra en la celda para que la reconozcas al tacto por su forma. Puedes
-        presentarla cuantas veces quieras.
-      </p>
+      <p className="nota">{NOTA_PRESENTACION}</p>
       <div className="acciones">
         <button
           type="button"

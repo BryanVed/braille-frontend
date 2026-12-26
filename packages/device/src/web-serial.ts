@@ -83,7 +83,7 @@ const MENSAJES_NAVEGADOR = {
   abrir: {
     InvalidStateError: 'El puerto ya estaba abierto.',
     NetworkError:
-      'El puerto está ocupado o no responde. Cierra el monitor serie o la otra pestaña que lo use y vuelve a intentarlo.',
+      'El puerto está ocupado o no responde. Cierre el monitor serie o la otra pestaña que lo use y vuelva a intentarlo.',
     otro: 'El navegador no pudo abrir el puerto.',
   },
   escribir: { otro: 'Se perdió la conexión con el dispositivo.' },

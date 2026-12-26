@@ -130,12 +130,12 @@ describe('RF-07: tecla Repetir del dispositivo', () => {
     const { usuario, falso } = await montar();
     await completarLectura(usuario);
     escribirConPulsadores(falso, [1]); // la a: acierto
-    await screen.findByText(/Ahora escribe la be\.$/, {}, ESPERA);
+    await screen.findByText(/Ahora escriba la be\.$/, {}, ESPERA);
     await esperarCell(falso, 11); // el eco de lo escrito
 
     pulsarRepetir(falso);
 
-    await screen.findByText('Escribe la be.', {}, ESPERA);
+    await screen.findByText('Escriba la be.', {}, ESPERA);
     await new Promise((r) => setTimeout(r, 100));
     expect(mascaras(falso)).toEqual([...MASCARAS_A_J, 1]);
   });
@@ -156,11 +156,11 @@ describe('RF-07: tecla Repetir del dispositivo', () => {
     falso.desconectarCable();
     await screen.findByText(AVISO_DESCONEXION, {}, ESPERA);
     await usuario.click(screen.getByRole('button', { name: NOMBRE_BOTON_RECONECTAR }));
-    await screen.findByText('Dispositivo listo. Escribe la a.', {}, ESPERA);
+    await screen.findByText('Dispositivo listo. Escriba la a.', {}, ESPERA);
 
     pulsarRepetir(falso);
 
-    await screen.findByText('Escribe la a.', {}, ESPERA);
+    await screen.findByText('Escriba la a.', {}, ESPERA);
     await new Promise((r) => setTimeout(r, 100));
     expect(mascaras(falso)).toHaveLength(10);
   });
@@ -218,7 +218,7 @@ describe('RF-07: accesibilidad', () => {
     await montar();
     const seccion = screen.getByRole('region', { name: 'Presentación de letras' });
 
-    expect(seccion.textContent).toContain('Puedes presentarla cuantas veces quieras.');
+    expect(seccion.textContent).toContain('Puede presentarla cuantas veces quiera.');
     // jsdom no calcula diseño: el contraste y el tamaño se revisan a mano.
     const resultado = await axe.run(seccion, { rules: { 'color-contrast': { enabled: false } } });
     expect(resultado.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);

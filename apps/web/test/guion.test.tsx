@@ -1,0 +1,55 @@
+// RF-18: los textos salen de un guion central y tratan a la persona de «usted». Aquí están los que
+// no comprueba ninguna otra prueba de la interfaz; los demás se prueban donde suenan.
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { App } from '../src/App';
+import * as guion from '../src/narracion/guion';
+import { ESPERA, NOMBRE_BOTON_CONECTAR, puertoFalso, simularSerial } from './ayudas';
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe('RF-18: guion en «usted»', () => {
+  it.each([
+    [guion.CELDA_VIRTUAL_VACIA, 'La celda está vacía: marque al menos un punto.'],
+    [guion.FALLO_DEL_ECO, 'No se pudo levantar en la celda lo que escribió'],
+    [guion.SIN_PUNTOS_ESCRITOS, 'Todavía no ha presionado ningún punto.'],
+    [
+      guion.acordeEnCurso({ presionados: 1, acorde: 3 }, 'teclado'),
+      'Escribiendo con el teclado: puntos 1 y 2. Ya soltó punto 2, pero sigue en el acorde.',
+    ],
+    [
+      guion.AREA_DE_ESCRITURA,
+      'Área de escritura. Use F, D y S para los puntos 1, 2 y 3; J, K y L para los puntos 4, 5 y 6. Suelte todas las teclas para confirmar. Espacio repite la instrucción.',
+    ],
+    [
+      guion.NOTA_PRESENTACION,
+      'Se levanta una letra en la celda para que la reconozca al tacto por su forma. Puede presentarla cuantas veces quiera.',
+    ],
+    [
+      guion.NOTA_PUNTOS_SUELTOS,
+      'Levante un solo punto, para reconocer su posición o revisar que cada servo sube y baja.',
+    ],
+    [guion.notaLectura(false), 'Elija un signo y levántelo en el simulador para tocarlo.'],
+    [guion.CONSIGNA_ESCRITA, 'Escriba'],
+  ])('%s', (texto, esperado) => {
+    expect(texto).toBe(esperado);
+  });
+
+  it('la falla del puerto ocupado también', async () => {
+    const usuario = userEvent.setup();
+    const { puerto } = puertoFalso({ puertoOcupado: true });
+    simularSerial(() => Promise.resolve(puerto));
+    render(<App permitirSimulador={false} />);
+
+    await usuario.click(screen.getByRole('button', { name: NOMBRE_BOTON_CONECTAR }));
+
+    const aviso = await screen.findByText(/^No se pudo conectar/, {}, ESPERA);
+    expect(aviso.textContent).toBe(
+      'No se pudo conectar: El puerto está ocupado o no responde. Cierre el monitor serie o la otra pestaña que lo use y vuelva a intentarlo.',
+    );
+  });
+});
