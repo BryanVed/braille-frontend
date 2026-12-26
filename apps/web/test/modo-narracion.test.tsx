@@ -1,0 +1,570 @@
+// RF-18: la persona elige cómo quiere oír el sitio, la voz propia o su lector de pantalla, y nunca
+// suenan los dos. Los nombres E, V, P y C son los de los casos aprobados; los de `voz.test.tsx` y
+// `narrador.test.tsx` prueban lo mismo sin la interfaz. Cómo suena de verdad: N-33 a N-44.
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import axe from 'axe-core';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { FirmwareFalso } from '@braille/device/pruebas';
+import { App } from '../src/App';
+import {
+  ESPERA,
+  NOMBRE_BOTON_CONECTAR,
+  conectarDispositivo,
+  puertoFalso,
+  registrarCadaAnuncio,
+  simularSerial,
+} from './ayudas';
+import { PRESENTAR, SIGUIENTE, boton, escritura, hayAreaDeEscritura, pausa } from './ayudas-modulo';
+import { SintesisFalsa, instalarSintesis, voz } from './sintesis-falsa';
+
+vi.setConfig({ testTimeout: 20_000 });
+
+const CLAVE = 'braille.narracion';
+const USAR_VOZ = 'Usar la voz del sitio';
+const USAR_LECTOR = 'Usar mi lector de pantalla';
+const PREGUNTA =
+  'Elija cómo quiere oír las instrucciones. Hay dos opciones: usar la voz del sitio o usar su lector de pantalla';
+const VOZ_ACTIVA = 'La voz del sitio está activa. Puede cambiarla en Ajustes cuando quiera';
+const LECTOR_ACTIVO = 'Listo. El sitio le hablará por su lector de pantalla';
+const SIN_VOZ =
+  'Este navegador no tiene una voz en español. Puede continuar con su lector de pantalla. Para seguir, active Usar mi lector de pantalla';
+const NO_SE_GUARDO =
+  'No se pudo guardar la elección en este navegador. La próxima vez se le preguntará de nuevo.';
+const FALLO_LA_VOZ =
+  'La voz del sitio no funcionó. Active «Usar la voz del sitio» para intentarlo otra vez, o «Usar mi lector de pantalla».';
+const SIN_DISPOSITIVO =
+  'No hay un dispositivo conectado. Conecte el cable USB y active «Conectar dispositivo por USB». Si no funciona, pida ayuda a su tutor.';
+const DESCONEXION =
+  'Se desconectó el dispositivo. Revise el cable y active «Reconectar». Su ejercicio sigue donde lo dejó.';
+const LISTO = 'Dispositivo listo. Módulo 1, Serie 1. Faltan 10 letras por presentar.';
+const LETRA_A = 'Letra 1 de 10. Toque la celda. Esta es la a.';
+const FALTAN_10 = /Faltan 10 letras por presentar\.$/;
+const FALTAN_9 = /Faltan 9 letras por presentar\. La primera que falta es la be\.$/;
+const REPOSO_MS = 200;
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+interface Entrada {
+  preferencia?: string | null;
+  sintesis?: SintesisFalsa;
+}
+
+/** Abre el sitio como en producción, sin simulador, con lo que haya guardado el navegador. */
+function entrar({ preferencia = null, sintesis = new SintesisFalsa() }: Entrada = {}) {
+  if (preferencia === null) localStorage.removeItem(CLAVE);
+  else localStorage.setItem(CLAVE, preferencia);
+  const { falso, puerto } = puertoFalso({ responderAck: false });
+  simularSerial(() => Promise.resolve(puerto), [puerto]);
+  instalarSintesis(sintesis);
+  render(<App permitirSimulador={false} />);
+  const region = screen.getByRole('status');
+  return {
+    usuario: userEvent.setup(),
+    falso,
+    sintesis,
+    region,
+    anuncios: registrarCadaAnuncio(region),
+  };
+}
+
+/** Entra y conecta. Con la voz, el aviso de conexión queda dicho hasta el final. */
+async function practicar(preferencia: 'voz' | 'lector', letras = 0) {
+  const todo = entrar({ preferencia });
+  await conectarDispositivo(todo.usuario);
+  if (preferencia === 'voz') await sonar(todo.sintesis, LISTO);
+  for (let n = 1; n <= letras; n += 1) {
+    if (n > 1) await todo.usuario.click(boton(SIGUIENTE));
+    await todo.usuario.click(boton(PRESENTAR));
+    await confirmar(todo.falso);
+    await screen.findByText(new RegExp(`^Letra ${n} de 10\\. Toque`), {}, ESPERA);
+  }
+  if (letras > 0 && preferencia === 'voz') {
+    await vi.waitFor(() => expect(todo.sintesis.sonando).toMatch(/^Letra/), ESPERA);
+    todo.sintesis.terminar();
+  }
+  todo.anuncios.length = 0;
+  todo.sintesis.dichas.length = 0;
+  todo.sintesis.pedidas.length = 0;
+  todo.falso.recibidos.length = 0;
+  return todo;
+}
+
+/** Espera a que suene ese texto y lo deja terminar. */
+async function sonar(sintesis: SintesisFalsa, texto: string) {
+  await vi.waitFor(() => expect(sintesis.sonando).toBe(texto), ESPERA);
+  sintesis.terminar();
+}
+const esperarDichas = (sintesis: SintesisFalsa, dichas: string[]) =>
+  vi.waitFor(() => expect(sintesis.dichas).toEqual(dichas), ESPERA);
+const esperarAnuncio = (anuncios: string[], texto: string | RegExp) =>
+  vi.waitFor(() => expect(anuncios.at(-1)).toMatch(texto), ESPERA);
+
+/** Confirma la última orden a la celda, cuando haya una sin confirmar. */
+const confirmadas = new WeakMap<FirmwareFalso, Set<number>>();
+async function confirmar(falso: FirmwareFalso) {
+  const hechas = confirmadas.get(falso) ?? new Set<number>();
+  confirmadas.set(falso, hechas);
+  const id = await vi.waitFor(() => {
+    const orden = falso.recibidos.findLast((m) => m.t === 'cell');
+    if (!orden || hechas.has(orden.id)) throw new Error('No hay un cell sin confirmar.');
+    return orden.id;
+  }, ESPERA);
+  hechas.add(id);
+  falso.emitir({ t: 'ack', id, ms: 5 });
+}
+const celdas = (falso: FirmwareFalso) => falso.recibidos.filter((m) => m.t === 'cell');
+const guardado = () => localStorage.getItem(CLAVE);
+const pregunta = () => screen.queryByRole('region', { name: 'Cómo quiere oír el sitio' });
+
+describe('RF-18: primera visita', () => {
+  it('E1: pregunta por escrito y en la región, sin voz y sin práctica', async () => {
+    const { anuncios, sintesis } = entrar();
+
+    expect(document.activeElement).toBe(
+      screen.getByRole('heading', { name: 'Cómo quiere oír el sitio' }),
+    );
+    expect(boton(USAR_VOZ)).toBeTruthy();
+    expect(boton(USAR_LECTOR)).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Dispositivo' })).toBeNull();
+    expect(screen.queryByRole('button', { name: NOMBRE_BOTON_CONECTAR })).toBeNull();
+    await vi.waitFor(() => expect(anuncios).toEqual([PREGUNTA]), ESPERA);
+    await pausa(REPOSO_MS);
+    expect(sintesis.pedidas).toEqual([]);
+  });
+
+  it('E2: con Tab y Enter elige el lector: se guarda y la voz no suena nunca', async () => {
+    const { usuario, anuncios, sintesis } = entrar();
+    while (document.activeElement !== boton(USAR_LECTOR)) await usuario.tab();
+    await usuario.keyboard('{Enter}');
+
+    await esperarAnuncio(anuncios, LECTOR_ACTIVO);
+    expect(guardado()).toBe('lector');
+    expect(pregunta()).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Dispositivo' }));
+    await esperarAnuncio(anuncios, SIN_DISPOSITIVO);
+    await conectarDispositivo(usuario);
+    expect(sintesis.pedidas).toEqual([]);
+  });
+
+  it('E3: elige la voz: suena la confirmación, se guarda y la región queda vacía', async () => {
+    const { usuario, anuncios, sintesis, region } = entrar();
+    await vi.waitFor(() => expect(anuncios).toEqual([PREGUNTA]), ESPERA);
+    await usuario.click(boton(USAR_VOZ));
+
+    await esperarDichas(sintesis, [VOZ_ACTIVA]);
+    expect(guardado()).toBe('voz');
+    expect(region.textContent).toBe('');
+    expect(screen.getByText(VOZ_ACTIVA)).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Dispositivo' }));
+    await pausa(1_800); // el aviso de «sin dispositivo» espera a que termine la confirmación
+    expect(sintesis.dichas).toEqual([VOZ_ACTIVA]);
+    sintesis.terminar();
+    await esperarDichas(sintesis, [VOZ_ACTIVA, SIN_DISPOSITIVO]);
+    expect(anuncios).toEqual([PREGUNTA]);
+  });
+
+  it('E4: otra tecla, como V, no elige ni suena', async () => {
+    const { usuario, sintesis } = entrar();
+    await usuario.keyboard('v');
+    await pausa(REPOSO_MS);
+
+    expect(pregunta()).toBeTruthy();
+    expect(guardado()).toBeNull();
+    expect(sintesis.pedidas).toEqual([]);
+  });
+
+  it('E8: un valor guardado que no se conoce equivale a no tener', () => {
+    entrar({ preferencia: 'megafono' });
+    expect(pregunta()).toBeTruthy();
+  });
+
+  it.each([
+    [USAR_LECTOR, LECTOR_ACTIVO],
+    [USAR_VOZ, VOZ_ACTIVA],
+  ])(
+    'E9: con el almacenamiento bloqueado, «%s» sirve en esa visita y lo dice',
+    async (nombre, confirmacion) => {
+      const negar = () => {
+        throw new DOMException('Bloqueado', 'SecurityError');
+      };
+      const { usuario, anuncios, sintesis } = entrar();
+      sintesis.terminaSola = true; // el mensaje sale en dos trozos
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(negar);
+      vi.spyOn(Storage.prototype, 'getItem').mockImplementation(negar);
+      await usuario.click(boton(nombre));
+
+      const donde = nombre === USAR_VOZ ? sintesis.dichas : anuncios;
+      await vi.waitFor(() => expect(donde.join(' ')).toContain(NO_SE_GUARDO), ESPERA);
+      expect(donde.join(' ').indexOf(confirmacion)).toBeLessThan(
+        donde.join(' ').indexOf(NO_SE_GUARDO),
+      );
+      expect(pregunta()).toBeNull();
+    },
+  );
+
+  it('E9: si tampoco se puede leer, pregunta', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('Bloqueado', 'SecurityError');
+    });
+    entrar();
+    expect(pregunta()).toBeTruthy();
+  });
+});
+
+describe('RF-18: con la elección guardada', () => {
+  it('E5: con el lector no pregunta, y avisa por la región', async () => {
+    const { anuncios, sintesis } = entrar({ preferencia: 'lector' });
+    expect(pregunta()).toBeNull();
+    await vi.waitFor(() => expect(anuncios).toEqual([SIN_DISPOSITIVO]), ESPERA);
+    expect(sintesis.pedidas).toEqual([]);
+  });
+
+  it('E6: con la voz, el aviso se ve escrito y suena una vez tras la primera tecla', async () => {
+    const sintesis = new SintesisFalsa();
+    sintesis.bloqueada = true;
+    const { usuario, anuncios } = entrar({ preferencia: 'voz', sintesis });
+    await screen.findByText(SIN_DISPOSITIVO, {}, ESPERA);
+    await pausa(REPOSO_MS);
+    expect(sintesis.dichas).toEqual([]);
+
+    sintesis.bloqueada = false;
+    await usuario.tab();
+    await esperarDichas(sintesis, [SIN_DISPOSITIVO]);
+    sintesis.terminar();
+    await usuario.tab();
+    await pausa(REPOSO_MS);
+    expect(sintesis.dichas).toEqual([SIN_DISPOSITIVO]);
+    expect(anuncios).toEqual([]);
+  });
+
+  it('E7: si la primera interacción trae otro mensaje, suena solo el nuevo', async () => {
+    const sintesis = new SintesisFalsa();
+    sintesis.bloqueada = true;
+    const { usuario } = entrar({ preferencia: 'voz', sintesis });
+    await screen.findByText(SIN_DISPOSITIVO, {}, ESPERA);
+
+    sintesis.bloqueada = false;
+    await conectarDispositivo(usuario);
+    await esperarDichas(sintesis, [LISTO]);
+    await pausa(REPOSO_MS);
+    expect(sintesis.dichas).toEqual([LISTO]);
+  });
+});
+
+describe('RF-18: sin voz o con fallas', () => {
+  it('V1: sin voz en español lo dice, no guarda y sigue preguntando', async () => {
+    const { usuario, anuncios, sintesis } = entrar({ sintesis: new SintesisFalsa([voz('en-US')]) });
+    await usuario.click(boton(USAR_VOZ));
+
+    await esperarAnuncio(anuncios, SIN_VOZ);
+    expect(guardado()).toBeNull();
+    expect(pregunta()).toBeTruthy();
+    expect(sintesis.pedidas).toEqual([]);
+    await usuario.click(boton(USAR_LECTOR));
+    await esperarAnuncio(anuncios, LECTOR_ACTIVO);
+  });
+
+  it('V1: desde Ajustes, el modo lector sigue activo y guardado', async () => {
+    const { usuario, anuncios } = entrar({
+      preferencia: 'lector',
+      sintesis: new SintesisFalsa([]),
+    });
+    await usuario.click(boton(USAR_VOZ));
+    await esperarAnuncio(anuncios, SIN_VOZ);
+    expect(guardado()).toBe('lector');
+    expect(boton(USAR_LECTOR).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('V2: las voces que llegan tarde sirven', async () => {
+    const { usuario, sintesis } = entrar({ sintesis: new SintesisFalsa([]) });
+    await usuario.click(boton(USAR_VOZ));
+    await pausa(1_000);
+    sintesis.llegarVoces([voz('es-ES')]);
+    await esperarDichas(sintesis, [VOZ_ACTIVA]);
+  });
+
+  it('mientras llegan las voces, elegir el lector gana', async () => {
+    const { usuario, sintesis, anuncios } = entrar({ sintesis: new SintesisFalsa([]) });
+    await usuario.click(boton(USAR_VOZ));
+    await usuario.click(boton(USAR_LECTOR));
+    await esperarAnuncio(anuncios, LECTOR_ACTIVO);
+    sintesis.llegarVoces([voz('es-ES')]);
+    await pausa(REPOSO_MS);
+    expect(guardado()).toBe('lector');
+    expect(sintesis.pedidas).toEqual([]);
+  });
+
+  it('V3: si la voz guardada ya no existe, avisa, ofrece los dos botones y no borra', async () => {
+    const { usuario, anuncios } = entrar({ preferencia: 'voz', sintesis: new SintesisFalsa([]) });
+    await vi.waitFor(() => expect(anuncios).toEqual([SIN_VOZ]), { timeout: 5_000 });
+    expect(guardado()).toBe('voz');
+    expect(boton(USAR_VOZ)).toBeTruthy();
+    await pausa(2_500); // el aviso de «sin dispositivo» tampoco puede sonar: no lo repite
+    expect(anuncios).toEqual([SIN_VOZ]);
+
+    await usuario.click(boton(USAR_LECTOR));
+    await esperarAnuncio(anuncios, LECTOR_ACTIVO);
+    expect(guardado()).toBe('lector');
+  });
+
+  it('V4: si la voz falla, el mensaje queda escrito y se dice cómo seguir', async () => {
+    const { usuario, falso, sintesis, anuncios } = await practicar('voz');
+    sintesis.empiezaSola = false;
+    await usuario.click(boton(PRESENTAR));
+    await confirmar(falso);
+    await vi.waitFor(() => expect(sintesis.sonando).toBe(LETRA_A), ESPERA);
+    sintesis.fallar();
+
+    await vi.waitFor(() => expect(anuncios).toEqual([FALLO_LA_VOZ]), ESPERA);
+    expect(screen.getByText(LETRA_A)).toBeTruthy();
+    expect(escritura().getByText(FALTAN_10)).toBeTruthy(); // no sonó: no cuenta
+
+    // La práctica no queda bloqueada: con el lector se puede presentar otra vez y cuenta.
+    await usuario.click(boton(USAR_LECTOR));
+    await esperarAnuncio(anuncios, LECTOR_ACTIVO);
+    await usuario.click(boton(PRESENTAR));
+    await confirmar(falso);
+    await esperarAnuncio(anuncios, LETRA_A);
+    expect(escritura().getByText(FALTAN_9)).toBeTruthy();
+  });
+
+  it('V4: «Usar la voz del sitio» lo intenta otra vez', async () => {
+    const { usuario, sintesis, region } = await practicar('voz');
+    sintesis.empiezaSola = false;
+    await usuario.click(boton(SIGUIENTE));
+    sintesis.fallar();
+    await vi.waitFor(() => expect(region.textContent).toBe(FALLO_LA_VOZ), ESPERA);
+
+    sintesis.empiezaSola = true;
+    await usuario.click(boton(USAR_VOZ));
+    await esperarDichas(sintesis, [VOZ_ACTIVA]);
+    expect(region.textContent).toBe('');
+  });
+});
+
+describe('RF-18: practicar con la voz del sitio', () => {
+  it('RF-04 y RF-48: la letra suena tras el ack y cuenta cuando empieza a sonar', async () => {
+    const { usuario, falso, sintesis, anuncios } = await practicar('voz');
+    sintesis.empiezaSola = false;
+    await usuario.click(boton(PRESENTAR));
+    await vi.waitFor(() => expect(celdas(falso)).toHaveLength(1), ESPERA);
+    await pausa(REPOSO_MS);
+    expect(sintesis.pedidas).toEqual([]);
+    await confirmar(falso);
+
+    await vi.waitFor(() => expect(sintesis.pedidas).toEqual([LETRA_A]), ESPERA);
+    expect(escritura().getByText(FALTAN_10)).toBeTruthy();
+    sintesis.empezar();
+    await vi.waitFor(() => expect(escritura().getByText(FALTAN_9)).toBeTruthy(), ESPERA);
+    expect(anuncios).toEqual([]);
+  });
+
+  it('U1 y U2: pedir la siguiente mientras sube una letra calla la anterior', async () => {
+    const { usuario, falso, sintesis } = await practicar('voz');
+    await usuario.click(boton(PRESENTAR));
+    await vi.waitFor(() => expect(celdas(falso)).toHaveLength(1), ESPERA);
+    await usuario.click(boton(SIGUIENTE));
+    await confirmar(falso);
+    await usuario.click(boton(PRESENTAR));
+    await confirmar(falso);
+
+    await esperarDichas(sintesis, [
+      'Letra 2 de 10.',
+      'Letra 2 de 10. Toque la celda. Esta es la be.',
+    ]);
+  });
+
+  it('P1 y P2: el resultado corta la consigna, y lo pedido después lo espera', async () => {
+    const { usuario, falso, sintesis } = await practicar('voz', 10);
+    await usuario.click(boton('Repetir instrucción'));
+    await esperarDichas(sintesis, ['Escriba la a.']);
+    falso.emitir({ t: 'chord', m: 1 });
+    await esperarDichas(sintesis, ['Escriba la a.', 'Correcto: la a. Ahora escriba la be.']);
+    await usuario.click(boton('Repetir instrucción'));
+    await pausa(REPOSO_MS);
+    expect(sintesis.dichas).toHaveLength(2);
+
+    sintesis.terminar();
+    await vi.waitFor(() => expect(sintesis.dichas.at(-1)).toBe('Escriba la be.'), ESPERA);
+  });
+
+  it('una letra que espera a que termine el resultado no cuenta si se pide otra cosa', async () => {
+    const { usuario, falso, sintesis } = await practicar('voz', 9);
+    await usuario.click(boton(SIGUIENTE));
+    // Sin escritura abierta no hay resultados: la confirmación del modo ocupa su lugar.
+    await usuario.click(boton(USAR_VOZ));
+    await vi.waitFor(() => expect(sintesis.sonando).toBe(VOZ_ACTIVA), ESPERA);
+    await usuario.click(boton(PRESENTAR));
+    await confirmar(falso);
+    await pausa(REPOSO_MS);
+    await usuario.click(boton(SIGUIENTE));
+    sintesis.terminar();
+    await vi.waitFor(() => expect(sintesis.sonando).toMatch(/^Volvió a la primera/), ESPERA);
+
+    expect(sintesis.dichas.filter((d) => /jota/.test(d))).toEqual([]);
+    expect(hayAreaDeEscritura()).toBe(false);
+  });
+
+  it('P4: presentar otra vez calla la invitación y la dice de nuevo tras el ack', async () => {
+    const { usuario, falso, sintesis } = await practicar('voz');
+    await usuario.click(boton(PRESENTAR));
+    await confirmar(falso);
+    await vi.waitFor(() => expect(sintesis.sonando).toBe(LETRA_A), ESPERA);
+
+    fireEvent.click(boton(PRESENTAR));
+    expect(sintesis.sonando).toBe('');
+    expect(screen.queryByText(LETRA_A)).toBeNull();
+    await confirmar(falso);
+    await esperarDichas(sintesis, [LETRA_A, LETRA_A]);
+  });
+});
+
+describe('RF-18: cambiar de modo', () => {
+  it('P5: al pasar al lector la voz se calla y confirma por la región', async () => {
+    const { usuario, sintesis, anuncios } = await practicar('voz');
+    await usuario.click(boton(SIGUIENTE));
+    await vi.waitFor(() => expect(sintesis.sonando).toBe('Letra 2 de 10.'), ESPERA);
+    await usuario.click(boton(USAR_LECTOR));
+
+    expect(sintesis.sonando).toBe('');
+    await vi.waitFor(() => expect(anuncios).toEqual([LECTOR_ACTIVO]), ESPERA);
+    expect(document.activeElement).toBe(boton(USAR_LECTOR));
+    expect(guardado()).toBe('lector');
+    expect(sintesis.dichas).toEqual(['Letra 2 de 10.']);
+  });
+
+  it('P6: al pasar a la voz, lo pendiente no llega a la región, que se vacía', async () => {
+    const { sintesis, anuncios, region } = await practicar('lector');
+    fireEvent.click(boton(SIGUIENTE));
+    fireEvent.click(boton(USAR_VOZ));
+
+    await esperarDichas(sintesis, [VOZ_ACTIVA]);
+    await pausa(REPOSO_MS);
+    expect(anuncios).toEqual([]);
+    expect(region.textContent).toBe('');
+  });
+
+  it.each([
+    ['voz', USAR_LECTOR],
+    ['lector', USAR_VOZ],
+  ] as const)(
+    'P7: una letra pedida en modo %s se narra solo por el nuevo, tras la confirmación',
+    async (antes, nombre) => {
+      const { usuario, falso, sintesis, anuncios } = await practicar(antes);
+      await usuario.click(boton(PRESENTAR));
+      await usuario.click(boton(nombre));
+      await confirmar(falso);
+      if (antes === 'lector') await sonar(sintesis, VOZ_ACTIVA);
+
+      const nuevo = antes === 'lector' ? sintesis.dichas : anuncios;
+      const viejo = antes === 'lector' ? anuncios : sintesis.dichas;
+      const confirmacion = antes === 'lector' ? VOZ_ACTIVA : LECTOR_ACTIVO;
+      await vi.waitFor(() => expect(nuevo).toEqual([confirmacion, LETRA_A]), ESPERA);
+      expect(viejo).toEqual([]);
+      expect(escritura().getByText(FALTAN_9)).toBeTruthy();
+    },
+  );
+
+  it('P8: activar el modo que ya está activo lo confirma otra vez, sin alternar', async () => {
+    const { usuario, sintesis } = await practicar('voz');
+    expect(boton(USAR_VOZ).getAttribute('aria-pressed')).toBe('true');
+    await usuario.click(boton(USAR_VOZ));
+    await sonar(sintesis, VOZ_ACTIVA);
+    await usuario.click(boton(USAR_VOZ));
+    await esperarDichas(sintesis, [VOZ_ACTIVA, VOZ_ACTIVA]);
+    expect(boton(USAR_VOZ).getAttribute('aria-pressed')).toBe('true');
+    expect(boton(USAR_LECTOR).getAttribute('aria-pressed')).toBe('false');
+  });
+});
+
+describe('RF-18 y RF-02: la conexión con la voz del sitio', () => {
+  it('C1 y C2: la desconexión descarta todo; reconectar la calla y dice dónde sigue', async () => {
+    const { usuario, falso, sintesis, anuncios } = await practicar('voz', 10);
+    falso.emitir({ t: 'chord', m: 1 });
+    await esperarDichas(sintesis, ['Correcto: la a. Ahora escriba la be.']);
+    await usuario.click(boton('Repetir instrucción')); // queda en espera
+    falso.desconectarCable();
+    await vi.waitFor(() => expect(sintesis.sonando).toBe(DESCONEXION), ESPERA);
+
+    fireEvent.click(boton('Reconectar'));
+    expect(sintesis.sonando).toBe('');
+    await vi.waitFor(
+      () => expect(sintesis.sonando).toBe('Dispositivo listo. Escriba la be.'),
+      ESPERA,
+    );
+    expect(sintesis.dichas).toEqual([
+      'Correcto: la a. Ahora escriba la be.',
+      DESCONEXION,
+      'Dispositivo listo. Escriba la be.',
+    ]);
+    expect(anuncios).toEqual([]);
+  });
+
+  it('C3: si la placa se reinicia, la invitación se calla antes de que vuelva', async () => {
+    const { usuario, falso, sintesis } = await practicar('voz');
+    await usuario.click(boton(PRESENTAR));
+    await confirmar(falso);
+    await vi.waitFor(() => expect(sintesis.sonando).toBe(LETRA_A), ESPERA);
+
+    falso.reiniciar();
+    await vi.waitFor(() => expect(sintesis.sonando).not.toBe(LETRA_A), ESPERA);
+    await vi.waitFor(() => expect(sintesis.sonando).toMatch(/^Dispositivo listo\./), ESPERA);
+    expect(sintesis.sonando).toMatch(FALTAN_9); // alcanzó a empezar: cuenta
+  });
+
+  it.each(['voz', 'lector'] as const)(
+    'C4: en modo %s nada invita a tocar sin el ack, y la falla se avisa',
+    async (modo) => {
+      const { usuario, sintesis, anuncios } = await practicar(modo);
+      await usuario.click(boton(PRESENTAR));
+      const salida = modo === 'voz' ? sintesis.dichas : anuncios;
+      await vi.waitFor(() => expect(salida.at(-1)).toMatch(/^La celda no respondió: /), {
+        timeout: 8_000,
+      });
+      expect(salida).toHaveLength(1);
+      expect(modo === 'voz' ? anuncios : sintesis.dichas).toEqual([]);
+    },
+  );
+});
+
+describe('RF-18 y RNF-01: accesibilidad', () => {
+  const violaciones = async () =>
+    (
+      await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } })
+    ).violations.map((v) => `${v.id}: ${v.help}`);
+  const niveles = () => screen.getAllByRole('heading').map((h) => Number(h.tagName.slice(1)));
+
+  it('C6: la pregunta no tiene violaciones y sus encabezados no saltan', async () => {
+    entrar();
+    expect(await violaciones()).toEqual([]);
+    expect(niveles()).toEqual([1, 2]);
+  });
+
+  it('C6: con la voz, Ajustes va después de Dispositivo y se alcanza con Tab', async () => {
+    const { usuario } = await practicar('voz');
+    expect(await violaciones()).toEqual([]);
+    const ajustes = within(screen.getByRole('region', { name: 'Ajustes' }));
+    const grupo = ajustes.getByRole('group', { name: 'Cómo quiere oír el sitio' });
+    expect(
+      within(grupo)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual([USAR_VOZ, USAR_LECTOR]);
+    (document.activeElement as HTMLElement | null)?.blur();
+    const recorrido: string[] = [];
+    for (let i = 0; i < 4; i += 1) {
+      await usuario.tab();
+      recorrido.push(document.activeElement?.textContent ?? '');
+    }
+    expect(recorrido.slice(0, 2)).toEqual([USAR_VOZ, USAR_LECTOR]);
+    expect(recorrido[2]).toMatch(/^Módulo 0/);
+    niveles()
+      .slice(1)
+      .forEach((n, i) => expect(n).toBeLessThanOrEqual(niveles()[i]! + 1));
+  });
+});

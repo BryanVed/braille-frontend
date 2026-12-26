@@ -186,6 +186,46 @@ select {
   background: var(--error);
 }
 
+/* ───────────── Ajustes y pregunta por la narración ───────────── */
+
+.barra-ajustes {
+  margin: 1rem 0 1.5rem;
+  padding: 0.75rem 1rem 1rem;
+  border: 1px solid var(--linea);
+  border-radius: 12px;
+}
+
+.barra-ajustes h2 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.barra-ajustes h3 {
+  margin: 0.25rem 0 0;
+  font-size: 1rem;
+}
+
+.barra-ajustes .acciones {
+  margin-top: 0.75rem;
+}
+
+.barra-ajustes button[aria-pressed='true'] {
+  background: var(--acento);
+  border-color: var(--acento);
+  color: var(--fondo);
+  font-weight: 700;
+}
+
+@media (forced-colors: active) {
+  .barra-ajustes button[aria-pressed='true'] {
+    background: Highlight;
+    border-color: Highlight;
+    color: HighlightText;
+    outline-color: CanvasText;
+    forced-color-adjust: none;
+  }
+}
+
 /* ───────────── Módulos ───────────── */
 
 .modulos {

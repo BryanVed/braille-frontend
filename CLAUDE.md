@@ -41,8 +41,9 @@ Arduino, ArduinoJson 7 y ESP32Servo 3.
 ## Estructura actual
 
 ```text
-apps/web/                 @braille/web: Vite + React; App.tsx (pantalla única), narracion/guion.ts (textos),
-                          estilos.css, main.tsx
+apps/web/                 @braille/web: Vite + React; App.tsx (pantalla única), estilos.css, main.tsx
+└── src/narracion/        guion.ts (textos), narrador.ts (qué suena y qué espera), voz.ts (speechSynthesis),
+                          preferencia.ts (modo guardado en el navegador)
 packages/
 ├── braille-core/         @braille/core: celda.ts, tabla.ts (45 signos), modulos.ts, progreso.ts, traduccion.ts, evaluacion.ts, presentacion.ts
 │   └── test/             Pruebas, oráculo independiente (referencia.ts) y umbral de cobertura 80 %
@@ -98,8 +99,12 @@ cambio por terminado, correr esos cinco en ese orden.
 - Meta WCAG 2.2 AA; la Resolución 1519 de 2020 exige como mínimo WCAG 2.1 AA.
 - **Una sola voz a la vez (ADR-0014):** la persona elige entre dos modos equivalentes, lector de
   pantalla (región `role="status"` `aria-live="polite"` de la app) y voz del sitio
-  (`speechSynthesis`), y nunca suenan los dos. Hoy solo existe el primero: todo anuncio va a esa
-  región y no se usa `speechSynthesis` hasta construir RF-18.
+  (`speechSynthesis`), y nunca suenan los dos. Todo lo que se narra pasa por `narrador.narrar()`, que
+  decide la salida y el orden (conexión, resultado, consigna): no escribir en la región ni usar
+  `speechSynthesis` desde otro lugar. Con la voz, el texto se ve escrito fuera de la región; por la
+  región solo sale entonces el aviso de que la voz no sirve.
+- **Límite de la voz del sitio:** no dice qué control tiene el foco; quien no ve y no usa lector de
+  pantalla necesita ayuda para moverse por la página.
 - Las teclas F D S J K L solo se capturan dentro del área con `role="application"`; fuera de ella
   pertenecen a la navegación rápida de NVDA y JAWS. El bloque `eslint-disable` de `jsx-a11y`
   alrededor de esa área es intencional: no quitarlo ni ampliarlo.
@@ -177,11 +182,11 @@ el dominio Braille y la ubicación del firmware; el protocolo se rige por `docs/
 Registrar las que siguen no cambia ni el código ni la propuesta. Las que tocan arquitectura o el
 contrato con el dispositivo exigen un ADR para resolverse.
 
-| Tema                | Propuesta (`braille-web` y docs del espacio de trabajo)                          | Código actual                                                                 |
-| ------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Gestor de paquetes  | npm (`npm run …`)                                                                | pnpm (`npm` no se usa)                                                        |
-| Narración           | Dos modos equivalentes con un guion central (ADR-0014, RF-18)                    | Guion central (`narracion/guion.ts`); solo `aria-live`, sin voz del sitio     |
-| Escritura           | Modos formación/simultáneo y orientación pizarra/directa (sin espejo) (ADR-0005) | Solo acorde simultáneo; sin modos ni orientaciones                            |
-| Cliente de la API   | `shared/api` con tipos de `npm run api:types`                                    | No existe                                                                     |
-| Pruebas de interfaz | Testing Library + axe; dispositivo falso en `src/test/`                          | Testing Library + axe en `apps/web/test/`; doble en `@braille/device/pruebas` |
-| Comandos            | `test:watch`, `api:types`, `preview` en la raíz                                  | No existen en la raíz                                                         |
+| Tema                | Propuesta (`braille-web` y docs del espacio de trabajo)                          | Código actual                                                                          |
+| ------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Gestor de paquetes  | npm (`npm run …`)                                                                | pnpm (`npm` no se usa)                                                                 |
+| Narración           | Dos modos equivalentes con un guion central (ADR-0014, RF-18)                    | Los dos modos; la elección se guarda solo en el navegador, sin perfil ni sesión guiada |
+| Escritura           | Modos formación/simultáneo y orientación pizarra/directa (sin espejo) (ADR-0005) | Solo acorde simultáneo; sin modos ni orientaciones                                     |
+| Cliente de la API   | `shared/api` con tipos de `npm run api:types`                                    | No existe                                                                              |
+| Pruebas de interfaz | Testing Library + axe; dispositivo falso en `src/test/`                          | Testing Library + axe en `apps/web/test/`; doble en `@braille/device/pruebas`          |
+| Comandos            | `test:watch`, `api:types`, `preview` en la raíz                                  | No existen en la raíz                                                                  |
