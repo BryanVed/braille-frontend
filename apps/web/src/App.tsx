@@ -48,9 +48,13 @@ import {
   type LectorSeisTeclas,
   type PuertoSerie,
 } from '@braille/device';
+import { ElegirNarracion } from './ElegirNarracion';
 import { ListaModulos } from './ListaModulos';
 import * as guion from './narracion/guion';
 import type { OrigenAcorde, SituacionDelEjercicio } from './narracion/guion';
+import { Narrador, type Escrito, type OpcionesMensaje } from './narracion/narrador';
+import { guardarPreferencia, leerPreferencia, type ModoNarracion } from './narracion/preferencia';
+import { VozDelNavegador } from './narracion/voz';
 import { PresentacionLetras } from './PresentacionLetras';
 
 /**
@@ -307,33 +311,33 @@ function SeccionLectura({
   );
 }
 
-interface OpcionesAnuncio {
-  /** Supone la celda quieta como quedó («toque la celda»): no suena si se vuelve a mover (RF-04). */
-  sobreLaCelda?: boolean;
-  /** Se llama una vez: con true cuando llega a la región live; con false si otro lo calló antes. */
-  alResolver?: (sono: boolean) => void;
-}
-
 interface OpcionesMovimiento {
   textoFallo?: string;
   /** No envía la orden si, al llegar su turno, la persona ya pidió otra cosa. */
   omitirSiVieja?: boolean;
 }
 
-interface PropsApp {
-  /**
-   * El simulador solo sirve para desarrollo y pruebas (ADR-0012): el estudiante siempre usa el
-   * dispositivo. Por defecto solo se permite con `pnpm dev` y en las pruebas.
-   */
-  permitirSimulador?: boolean;
+interface PropsPractica {
+  permitirSimulador: boolean;
+  narrador: Narrador;
+  modoNarracion: ModoNarracion;
+  onElegirNarracion: (modo: ModoNarracion) => void;
+  /** true si se acaba de elegir el modo: el foco sigue en «Dispositivo», y no se pierde. */
+  enfocarAlEntrar: boolean;
 }
 
-export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
+/** Conexión del dispositivo, ajustes y práctica: todo lo que viene después de elegir el modo. */
+function Practica({
+  permitirSimulador,
+  narrador,
+  modoNarracion,
+  onElegirNarracion,
+  enfocarAlEntrar,
+}: PropsPractica) {
   const simulador = useMemo(() => new SimuladorDispositivo(), []);
   const [dispositivo, setDispositivo] = useState<DispositivoBraille>(simulador);
   const [estado, setEstado] = useState<EstadoConexion>('desconectado');
   const [ejercicio, setEjercicio] = useState(EJERCICIO_INICIAL);
-  const [anuncio, setAnuncio] = useState('');
   const [celdaVirtual, setCeldaVirtual] = useState<Mascara>(0);
   const [celdaLevantada, setCeldaLevantada] = useState<Mascara | null>(null);
   const [teclado, setTeclado] = useState<AcordeEnCurso>(SIN_ACORDE);
@@ -352,6 +356,7 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
   const enfocarPracticaRef = useRef(false);
   const reconectarRef = useRef<HTMLButtonElement>(null);
   const practicaAnteriorRef = useRef(false);
+  const tituloDispositivoRef = useRef<HTMLHeadingElement>(null);
   /** true cuando la persona ya empezó a conectar: el aviso inicial deja de tener sentido. */
   const intentoDeConexionRef = useRef(false);
   /** Lo último que hizo la persona: decide qué repite la tecla Repetir del dispositivo (RF-07). */
@@ -374,32 +379,9 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
     setEjercicio(ejercicioRef.current);
   }, []);
 
-  /** Anuncio que todavía no ha llegado a la región live. */
-  const anuncioPendienteRef = useRef<(OpcionesAnuncio & { temporizador: number }) | null>(null);
-  /** true si lo que dice ahora la región live supone la celda quieta como quedó. */
-  const anuncioSobreLaCeldaRef = useRef(false);
-  const callarAnuncioPendiente = useCallback(() => {
-    const pendiente = anuncioPendienteRef.current;
-    if (!pendiente) return;
-    anuncioPendienteRef.current = null;
-    window.clearTimeout(pendiente.temporizador);
-    pendiente.alResolver?.(false);
-  }, []);
-  /** Región ARIA live: el lector de pantalla lo lee con la voz que la persona ya configuró. */
   const anunciar = useCallback(
-    (texto: string, opciones: OpcionesAnuncio = {}) => {
-      callarAnuncioPendiente();
-      setAnuncio(''); // vaciar primero permite repetir un mensaje idéntico
-      anuncioSobreLaCeldaRef.current = false;
-      const temporizador = window.setTimeout(() => {
-        anuncioPendienteRef.current = null;
-        setAnuncio(texto);
-        anuncioSobreLaCeldaRef.current = opciones.sobreLaCelda ?? false;
-        opciones.alResolver?.(true);
-      }, 60);
-      anuncioPendienteRef.current = { ...opciones, temporizador };
-    },
-    [callarAnuncioPendiente],
+    (texto: string, opciones?: OpcionesMensaje) => narrador.narrar(texto, opciones),
+    [narrador],
   );
 
   /** Pedido de la presentación que se va a narrar: se está moviendo o todavía no suena (RF-06). */
@@ -418,15 +400,11 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
    */
   const pedidoRef = useRef(0);
   const nuevoPedido = useCallback(() => {
-    if (anuncioPendienteRef.current?.sobreLaCelda) callarAnuncioPendiente();
-    if (anuncioSobreLaCeldaRef.current) {
-      anuncioSobreLaCeldaRef.current = false;
-      setAnuncio('');
-    }
+    narrador.retirarInvitacion();
     if (presentacionRef.current !== null) cambiarPresentacion(null);
     pedidoRef.current += 1;
     return pedidoRef.current;
-  }, [callarAnuncioPendiente, cambiarPresentacion]);
+  }, [cambiarPresentacion, narrador]);
 
   /**
    * Anuncia que una orden a la celda falló. Si falló porque se cerró la conexión o el dispositivo se
@@ -488,27 +466,33 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
   /**
    * Módulo y fase en que se empezó a presionar el acorde de los pulsadores. Si cambian antes de
    * soltarlo (un dedo apoyado mientras se lee la última letra), ese acorde no responde a la
-   * consigna actual. `cambiosDePresentacion` dice si entretanto se presentó una letra.
+   * consigna actual. `cambiosDePresentacion` dice si entretanto se presentó una letra, y
+   * `duranteLetra`, si la voz del sitio la estaba diciendo.
    */
   const inicioAcordeRef = useRef<{
     modulo: Modulo;
     escrituraAbierta: boolean;
     cambiosDePresentacion: number;
+    duranteLetra: boolean;
   } | null>(null);
   const pulsandoRef = useRef(false);
-  const manejarPulsadores = useCallback((enCurso: AcordeEnCurso) => {
-    setPulsadores(enCurso);
-    const pulsando = enCurso.acorde !== 0;
-    if (pulsando && !pulsandoRef.current) {
-      const { modulo: actual, progreso: avance } = ejercicioRef.current;
-      inicioAcordeRef.current = {
-        modulo: actual,
-        escrituraAbierta: escrituraHabilitada(avance, actual),
-        cambiosDePresentacion: cambiosDePresentacionRef.current,
-      };
-    }
-    pulsandoRef.current = pulsando;
-  }, []);
+  const manejarPulsadores = useCallback(
+    (enCurso: AcordeEnCurso) => {
+      setPulsadores(enCurso);
+      const pulsando = enCurso.acorde !== 0;
+      if (pulsando && !pulsandoRef.current) {
+        const { modulo: actual, progreso: avance } = ejercicioRef.current;
+        inicioAcordeRef.current = {
+          modulo: actual,
+          escrituraAbierta: escrituraHabilitada(avance, actual),
+          cambiosDePresentacion: cambiosDePresentacionRef.current,
+          duranteLetra: narrador.diciendoPresentacion,
+        };
+      }
+      pulsandoRef.current = pulsando;
+    },
+    [narrador],
+  );
 
   const manejarAcorde = useCallback(
     (mascara: Mascara) => {
@@ -522,8 +506,11 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
       // Mientras se conecta no hay práctica en pantalla: nada se evalúa ni cuenta (RF-34).
       if (!puedeMoverCelda(dispositivo.estado)) return;
       // Un roce de los pulsadores mientras se presenta una letra no es un pedido: ni se evalúa ni
-      // calla la narración (RF-18).
-      if (origen === 'dispositivo' && presentacionRef.current !== null) return;
+      // calla la narración (RF-18). Con la voz del sitio vale hasta que termina de decirla.
+      if (origen === 'dispositivo') {
+        if (presentacionRef.current !== null || narrador.diciendoPresentacion) return;
+        if (inicio?.duranteLetra) return;
+      }
       if (inicio && inicio.cambiosDePresentacion !== cambiosDePresentacionRef.current) return;
       const actual = ejercicioRef.current;
       const abierta = escrituraHabilitada(actual.progreso, actual.modulo);
@@ -551,21 +538,22 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
           seAprobo
             ? guion.aciertoQueAprueba(mensaje, actual.modulo, moduloSiguiente(actual.modulo))
             : guion.acierto(mensaje, siguiente),
+          { prioridad: 'resultado' },
         );
       } else {
-        anunciar(guion.error(mensaje, esperado));
+        anunciar(guion.error(mensaje, esperado), { prioridad: 'resultado' });
       }
       // Eco: la celda de lectura levanta lo que se escribió, para tocarlo. La retroalimentación
       // no espera a los servos (RNF-02).
       void moverCelda(mascara, undefined, { textoFallo: guion.FALLO_DEL_ECO });
     },
-    [actualizarEjercicio, anunciar, dispositivo, moverCelda],
+    [actualizarEjercicio, anunciar, dispositivo, moverCelda, narrador],
   );
 
   const repetirInstruccion = useCallback(() => {
     ultimaActividadRef.current = 'instruccion';
     nuevoPedido();
-    anunciar(guion.instruccion(ejercicioRef.current));
+    anunciar(guion.instruccion(ejercicioRef.current), { sobreElObjetivo: true });
   }, [anunciar, nuevoPedido]);
 
   /** Se reemplaza en cada render: así la tecla Repetir presenta la letra actual, no una vieja. */
@@ -597,10 +585,10 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
         setEstado(nuevo);
         if (!puedeMoverCelda(nuevo)) interrupcionesRef.current += 1;
         if (nuevo === 'conectando' && puedeMoverCelda(anterior)) {
-          // Se reinició estando listo: el firmware bajó la celda, así que una invitación a tocarla
-          // que todavía no sonó ya no vale (RF-04).
+          // Se reinició estando listo: el firmware bajó la celda y la orden en curso se perdió. Nada
+          // de lo anterior vale, y menos una invitación a tocarla (RF-04).
           reiniciado = true;
-          callarAnuncioPendiente();
+          narrador.callar();
           setCeldaLevantada(0);
         } else if (nuevo === 'listo' && reiniciado) {
           reiniciado = false;
@@ -610,7 +598,9 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
         anterior = nuevo;
         if (nuevo === 'listo') setPracticaDisponible(true);
         else if (nuevo === 'desconectado' || nuevo === 'error') setPracticaDisponible(false);
-        if (nuevo === 'desconectado' && dispositivo !== simulador) anunciar(guion.DESCONEXION);
+        if (nuevo === 'desconectado' && dispositivo !== simulador) {
+          anunciar(guion.DESCONEXION, { prioridad: 'conexion' });
+        }
       }),
       dispositivo.onAcorde(manejarAcorde),
       dispositivo.onAcordeEnCurso(manejarPulsadores),
@@ -649,7 +639,7 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
     manejarPulsadores,
     repetirUltimo,
     anunciar,
-    callarAnuncioPendiente,
+    narrador,
   ]);
 
   // El foco no se pierde cuando la práctica aparece o desaparece: al perder el dispositivo va a
@@ -663,6 +653,11 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
       enfocarPracticaRef.current = false;
     }
   }, [practicaDisponible, estado]);
+
+  // Al elegir el modo desaparece la pregunta, que tenía el foco: pasa a lo que sigue.
+  useEffect(() => {
+    if (enfocarAlEntrar) tituloDispositivoRef.current?.focus();
+  }, [enfocarAlEntrar]);
 
   // La escritura de pantalla pasa por el mismo camino que la del dispositivo.
   const escribir = useCallback(
@@ -699,6 +694,7 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
 
   async function usarPuerto(obtenerPuerto: () => Promise<PuertoSerie>) {
     intentoDeConexionRef.current = true;
+    narrador.callar(); // el aviso de conectar ya se atendió
     try {
       cambiarDispositivo(new DispositivoWebSerial(await obtenerPuerto()));
     } catch (error) {
@@ -754,6 +750,7 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
    */
   function dictarLetra(id: string) {
     ultimaActividadRef.current = 'instruccion';
+    narrador.retirarConsigna();
     actualizarEjercicio({ objetivo: signoPorId(id)! });
   }
 
@@ -776,6 +773,9 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
         const progreso = registrarPresentacion(antes.progreso, antes.modulo, letra);
         anunciar(guion.presentacion(letra, antes, { ...antes, progreso }), {
           sobreLaCelda: true,
+          esPresentacion: true,
+          // Sin sonar no cuenta: no puede quedar escrito que se abrió la escritura.
+          siNoSuena: guion.presentacion(letra, antes, antes),
           alResolver: (sono) => {
             terminar();
             if (sono) actualizarEjercicio({ progreso });
@@ -811,7 +811,7 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
     ultimaActividadRef.current = 'instruccion';
     await moverCelda(objetivo.mascara, () => {
       if (ejercicioRef.current.objetivo !== objetivo) return; // ya se pide otra letra
-      anunciar(guion.letraMostrada(objetivo), { sobreLaCelda: true });
+      anunciar(guion.letraMostrada(objetivo), { sobreLaCelda: true, sobreElObjetivo: true });
     });
   }
 
@@ -841,24 +841,11 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
   }
 
   return (
-    <main>
-      <header className="cabecera">
-        <div className="titulo">
-          <h1>Práctica de lectoescritura Braille</h1>
-          <p className="etiqueta-prueba">Versión de prueba</p>
-        </div>
-        <p className="nota">
-          Sirve para probar el núcleo Braille y el dispositivo. Todavía faltan las entidades de la
-          base de datos, el backend y el diseño final.
-        </p>
-      </header>
-
-      <div role="status" aria-live="polite" aria-atomic="true" className="anuncio">
-        {anuncio}
-      </div>
-
+    <>
       <section aria-labelledby="t-dispositivo" className="barra-dispositivo">
-        <h2 id="t-dispositivo">Dispositivo</h2>
+        <h2 id="t-dispositivo" ref={tituloDispositivoRef} tabIndex={-1}>
+          Dispositivo
+        </h2>
         <p>
           {usandoSimulador ? 'Usando el simulador' : 'Dispositivo por USB'}:{' '}
           <span className="estado-conexion" data-estado={estado}>
@@ -887,6 +874,12 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
         ) : (
           <p>Este navegador no permite conectar el dispositivo por USB.</p>
         )}
+      </section>
+
+      <section aria-labelledby="t-ajustes" className="barra-ajustes">
+        <h2 id="t-ajustes">Ajustes</h2>
+        <h3 id="t-narracion">Cómo quiere oír el sitio</h3>
+        <ElegirNarracion modo={modoNarracion} idTitulo="t-narracion" onElegir={onElegirNarracion} />
       </section>
 
       {practicaDisponible && (
@@ -1039,6 +1032,115 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
             </section>
           )}
         </div>
+      )}
+    </>
+  );
+}
+
+/** Primera visita, sin un modo guardado (RF-18): solo se pregunta, y la voz del sitio no suena. */
+function PreguntaNarracion({ onElegir }: { onElegir: (modo: ModoNarracion) => void }) {
+  const tituloRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => tituloRef.current?.focus(), []);
+  return (
+    <section aria-labelledby="t-narracion" className="barra-ajustes">
+      <h2 id="t-narracion" ref={tituloRef} tabIndex={-1}>
+        Cómo quiere oír el sitio
+      </h2>
+      <ElegirNarracion modo={null} idTitulo="t-narracion" onElegir={onElegir} />
+    </section>
+  );
+}
+
+interface PropsApp {
+  /**
+   * El simulador solo sirve para desarrollo y pruebas (ADR-0012): el estudiante siempre usa el
+   * dispositivo. Por defecto solo se permite con `pnpm dev` y en las pruebas.
+   */
+  permitirSimulador?: boolean;
+}
+
+export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
+  const [modo, setModo] = useState(leerPreferencia);
+  /** El modo con que se abrió el sitio; null si hubo que preguntar. */
+  const [modoInicial] = useState(modo);
+  const [escrito, setEscrito] = useState<Escrito>({ region: '', texto: '' });
+  const [voz] = useState(() => new VozDelNavegador());
+  const [narrador] = useState(() => new Narrador(voz, setEscrito, modo));
+  /** La última elección: la voz puede tardar en estar lista y entretanto elegirse el lector. */
+  const eleccionRef = useRef(0);
+
+  useEffect(() => {
+    if (modoInicial !== null) return;
+    const temporizador = window.setTimeout(() => {
+      if (eleccionRef.current === 0) narrador.narrar(guion.ELEGIR_NARRACION);
+    }, RETARDO_AVISO_INICIAL_MS);
+    return () => window.clearTimeout(temporizador);
+  }, [modoInicial, narrador]);
+
+  // Al cerrar o recargar no queda nada sonando ni por anunciar: el navegador podría terminar de
+  // decirlo con la página ya cerrada.
+  useEffect(() => {
+    const callar = () => narrador.callar();
+    window.addEventListener('pagehide', callar);
+    return () => {
+      window.removeEventListener('pagehide', callar);
+      callar();
+    };
+  }, [narrador]);
+
+  async function elegirNarracion(nuevo: ModoNarracion) {
+    eleccionRef.current += 1;
+    const eleccion = eleccionRef.current;
+    if (nuevo === 'voz') {
+      const hay = await voz.preparar();
+      if (eleccion !== eleccionRef.current) return;
+      if (!hay) {
+        narrador.avisarPorRegion(guion.SIN_VOZ_EN_ESPANOL);
+        return;
+      }
+    }
+    narrador.cambiarModo(nuevo);
+    setModo(nuevo);
+    // Es un resultado: lo que ya estaba en camino se narra después, por el modo nuevo.
+    narrador.narrar(guion.narracionActiva(nuevo, guardarPreferencia(nuevo)), {
+      prioridad: 'resultado',
+    });
+  }
+
+  return (
+    <main>
+      <header className="cabecera">
+        <div className="titulo">
+          <h1>Práctica de lectoescritura Braille</h1>
+          <p className="etiqueta-prueba">Versión de prueba</p>
+        </div>
+        <p className="nota">
+          Sirve para probar el núcleo Braille y el dispositivo. Todavía faltan las entidades de la
+          base de datos, el backend y el diseño final.
+        </p>
+      </header>
+
+      {/* Con la voz del sitio la región queda vacía: el mismo mensaje nunca sale por las dos. */}
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        className={modo === 'voz' && escrito.region === '' ? undefined : 'anuncio'}
+      >
+        {escrito.region}
+      </div>
+      {modo === 'voz' && <p className="anuncio">{escrito.texto}</p>}
+
+      {modo === null ? (
+        <PreguntaNarracion onElegir={elegirNarracion} />
+      ) : (
+        <Practica
+          permitirSimulador={permitirSimulador}
+          narrador={narrador}
+          modoNarracion={modo}
+          onElegirNarracion={elegirNarracion}
+          enfocarAlEntrar={modoInicial === null}
+        />
       )}
     </main>
   );

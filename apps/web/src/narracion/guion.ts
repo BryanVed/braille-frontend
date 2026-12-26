@@ -21,6 +21,7 @@ import {
   type Signo,
 } from '@braille/core';
 import type { AcordeEnCurso } from '@braille/device';
+import type { ModoNarracion } from './preferencia';
 
 /** Lo que el guion necesita saber del ejercicio en curso. */
 export interface SituacionDelEjercicio {
@@ -34,6 +35,24 @@ export type OrigenAcorde = 'teclado' | 'celda virtual' | 'dispositivo';
 
 const enumerar = (signos: readonly Signo[]) => signos.map(nombreConArticulo).join(' y ');
 const mayuscula = (texto: string) => texto.charAt(0).toLocaleUpperCase('es') + texto.slice(1);
+
+// ───────────────────────── modo de narración ─────────────────────────
+
+export const ELEGIR_NARRACION =
+  'Elija cómo quiere oír las instrucciones. Hay dos opciones: usar la voz del sitio o usar su lector de pantalla';
+const NARRACION_ACTIVA: Record<ModoNarracion, string> = {
+  lector: 'Listo. El sitio le hablará por su lector de pantalla',
+  voz: 'La voz del sitio está activa. Puede cambiarla en Ajustes cuando quiera',
+};
+const NO_SE_GUARDO_LA_NARRACION =
+  'No se pudo guardar la elección en este navegador. La próxima vez se le preguntará de nuevo.';
+/** En un solo mensaje: así ningún otro reemplaza al segundo aviso antes de que suene. */
+export const narracionActiva = (modo: ModoNarracion, seGuardo: boolean) =>
+  NARRACION_ACTIVA[modo] + (seGuardo ? '' : `. ${NO_SE_GUARDO_LA_NARRACION}`);
+export const SIN_VOZ_EN_ESPANOL =
+  'Este navegador no tiene una voz en español. Puede continuar con su lector de pantalla. Para seguir, active Usar mi lector de pantalla';
+export const FALLO_LA_VOZ =
+  'La voz del sitio no funcionó. Active «Usar la voz del sitio» para intentarlo otra vez, o «Usar mi lector de pantalla».';
 
 // ───────────────────────── conexión del dispositivo ─────────────────────────
 

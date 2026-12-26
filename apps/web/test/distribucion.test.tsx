@@ -42,6 +42,7 @@ describe('distribución de la pantalla', () => {
 
     expect(zonas).toEqual([
       'Dispositivo',
+      'Ajustes',
       'Módulos',
       'Aprender: lectura',
       'Practicar: escritura',
