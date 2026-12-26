@@ -23,6 +23,8 @@ export interface SalidaDeVoz {
 
 const ESPERA_DE_VOCES_MS = 2_000;
 const ESPERA_DE_INICIO_MS = 5_000;
+/** Chrome y Edge pueden perder una frase si se les pide apenas se corta la anterior. */
+const PAUSA_TRAS_CORTAR_MS = 50;
 /** Las voces de Google se cortan en frases de más de unos 14 s; 160 caracteres duran menos. */
 const LARGO_MAXIMO = 160;
 /** El doble de lo que tarda una voz normal, para no cortar a una lenta. */
@@ -52,6 +54,8 @@ export class VozDelNavegador implements SalidaDeVoz {
   private turno = 0;
   private temporizador: number | undefined;
   private dejarDeEsperar: (() => void) | null = null;
+  /** true si se cortó una frase y todavía no se ha pedido otra. */
+  private recienCortada = false;
   /** Sin esta referencia, Chrome puede descartar la frase y no avisar que terminó. */
   private frase: SpeechSynthesisUtterance | null = null;
 
@@ -103,29 +107,44 @@ export class VozDelNavegador implements SalidaDeVoz {
     this.turno += 1;
     window.clearTimeout(this.temporizador);
     this.dejarDeEsperar?.();
-    if (this.frase) {
-      this.frase = null;
-      this.sintesis?.cancel();
-    }
+    this.cortarFrase();
   }
 
-  private decirTrozo(trozos: string[], indice: number, eventos: EventosDeVoz): void {
+  /** Primero la olvida: así el aviso de que se cortó no se toma como una falla. */
+  private cortarFrase(): void {
+    if (!this.frase) return;
+    this.frase = null;
+    this.recienCortada = true;
+    this.sintesis?.cancel();
+  }
+
+  /** `trasInteractuar`: ya se esperó una tecla o un clic para poder decir este trozo. */
+  private decirTrozo(
+    trozos: string[],
+    indice: number,
+    eventos: EventosDeVoz,
+    trasInteractuar = false,
+  ): void {
     // Chrome y Edge no dejan sonar la voz hasta la primera tecla o clic en la página.
     const activacion = (navigator as { userActivation?: { hasBeenActive: boolean } })
       .userActivation;
     if (activacion && !activacion.hasBeenActive) {
-      this.alInteractuar(() => this.decirTrozo(trozos, indice, eventos));
+      this.alInteractuar(() => this.decirTrozo(trozos, indice, eventos, true));
+      return;
+    }
+    // La voz en español puede desaparecer mientras se espera o entre dos trozos: sin ella, el
+    // navegador usaría la suya, en otro idioma.
+    const voz = this.elegirVoz();
+    if (!voz) {
+      eventos.alFallar('sin voz');
       return;
     }
 
     const turno = this.turno;
     const texto = trozos[indice]!;
-    const voz = this.elegirVoz();
     const frase = new SpeechSynthesisUtterance(texto);
-    if (voz) {
-      frase.voice = voz;
-      frase.lang = voz.lang;
-    }
+    frase.voice = voz;
+    frase.lang = voz.lang;
     const vigente = () => turno === this.turno && this.frase === frase;
     let empezo = false;
 
@@ -136,20 +155,23 @@ export class VozDelNavegador implements SalidaDeVoz {
       this.temporizador = window.setTimeout(alVencer, duracionMaxima(texto));
       if (indice === 0) eventos.alEmpezar();
     };
+    const seguir = () => {
+      if (indice + 1 < trozos.length) this.decirTrozo(trozos, indice + 1, eventos);
+      else eventos.alTerminar();
+    };
     const alTerminar = () => {
       if (!vigente()) return;
       alEmpezar(); // por si el navegador no avisó que había empezado
       if (!vigente()) return;
       window.clearTimeout(this.temporizador);
       this.frase = null;
-      if (indice + 1 < trozos.length) this.decirTrozo(trozos, indice + 1, eventos);
-      else eventos.alTerminar();
+      seguir();
     };
     /** El navegador nunca avisó que terminó: se calla y se sigue con lo demás. */
     const alVencer = () => {
       if (!vigente()) return;
-      this.sintesis?.cancel();
-      alTerminar();
+      this.cortarFrase();
+      seguir();
     };
     const alFallar = () => {
       if (!vigente()) return;
@@ -161,17 +183,23 @@ export class VozDelNavegador implements SalidaDeVoz {
     frase.onend = alTerminar;
     frase.onerror = ({ error }) => {
       if (!vigente()) return;
-      if (error !== 'not-allowed') {
+      // Si la niega aun después de interactuar, esperar otra vez no tendría fin.
+      if (error !== 'not-allowed' || trasInteractuar) {
         alFallar();
         return;
       }
       window.clearTimeout(this.temporizador);
       this.frase = null;
-      this.alInteractuar(() => this.decirTrozo(trozos, indice, eventos));
+      this.alInteractuar(() => this.decirTrozo(trozos, indice, eventos, true));
     };
     this.frase = frase;
-    this.temporizador = window.setTimeout(alFallar, ESPERA_DE_INICIO_MS);
-    this.sintesis?.speak(frase);
+    const hablar = () => {
+      this.recienCortada = false;
+      this.temporizador = window.setTimeout(alFallar, ESPERA_DE_INICIO_MS);
+      this.sintesis?.speak(frase);
+    };
+    if (this.recienCortada) this.temporizador = window.setTimeout(hablar, PAUSA_TRAS_CORTAR_MS);
+    else hablar();
   }
 
   /**

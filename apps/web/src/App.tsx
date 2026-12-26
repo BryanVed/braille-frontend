@@ -544,7 +544,7 @@ function Practica({
   const repetirInstruccion = useCallback(() => {
     ultimaActividadRef.current = 'instruccion';
     nuevoPedido();
-    anunciar(guion.instruccion(ejercicioRef.current));
+    anunciar(guion.instruccion(ejercicioRef.current), { sobreElObjetivo: true });
   }, [anunciar, nuevoPedido]);
 
   /** Se reemplaza en cada render: así la tecla Repetir presenta la letra actual, no una vieja. */
@@ -741,6 +741,7 @@ function Practica({
    */
   function dictarLetra(id: string) {
     ultimaActividadRef.current = 'instruccion';
+    narrador.retirarConsigna();
     actualizarEjercicio({ objetivo: signoPorId(id)! });
   }
 
@@ -763,6 +764,8 @@ function Practica({
         const progreso = registrarPresentacion(antes.progreso, antes.modulo, letra);
         anunciar(guion.presentacion(letra, antes, { ...antes, progreso }), {
           sobreLaCelda: true,
+          // Sin sonar no cuenta: no puede quedar escrito que se abrió la escritura.
+          siNoSuena: guion.presentacion(letra, antes, antes),
           alResolver: (sono) => {
             terminar();
             if (sono) actualizarEjercicio({ progreso });
@@ -798,7 +801,7 @@ function Practica({
     ultimaActividadRef.current = 'instruccion';
     await moverCelda(objetivo.mascara, () => {
       if (ejercicioRef.current.objetivo !== objetivo) return; // ya se pide otra letra
-      anunciar(guion.letraMostrada(objetivo), { sobreLaCelda: true });
+      anunciar(guion.letraMostrada(objetivo), { sobreLaCelda: true, sobreElObjetivo: true });
     });
   }
 
@@ -1057,18 +1060,23 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
   const eleccionRef = useRef(0);
 
   useEffect(() => {
-    if (modoInicial === null) {
-      const temporizador = window.setTimeout(() => {
-        if (eleccionRef.current === 0) narrador.narrar(guion.ELEGIR_NARRACION);
-      }, RETARDO_AVISO_INICIAL_MS);
-      return () => window.clearTimeout(temporizador);
-    }
-    narrador.comprobarVoz();
-    return undefined;
+    if (modoInicial !== null) return;
+    const temporizador = window.setTimeout(() => {
+      if (eleccionRef.current === 0) narrador.narrar(guion.ELEGIR_NARRACION);
+    }, RETARDO_AVISO_INICIAL_MS);
+    return () => window.clearTimeout(temporizador);
   }, [modoInicial, narrador]);
 
-  // Al cerrar la pantalla no queda nada sonando ni por anunciar.
-  useEffect(() => () => narrador.callar(), [narrador]);
+  // Al cerrar o recargar no queda nada sonando ni por anunciar: el navegador podría terminar de
+  // decirlo con la página ya cerrada.
+  useEffect(() => {
+    const callar = () => narrador.callar();
+    window.addEventListener('pagehide', callar);
+    return () => {
+      window.removeEventListener('pagehide', callar);
+      callar();
+    };
+  }, [narrador]);
 
   async function elegirNarracion(nuevo: ModoNarracion) {
     eleccionRef.current += 1;

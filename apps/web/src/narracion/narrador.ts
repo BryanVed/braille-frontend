@@ -10,6 +10,10 @@ export interface OpcionesMensaje {
   prioridad?: keyof typeof URGENCIA;
   /** Supone la celda quieta como quedó («toque la celda»): no vale si se vuelve a mover (RF-04). */
   sobreLaCelda?: boolean;
+  /** Pide escribir una letra: no vale si se elige otra para dictar. */
+  sobreElObjetivo?: boolean;
+  /** Lo que queda escrito si la voz falla antes de empezar; por defecto, el mismo texto. */
+  siNoSuena?: string;
   /**
    * Se llama una vez: con true cuando llega a la región live o empieza a sonar; con false si no
    * llegó a hacerlo.
@@ -93,6 +97,19 @@ export class Narrador {
     this.borrarInvitacion();
   }
 
+  /** Se eligió otra letra para dictar: calla o descarta la instrucción de la anterior. */
+  retirarConsigna(): void {
+    if (this.enEspera?.sobreElObjetivo) {
+      const retirada = this.enEspera;
+      this.enEspera = null;
+      resolver(retirada, false);
+    }
+    if (this.actual?.sobreElObjetivo) {
+      this.descartar();
+      this.escribir({ texto: '' });
+    }
+  }
+
   /** Calla lo que suena y descarta lo pendiente. */
   callar(): void {
     this.descartar();
@@ -106,14 +123,6 @@ export class Narrador {
     this.avisoLaFalla = false;
     this.escritoSobreLaCelda = false;
     this.escribir({ region: '', texto: '' });
-  }
-
-  /** Con la voz ya guardada, avisa si este navegador no tiene una en español. */
-  comprobarVoz(): void {
-    if (this.modo !== 'voz') return;
-    void this.voz.preparar().then((hay) => {
-      if (!hay && this.modo === 'voz') this.avisarFalla('sin voz');
-    });
   }
 
   /** Por la región live, aunque el modo sea la voz: es para cuando la voz no sirve. */
@@ -152,8 +161,10 @@ export class Narrador {
   private decir(mensaje: Mensaje): void {
     this.escribir({ texto: mensaje.texto });
     this.escritoSobreLaCelda = mensaje.sobreLaCelda ?? false;
+    let empezo = false;
     this.voz.decir(mensaje.texto, {
       alEmpezar: () => {
+        empezo = true;
         if (this.avisoLaFalla) {
           this.avisoLaFalla = false;
           window.clearTimeout(this.temporizadorDeAviso);
@@ -163,6 +174,7 @@ export class Narrador {
       },
       alTerminar: () => this.seguir(),
       alFallar: (motivo) => {
+        if (!empezo && mensaje.siNoSuena !== undefined) this.escribir({ texto: mensaje.siNoSuena });
         resolver(mensaje, false);
         this.avisarFalla(motivo);
         this.seguir();

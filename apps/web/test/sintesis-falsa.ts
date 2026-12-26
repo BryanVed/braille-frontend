@@ -33,6 +33,13 @@ export class SintesisFalsa {
   terminaSola = false;
   /** true: exige una tecla o un clic, como Chrome desde la versión 71. */
   bloqueada = false;
+  /** true: `cancel` avisa el error en el acto, y no un instante después. */
+  cancelaEnElActo = false;
+  /** true: se pierde lo que se manda a decir apenas se cancela, como a veces en Chrome y Edge. */
+  pierdeTrasCancelar = false;
+  private canceladaEn = -Infinity;
+  /** Lo que espera a que termine la frase que suena: el navegador no la reemplaza. */
+  private cola: FraseFalsa[] = [];
   private readonly oyentes = new Set<() => void>();
 
   constructor(private voces: ReturnType<typeof voz>[] = [voz('es-MX')]) {}
@@ -43,19 +50,38 @@ export class SintesisFalsa {
 
   speak = (frase: FraseFalsa) => {
     this.pedidas.push(frase.text);
+    if (this.pierdeTrasCancelar && Date.now() - this.canceladaEn < 20) return;
+    if (this.frase) this.cola.push(frase);
+    else this.poner(frase);
+  };
+
+  private poner(frase: FraseFalsa) {
     this.frase = frase;
     queueMicrotask(() => {
       if (this.frase !== frase) return;
       if (this.bloqueada) this.fallar('not-allowed');
       else if (this.empiezaSola) this.empezar();
     });
-  };
+  }
+
+  private soltar(): FraseFalsa {
+    const frase = this.frase!;
+    this.frase = null;
+    const siguiente = this.cola.shift();
+    if (siguiente) this.poner(siguiente);
+    return frase;
+  }
 
   /** Como en Chrome: la frase cortada recibe después un `error`, no un `end`. */
   cancel = () => {
     const cortada = this.frase;
     this.frase = null;
-    if (cortada) queueMicrotask(() => cortada.onerror?.({ error: 'canceled' }));
+    this.cola = [];
+    if (!cortada) return;
+    this.canceladaEn = Date.now();
+    const avisar = () => cortada.onerror?.({ error: 'canceled' });
+    if (this.cancelaEnElActo) avisar();
+    else queueMicrotask(avisar);
   };
 
   empezar() {
@@ -65,15 +91,11 @@ export class SintesisFalsa {
   }
 
   terminar() {
-    const frase = this.frase!;
-    this.frase = null;
-    frase.onend?.();
+    this.soltar().onend?.();
   }
 
   fallar(error: Falla = 'synthesis-failed') {
-    const frase = this.frase!;
-    this.frase = null;
-    frase.onerror?.({ error });
+    this.soltar().onerror?.({ error });
   }
 
   llegarVoces(voces: ReturnType<typeof voz>[]) {

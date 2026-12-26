@@ -20,8 +20,7 @@ function montar(modo: ModoNarracion | null) {
   const region: string[] = [];
   let eventos: EventosDeVoz | null = null;
   const voz = {
-    hay: true,
-    preparar: () => Promise.resolve(voz.hay),
+    preparar: () => Promise.resolve(true),
     decir: (texto: string, e: EventosDeVoz) => {
       dichas.push(texto);
       eventos = e;
@@ -118,6 +117,17 @@ describe('RF-18: prioridad con la voz del sitio', () => {
   });
 });
 
+describe('RF-18: la conexión es lo más urgente', () => {
+  it('un resultado que llega durante el aviso espera a que termine', () => {
+    const { narrador, dichas, terminar } = montar('voz');
+    narrador.narrar('Se desconectó.', CONEXION);
+    narrador.narrar('Correcto.', RESULTADO);
+    expect(dichas).toEqual(['Se desconectó.']);
+    terminar();
+    expect(dichas).toEqual(['Se desconectó.', 'Correcto.']);
+  });
+});
+
 describe('RF-18: con la voz del sitio la letra cuenta cuando empieza a sonar', () => {
   it('avisa una sola vez, al empezar, y no antes', () => {
     const { narrador, empezar, terminar } = montar('voz');
@@ -129,6 +139,15 @@ describe('RF-18: con la voz del sitio la letra cuenta cuando empieza a sonar', (
     terminar();
     narrador.callar();
     expect(alResolver).toHaveBeenCalledOnce();
+  });
+
+  it('si la cortan después de empezar, sigue contando', () => {
+    const { narrador, empezar } = montar('voz');
+    const alResolver = vi.fn();
+    narrador.narrar('Letra.', { alResolver });
+    empezar();
+    narrador.narrar('Otra.');
+    expect(alResolver).toHaveBeenCalledExactlyOnceWith(true);
   });
 
   it.each(['otro mensaje', 'una falla', 'callar', 'un cambio de modo'])(
@@ -182,6 +201,40 @@ describe('RF-04: la invitación a tocar vale solo con la celda quieta', () => {
   });
 });
 
+describe('RF-18: una consigna deja de valer si cambia la letra que se dicta', () => {
+  const CONSIGNA = { sobreElObjetivo: true };
+
+  it('si esperaba a que terminara el resultado, no suena', () => {
+    const { narrador, dichas, terminar } = montar('voz');
+    narrador.narrar('Correcto: la a.', RESULTADO);
+    narrador.narrar('Escriba la be.', CONSIGNA);
+    narrador.retirarConsigna();
+    terminar();
+    expect(dichas).toEqual(['Correcto: la a.']);
+  });
+
+  it('si estaba sonando, se calla y se quita el texto', () => {
+    const { narrador, empezar, callada, escrito } = montar('voz');
+    narrador.narrar('Escriba la be.', CONSIGNA);
+    empezar();
+    narrador.retirarConsigna();
+    expect(callada()).toBe(true);
+    expect(escrito().texto).toBe('');
+  });
+
+  it('no calla una letra que se está presentando ni un resultado', () => {
+    const { narrador, dichas, callada, terminar } = montar('voz');
+    narrador.narrar('Correcto.', RESULTADO);
+    narrador.narrar('Toque la celda.', { sobreLaCelda: true });
+    narrador.retirarConsigna();
+    expect(callada()).toBe(false);
+    terminar();
+    narrador.retirarConsigna();
+    expect(callada()).toBe(false);
+    expect(dichas).toEqual(['Correcto.', 'Toque la celda.']);
+  });
+});
+
 describe('RF-18: una sola salida por mensaje', () => {
   it('C5: con la voz, el texto se ve pero no llega a la región', () => {
     const { narrador, dichas, region, escrito } = montar('voz');
@@ -202,11 +255,12 @@ describe('RF-18: una sola salida por mensaje', () => {
   });
 
   it('P5: al pasar al lector, la voz se calla y lo pendiente se descarta', () => {
-    const { narrador, dichas, region, callada } = montar('voz');
+    const { narrador, dichas, region, callada, escrito } = montar('voz');
     narrador.narrar('Correcto.', RESULTADO);
     narrador.narrar('Escriba la be.');
     narrador.cambiarModo('lector');
     expect(callada()).toBe(true);
+    expect(escrito().texto).toBe('');
     narrador.narrar('Listo.', RESULTADO);
     vi.advanceTimersByTime(5_000);
     expect(region).toEqual(['Listo.']);
@@ -224,6 +278,38 @@ describe('RF-18: una sola salida por mensaje', () => {
     expect(region).toEqual(['Primero.']);
     expect(escrito().region).toBe('');
     expect(dichas).toEqual(['Activa.']);
+  });
+});
+
+describe('RF-18: al cambiar de modo no queda nada del anterior', () => {
+  it('lo que ya decía la región se borra', () => {
+    const { narrador, escrito } = montar('lector');
+    narrador.narrar('Escriba la a.');
+    vi.advanceTimersByTime(100);
+    expect(escrito().region).toBe('Escriba la a.');
+    narrador.cambiarModo('voz');
+    expect(escrito().region).toBe('');
+  });
+
+  it('el aviso de falla que no había llegado a la región no llega', () => {
+    const { narrador, region, fallar } = montar('voz');
+    narrador.narrar('Una.');
+    fallar();
+    narrador.cambiarModo('lector');
+    vi.advanceTimersByTime(1_000);
+    expect(region).toEqual([]);
+  });
+
+  it('elegir la voz otra vez y que vuelva a fallar se avisa de nuevo', () => {
+    const { narrador, region, fallar } = montar('voz');
+    narrador.narrar('Una.');
+    fallar();
+    vi.advanceTimersByTime(100);
+    narrador.cambiarModo('voz');
+    narrador.narrar('Activa.', RESULTADO);
+    fallar();
+    vi.advanceTimersByTime(100);
+    expect(region).toHaveLength(2);
   });
 });
 
@@ -273,6 +359,18 @@ describe('RF-18: la voz falla', () => {
     expect(region[0]).toMatch(FALLO);
   });
 
+  it('si no llegó a sonar, queda escrito lo que sigue siendo cierto', () => {
+    const { narrador, escrito, fallar, empezar } = montar('voz');
+    const mensaje = ['Letra 10. Se abrió la escritura.', { siNoSuena: 'Letra 10.' }] as const;
+    narrador.narrar(...mensaje);
+    fallar();
+    expect(escrito().texto).toBe('Letra 10.');
+    narrador.narrar(...mensaje);
+    empezar();
+    fallar();
+    expect(escrito().texto).toBe('Letra 10. Se abrió la escritura.');
+  });
+
   it('V4: lo que esperaba también se intenta', () => {
     const { narrador, dichas, fallar } = montar('voz');
     narrador.narrar('Correcto.', RESULTADO);
@@ -295,14 +393,13 @@ describe('RF-18: la voz falla', () => {
     expect(region).toHaveLength(2);
   });
 
-  it('V3: sin voz en español lo dice al comprobarla, una vez', async () => {
-    const { narrador, voz, region, fallar } = montar('voz');
-    voz.hay = false;
-    narrador.comprobarVoz();
-    await vi.advanceTimersByTimeAsync(100);
-    narrador.narrar('Una.');
-    fallar('sin voz');
-    await vi.advanceTimersByTimeAsync(100);
+  it('V3: si no hay voz en español, lo dice una vez', () => {
+    const { narrador, region, fallar } = montar('voz');
+    for (const texto of ['Una.', 'Dos.']) {
+      narrador.narrar(texto);
+      fallar('sin voz');
+      vi.advanceTimersByTime(100);
+    }
     expect(region).toHaveLength(1);
     expect(region[0]).toMatch(/^Este navegador no tiene una voz en español\./);
   });

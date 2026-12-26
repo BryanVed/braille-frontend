@@ -55,6 +55,26 @@ describe('RF-18: elegir una voz en español', () => {
     await expect(new VozDelNavegador().preparar()).resolves.toBe(false);
   });
 
+  it('mientras llegan las voces, vale solo lo último que se pidió', async () => {
+    const { sintesis, eventos, salida } = montar(new SintesisFalsa([]));
+    salida.decir('Una.', eventos);
+    salida.decir('Dos.', { ...eventos });
+    sintesis.llegarVoces([vozDe('es-MX')]);
+    await pasar(0);
+    expect(sintesis.pedidas).toEqual(['Dos.']);
+  });
+
+  it('si la voz en español desaparece entre dos trozos, no sigue con otra', async () => {
+    const { sintesis, eventos, salida } = montar();
+    salida.decir(`${'Una frase larga de prueba. '.repeat(10)}Fin.`, eventos);
+    await pasar(0);
+    sintesis.llegarVoces([vozDe('en-US')]);
+    sintesis.terminar();
+    await pasar(0);
+    expect(sintesis.pedidas).toHaveLength(1);
+    expect(eventos.alFallar).toHaveBeenCalledExactlyOnceWith('sin voz');
+  });
+
   it('V2: espera las voces que llegan a los 1,9 s', async () => {
     const { sintesis, salida } = montar(new SintesisFalsa([]));
     const lista = salida.preparar();
@@ -133,11 +153,42 @@ describe('RF-18: la voz no deja la práctica muda ni bloqueada', () => {
     await pasar(0);
     const nuevos = { alEmpezar: vi.fn(), alTerminar: vi.fn(), alFallar: vi.fn() };
     salida.decir('Dos.', nuevos);
-    await pasar(0);
+    await pasar(100);
     expect(sintesis.sonando).toBe('Dos.');
     sintesis.terminar();
     expect(nuevos.alTerminar).toHaveBeenCalledOnce();
     expect(eventos.alTerminar).not.toHaveBeenCalled();
+    expect(eventos.alFallar).not.toHaveBeenCalled();
+  });
+});
+
+describe('RF-18: el navegador al cortar una frase', () => {
+  it('si pierde lo que se le pide apenas se corta, igual suena lo nuevo', async () => {
+    const { sintesis, eventos, salida } = montar();
+    sintesis.pierdeTrasCancelar = true;
+    salida.decir('Una.', eventos);
+    await pasar(0);
+    salida.decir('Dos.', eventos);
+    await pasar(100);
+    expect(sintesis.sonando).toBe('Dos.');
+  });
+
+  it('lo que se corta antes de mandarlo a decir no suena', async () => {
+    const { sintesis, eventos, salida } = montar();
+    salida.decir('Una.', eventos);
+    await pasar(0);
+    salida.decir('Dos.', eventos);
+    salida.callar();
+    await pasar(1_000);
+    expect(sintesis.pedidas).toEqual(['Una.']);
+  });
+
+  it('V5: si avisa el corte en el acto, no se toma como falla', async () => {
+    const { sintesis, eventos, salida } = montar();
+    sintesis.cancelaEnElActo = true;
+    salida.decir('Escriba la be.', eventos);
+    await pasar(12_000);
+    expect(eventos.alTerminar).toHaveBeenCalledOnce();
     expect(eventos.alFallar).not.toHaveBeenCalled();
   });
 });
@@ -165,6 +216,30 @@ describe('RF-18: el navegador exige una tecla o un clic', () => {
       expect(sintesis.dichas).toEqual(['Hola.']);
     },
   );
+
+  it('si después de esa interacción el navegador la sigue negando, es una falla', async () => {
+    const { sintesis, eventos, salida } = montar();
+    sintesis.bloqueada = true;
+    salida.decir('Hola.', eventos);
+    await pasar(0);
+    expect(eventos.alFallar).not.toHaveBeenCalled();
+    window.dispatchEvent(new MouseEvent('click'));
+    await pasar(10);
+    expect(eventos.alFallar).toHaveBeenCalledExactlyOnceWith('falla');
+  });
+
+  it('si mientras espera se pide otra cosa, suena solo lo último', async () => {
+    const { sintesis, eventos, salida } = montar();
+    sintesis.bloqueada = true;
+    salida.decir('Una.', eventos);
+    await pasar(0);
+    salida.decir('Dos.', eventos);
+    await pasar(0);
+    sintesis.bloqueada = false;
+    window.dispatchEvent(new MouseEvent('click'));
+    await pasar(10);
+    expect(sintesis.dichas).toEqual(['Dos.']);
+  });
 
   it('E7: si esa interacción calla el mensaje, no suena', async () => {
     const { sintesis, eventos, salida } = montar();

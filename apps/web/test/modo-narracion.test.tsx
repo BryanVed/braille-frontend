@@ -81,12 +81,15 @@ async function practicar(preferencia: 'voz' | 'lector', letras = 0) {
     if (n > 1) await todo.usuario.click(boton(SIGUIENTE));
     await todo.usuario.click(boton(PRESENTAR));
     await confirmar(todo.falso);
-    await screen.findByText(new RegExp(`^Letra ${n} de 10\\. Toque`), {}, ESPERA);
+    const toque = new RegExp(`^Letra ${n} de 10\\. Toque`);
+    await screen.findByText(toque, {}, ESPERA);
+    // Con la voz cuenta cuando empieza a sonar.
+    if (preferencia === 'voz') {
+      await vi.waitFor(() => expect(todo.sintesis.dichas.at(-1)).toMatch(toque), ESPERA);
+    }
   }
-  if (letras > 0 && preferencia === 'voz') {
-    await vi.waitFor(() => expect(todo.sintesis.sonando).toMatch(/^Letra/), ESPERA);
-    todo.sintesis.terminar();
-  }
+  if (letras > 0 && preferencia === 'voz') todo.sintesis.terminar();
+  if (letras === 10) await screen.findByRole('application', {}, ESPERA);
   todo.anuncios.length = 0;
   todo.sintesis.dichas.length = 0;
   todo.sintesis.pedidas.length = 0;
@@ -149,6 +152,14 @@ describe('RF-18: primera visita', () => {
     await esperarAnuncio(anuncios, SIN_DISPOSITIVO);
     await conectarDispositivo(usuario);
     expect(sintesis.pedidas).toEqual([]);
+  });
+
+  it('si elige antes de que se narre la pregunta, ya no se narra', async () => {
+    const { usuario, anuncios } = entrar();
+    await pausa(500); // para que los dos avisos no coincidan
+    await usuario.click(boton(USAR_LECTOR));
+    await vi.waitFor(() => expect(anuncios.at(-1)).toBe(SIN_DISPOSITIVO), ESPERA);
+    expect(anuncios).toEqual([LECTOR_ACTIVO, SIN_DISPOSITIVO]);
   });
 
   it('E3: elige la voz: suena la confirmación, se guarda y la región queda vacía', async () => {
@@ -333,6 +344,22 @@ describe('RF-18: sin voz o con fallas', () => {
     expect(escritura().getByText(FALTAN_9)).toBeTruthy();
   });
 
+  it('si la última letra no llega a sonar, no queda escrito que se abrió la escritura', async () => {
+    const { usuario, falso, sintesis } = await practicar('voz', 9);
+    await usuario.click(boton(SIGUIENTE));
+    sintesis.empiezaSola = false;
+    await usuario.click(boton(PRESENTAR));
+    await confirmar(falso);
+    await vi.waitFor(() => expect(sintesis.sonando).toMatch(/Se abrió la escritura/), ESPERA);
+    sintesis.fallar();
+
+    await screen.findByText(
+      /^Letra 10 de 10\. Toque la celda\. Esta es la jota\..* Falta presentar la jota\.$/,
+    );
+    expect(screen.queryByText(/Se abrió la escritura/)).toBeNull();
+    expect(hayAreaDeEscritura()).toBe(false);
+  });
+
   it('V4: «Usar la voz del sitio» lo intenta otra vez', async () => {
     const { usuario, sintesis, region } = await practicar('voz');
     sintesis.empiezaSola = false;
@@ -391,6 +418,47 @@ describe('RF-18: practicar con la voz del sitio', () => {
 
     sintesis.terminar();
     await vi.waitFor(() => expect(sintesis.dichas.at(-1)).toBe('Escriba la be.'), ESPERA);
+  });
+
+  it('P1: también un error termina antes de lo que se pide después', async () => {
+    const { usuario, falso, sintesis } = await practicar('voz', 10);
+    falso.emitir({ t: 'chord', m: 2 });
+    await vi.waitFor(() => expect(sintesis.sonando).toMatch(/Intente de nuevo la a\.$/), ESPERA);
+    await usuario.click(boton('Repetir instrucción'));
+    await pausa(REPOSO_MS);
+    expect(sintesis.dichas).toHaveLength(1);
+    sintesis.terminar();
+    await vi.waitFor(() => expect(sintesis.sonando).toBe('Escriba la a.'), ESPERA);
+  });
+
+  it('elegir otra letra calla la que se mostró para escribirla', async () => {
+    const { usuario, falso, sintesis } = await practicar('voz', 10);
+    await usuario.click(boton('Mostrar en la celda'));
+    await confirmar(falso);
+    await vi.waitFor(() => expect(sintesis.sonando).toMatch(/^La a: .*escríbala\.$/), ESPERA);
+    await usuario.selectOptions(screen.getByRole('combobox', { name: 'Letra que se dicta' }), 'c');
+    expect(sintesis.sonando).toBe('');
+  });
+
+  it('elegir otra letra para dictar retira la instrucción que esperaba', async () => {
+    const { usuario, falso, sintesis } = await practicar('voz', 10);
+    falso.emitir({ t: 'chord', m: 1 });
+    await esperarDichas(sintesis, ['Correcto: la a. Ahora escriba la be.']);
+    await usuario.click(boton('Repetir instrucción'));
+    await usuario.selectOptions(screen.getByRole('combobox', { name: 'Letra que se dicta' }), 'c');
+    sintesis.terminar();
+    await pausa(REPOSO_MS);
+    expect(sintesis.dichas).toHaveLength(1);
+    await usuario.click(boton('Repetir instrucción'));
+    await vi.waitFor(() => expect(sintesis.sonando).toBe('Escriba la ce.'), ESPERA);
+  });
+
+  it('al recargar o cerrar la página no sigue sonando', async () => {
+    const { usuario, sintesis } = await practicar('voz');
+    await usuario.click(boton(SIGUIENTE));
+    await vi.waitFor(() => expect(sintesis.sonando).toBe('Letra 2 de 10.'), ESPERA);
+    fireEvent(window, new Event('pagehide'));
+    expect(sintesis.sonando).toBe('');
   });
 
   it('una letra que espera a que termine el resultado no cuenta si se pide otra cosa', async () => {
@@ -511,8 +579,19 @@ describe('RF-18 y RF-02: la conexión con la voz del sitio', () => {
     await confirmar(falso);
     await vi.waitFor(() => expect(sintesis.sonando).toBe(LETRA_A), ESPERA);
 
+    // Se retiene la respuesta al saludo: así se ve qué pasa mientras vuelve a conectarse.
+    const emitir = falso.emitir.bind(falso);
+    const retenidos: Parameters<typeof emitir>[0][] = [];
+    const espia = vi.spyOn(falso, 'emitir').mockImplementation((m) => {
+      if (m.t === 'info') retenidos.push(m);
+      else emitir(m);
+    });
     falso.reiniciar();
-    await vi.waitFor(() => expect(sintesis.sonando).not.toBe(LETRA_A), ESPERA);
+    await vi.waitFor(() => expect(retenidos).not.toEqual([]), ESPERA);
+    expect(sintesis.sonando).toBe('');
+    expect(screen.queryByText(LETRA_A)).toBeNull();
+    espia.mockRestore();
+    retenidos.forEach(emitir);
     await vi.waitFor(() => expect(sintesis.sonando).toMatch(/^Dispositivo listo\./), ESPERA);
     expect(sintesis.sonando).toMatch(FALTAN_9); // alcanzó a empezar: cuenta
   });
