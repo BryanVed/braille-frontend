@@ -25,6 +25,7 @@ import {
   escribiendo,
   escribiendoConVoz,
   fallar,
+  listaDeLetras,
   ordenes,
   pasar,
   presionar,
@@ -503,6 +504,38 @@ describe('RF-16: volver a intentar', () => {
   );
 });
 
+describe('RF-16: botones o teclas apoyados al evaluar lo enviado (48h)', () => {
+  it.each([
+    [
+      'botones',
+      (f: FirmwareFalso) => presionar(f, 3),
+      'Suelte todos los botones y luego escriba la be.',
+    ],
+    [
+      'teclas',
+      async () => void tecla('keyDown', 's'),
+      'Suelte todas las teclas y luego escriba la be.',
+    ],
+  ] as const)('tras el acierto se pide soltar: %s', async (_que, apoyar, soltarlos) => {
+    const { usuario, falso, anuncios } = await comparando();
+    await enviarVirtual(usuario, 1);
+    await apoyar(falso);
+    await confirmar(falso);
+    await pasar(1_500);
+    expect(anuncios.slice(2)).toEqual([ACIERTO, soltarlos]);
+  });
+
+  it('con un error no: todavía no se pide escribir', async () => {
+    const { usuario, falso, anuncios } = await comparando();
+    await enviarVirtual(usuario, 1, 2);
+    await presionar(falso, 3);
+    cambiarOpciones(falso, LENTA);
+    await confirmar(falso);
+    await pasar(1_500);
+    expect(anuncios.slice(2)).toEqual([ERROR, INVITACION_VIRTUAL]);
+  });
+});
+
 describe('RF-16: siempre hay salida mientras la celda baja (48a)', () => {
   /** Ya se presionó un botón y la celda está bajando. */
   async function bajando() {
@@ -548,6 +581,30 @@ describe('RF-16: siempre hay salida mientras la celda baja (48a)', () => {
     expect(anuncios.at(-1)).toBe('Escriba la a.');
   });
 
+  it('48f: tampoco si «Siguiente letra» se pidió mientras baja, ni se pierde lo enviado', async () => {
+    const { usuario, falso, anuncios } = await comparando();
+    await enviarVirtual(usuario, 1);
+    await usuario.click(boton(SIGUIENTE));
+    repetirConLaTecla(falso);
+    await adelantar(100);
+    expect(ordenes(falso)).toEqual([1, 0]);
+    await confirmar(falso);
+    await pasar(1_500);
+    expect(anuncios.at(-1)).toBe(ACIERTO);
+  });
+
+  it('48f: después de pedir escribir, Repetir relee la consigna y no presenta', async () => {
+    const { usuario, falso, anuncios } = await comparando();
+    await pulsar(falso, 1);
+    await usuario.click(boton(SIGUIENTE));
+    await confirmar(falso);
+    await pasar(1_500);
+    repetirConLaTecla(falso);
+    await pasar(500);
+    expect(ordenes(falso)).toEqual([1, 0]);
+    expect(anuncios.slice(3)).toEqual(['Escriba la a.', 'Escriba la a.']);
+  });
+
   /** Avisos que no mueven la celda: se oyen, y la bajada sigue. */
   const AVISOS = [
     [
@@ -567,6 +624,11 @@ describe('RF-16: siempre hay salida mientras la celda baja (48a)', () => {
       /^Módulo 1, Serie 1: de la a a la jota\.$/,
     ],
     ['«Siguiente letra»', (u: Usuario) => u.click(boton(SIGUIENTE)), /primera letra.*de 10\.$/],
+    [
+      '«Enviar celda» sin puntos',
+      (u: Usuario) => u.click(boton('Enviar celda')),
+      /^La celda está vacía: marque al menos un punto\.$/,
+    ],
   ] as const;
 
   it.each(AVISOS)(
@@ -681,6 +743,33 @@ describe('RF-16: siempre hay salida mientras la celda baja (48a)', () => {
     expect(anuncios.filter((a) => /^Escriba|no confirmó que bajó:/.test(a))).toEqual([]);
   });
 
+  it('75: si se cambia la letra con la voz y la bajada falla, se avisa tras el resultado', async () => {
+    const { usuario, falso, sintesis } = await equivocarse(await escribiendoConVoz());
+    sintesis.terminar();
+    await confirmar(falso);
+    await adelantar(100);
+    await pulsar(falso, 1);
+    await dictar(usuario, 'c');
+    await pulsar(falso, 1, 4);
+    await fallar(falso);
+    sintesis.terminaSola = true;
+    sintesis.terminar();
+    await cerrarLetra();
+    await pasar(500);
+    expect(sintesis.dichas.slice(-2)).toEqual(['Correcto: la ce. Ahora escriba la de.', NO_BAJO]);
+  });
+
+  it('48f: si después se presenta una letra, la bajada que falla no se avisa', async () => {
+    const { usuario, falso, anuncios } = await comparando();
+    await pulsar(falso, 1);
+    await usuario.click(boton(PRESENTAR));
+    await fallar(falso); // la bajada
+    await pasar(500);
+    await confirmar(falso); // la letra presentada
+    await pasar(500);
+    expect(anuncios.slice(2)).toEqual([expect.stringMatching(/^Letra 10 de 10\./)]);
+  });
+
   it('un boot: se pide escribir y no se vuelve a levantar la respuesta', async () => {
     const { falso, anuncios } = await bajando();
     falso.reiniciar();
@@ -746,15 +835,17 @@ describe('RF-16: interrupciones durante la comparación (49)', () => {
     expect(anuncios.at(-1)).toBe('Escriba la a.');
   });
 
-  it('con un botón apoyado no pide escribir antes de tiempo', async () => {
-    const { falso, anuncios } = await comparando();
+  it('con un botón apoyado antes de la invitación, no pide escribir antes de tiempo', async () => {
+    const { falso, anuncios } = await equivocarse(await escribiendo());
     await presionar(falso, 1);
-    await confirmar(falso);
-    await soltar(falso, 1);
-    await pulsar(falso, 1, 2);
-    await cerrarLetra();
-    await confirmar(falso);
-    await pasar(1_000);
+    cambiarOpciones(falso, { responderAck: true });
+    falso.reiniciar();
+    await pasar(2_000);
+    expect(anuncios).toEqual([ERROR, 'Dispositivo listo.', INVITACION]);
+  });
+
+  it('con un botón apoyado después de la invitación, pide soltarlo', async () => {
+    const { falso, anuncios } = await comparando();
     cambiarOpciones(falso, { responderAck: true });
     falso.presionarPunto(1);
     await pasar(500);
@@ -830,6 +921,63 @@ describe('RF-16: cambios y pedidos durante la comparación', () => {
     expect(anuncios.at(-1)).toBe('Escriba la a.');
   });
 
+  it('48d: «Enviar celda» sin puntos también lo dice', async () => {
+    const { usuario, falso, anuncios } = await equivocarse(await escribiendo());
+    await usuario.click(boton('Enviar celda'));
+    await confirmar(falso);
+    await pasar(1_000);
+    expect(anuncios.at(-1)).toBe(`La celda está vacía: marque al menos un punto. ${OTRA_VEZ}`);
+  });
+
+  it.each([
+    [
+      'el teclado',
+      async () => {
+        tecla('keyDown', 'd');
+        tecla('keyUp', 'd');
+      },
+      'presione cualquier tecla de puntos y espere a que le pida escribir.',
+    ],
+    [
+      'la celda virtual',
+      (u: Usuario) => enviarVirtual(u, 2),
+      'marque un punto en la celda virtual.',
+    ],
+  ] as const)('48d: la frase cambia con la entrada usada: %s', async (_con, responder, como) => {
+    const { usuario, falso, anuncios } = await escribiendo();
+    cambiarOpciones(falso, LENTA);
+    await responder(usuario);
+    await pasar(1_500);
+    await usuario.click(boton(/^Módulo 2/));
+    await pasar(500);
+    expect(anuncios.at(-1)!.endsWith(`Para intentar otra vez la a, ${como}`)).toBe(true);
+  });
+
+  it('45 y 48d: si la presentación falla, también dice cómo volver a intentar', async () => {
+    const { usuario, falso, anuncios } = await comparando();
+    await usuario.click(boton(PRESENTAR));
+    await fallar(falso);
+    await pasar(500);
+    expect(anuncios.at(-1)).toMatch(/^La celda no respondió/);
+    expect(anuncios.at(-1)!.endsWith(OTRA_VEZ)).toBe(true);
+  });
+
+  it.each([/^Módulo 2/, PRESENTAR])(
+    '57: si se cambia la letra antes de que salga «%s», no pide volver a la anterior',
+    async (nombre) => {
+      const { falso, anuncios } = await comparando();
+      await conElRelojQuieto(async () => {
+        fireEvent.click(boton(nombre));
+        await adelantar(0);
+        if (nombre === PRESENTAR) await confirmar(falso);
+        fireEvent.change(listaDeLetras(), { target: { value: 'c' } });
+        await adelantar(0);
+      });
+      await pasar(1_000);
+      expect(anuncios.slice(2).filter((a) => a.includes('otra vez la a'))).toEqual([]);
+    },
+  );
+
   it.each([SIGUIENTE, /^Módulo 2/, /^Módulo 0/])('48d: «%s» también lo dice', async (nombre) => {
     const { usuario, falso, anuncios } = await equivocarse(await escribiendo());
     await usuario.click(boton(nombre));
@@ -883,6 +1031,14 @@ describe('RF-16: cambios y pedidos durante la comparación', () => {
 describe('RF-16: narración', () => {
   it('66: con el lector, si la celda confirma de inmediato salen los dos, en orden', async () => {
     const { falso, anuncios } = await equivocarse(await escribiendo());
+    await confirmar(falso);
+    await pasar(1_000);
+    expect(anuncios).toEqual([ERROR, INVITACION]);
+  });
+
+  it('66: también si confirma un instante después de escribirse el resultado', async () => {
+    const { falso, anuncios } = await equivocarse(await escribiendo());
+    await pasar(150);
     await confirmar(falso);
     await pasar(1_000);
     expect(anuncios).toEqual([ERROR, INVITACION]);
@@ -951,6 +1107,28 @@ describe('RF-16: narración', () => {
     expect(sintesis.dichas.filter((d) => /^Esta es la a/.test(d))).toEqual([]);
   });
 
+  it('68: también si ya sonaba la invitación', async () => {
+    const { falso, sintesis } = await equivocarse(await escribiendoConVoz());
+    sintesis.terminar();
+    await confirmar(falso);
+    await adelantar(100);
+    expect(sintesis.sonando).toMatch(/^Esta es la a\./);
+    falso.desconectarCable();
+    await pasar(500);
+    expect(sintesis.sonando).toMatch(DESCONEXION);
+  });
+
+  it('48b y 68: sin dispositivo, cambiar el modo no invita a tocar la celda', async () => {
+    const { usuario, falso, sintesis, anuncios } = await equivocarse(await escribiendoConVoz());
+    await confirmar(falso); // la invitación espera a que termine el resultado
+    falso.desconectarCable();
+    await pasar(500);
+    await usuario.click(boton('Usar mi lector de pantalla'));
+    await pasar(1_500);
+    expect(anuncios.filter((a) => a.includes('Toque la celda'))).toEqual([]);
+    expect(sintesis.dichas.filter((d) => d.includes('Toque la celda'))).toEqual([]);
+  });
+
   it('49: con la voz, «Dispositivo listo.» termina antes de la invitación', async () => {
     const { falso, sintesis } = await equivocarse(await escribiendoConVoz());
     cambiarOpciones(falso, { responderAck: true });
@@ -998,6 +1176,22 @@ describe('RF-16: cambiar el modo de narración con la invitación pendiente (48b
     sintesis.terminar();
     await pasar(500);
     expect(sintesis.sonando).toMatch(/^Esta es la a\./);
+  });
+
+  it('44: hasta que llega por el modo nuevo, un botón se ignora', async () => {
+    const { usuario, falso, sintesis } = await equivocarse(await escribiendoConVoz());
+    await confirmar(falso);
+    await usuario.click(boton('Usar mi lector de pantalla'));
+    await usuario.click(boton('Usar la voz del sitio'));
+    await pasar(500);
+    expect(sintesis.sonando).toMatch(/^La voz del sitio está activa/);
+    await pulsar(falso, 1);
+    expect(ordenes(falso)).toEqual([1]);
+    sintesis.terminar();
+    await pasar(500);
+    expect(sintesis.sonando).toMatch(/^Esta es la a\./);
+    await pulsar(falso, 1);
+    expect(ordenes(falso)).toEqual([1, 0]);
   });
 
   it('si ya se oyó, no se repite', async () => {

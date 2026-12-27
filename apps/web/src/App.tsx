@@ -478,12 +478,27 @@ function Practica({
     return pedidoRef.current;
   }, [narrador]);
 
-  /** Durante la comparación, lo que se narra en lugar de la invitación termina diciendo cómo seguir. */
-  const conComoSeguir = useCallback((texto: string) => {
-    const comparacion = comparacionRef.current;
-    if (!comparacion) return texto;
-    return `${texto} ${guion.comoVolverAIntentar(comparacion.letra, comparacion.origen)}`;
-  }, []);
+  /**
+   * Durante la comparación, lo que se narra en lugar de la invitación termina diciendo cómo volver a la
+   * letra pedida. Si se cambia de letra antes de que salga, ya no es cierto y se retira.
+   */
+  const anunciarYComoSeguir = useCallback(
+    (texto: string, opciones: OpcionesMensaje = {}) => {
+      const comparacion = comparacionRef.current;
+      if (!comparacion) {
+        anunciar(texto, opciones);
+        return;
+      }
+      const como = guion.comoVolverAIntentar(comparacion.letra, comparacion.origen);
+      const { siNoSuena } = opciones;
+      anunciar(`${texto} ${como}`, {
+        ...opciones,
+        sobreElObjetivo: true,
+        ...(siNoSuena !== undefined && { siNoSuena: `${siNoSuena} ${como}` }),
+      });
+    },
+    [anunciar],
+  );
 
   /**
    * Anuncia algo que se pidió y que no mueve la celda. Si la celda baja para un nuevo intento, sigue
@@ -495,7 +510,7 @@ function Practica({
       return;
     }
     nuevoPedido();
-    anunciar(conComoSeguir(texto));
+    anunciarYComoSeguir(texto);
   }
 
   /**
@@ -553,7 +568,7 @@ function Practica({
    * subir aunque la orden falle.
    */
   const celdaRef = useRef<'abajo' | 'arriba' | 'bajando' | 'sin confirmar'>('abajo');
-  /** La celda no confirmó que bajó y falta decirlo. Deja de importar cuando se mueve bien otra vez. */
+  /** La celda no confirmó que bajó y falta decirlo. Deja de importar cuando se le ordena otra cosa. */
   const faltaAvisarRef = useRef(false);
 
   /**
@@ -586,6 +601,7 @@ function Practica({
         }
         numero = enviadasRef.current += 1;
         celdaRef.current = mascara === 0 ? 'bajando' : 'arriba';
+        faltaAvisarRef.current = false; // lo de la orden anterior ya no importa
         await (mascara === 0 ? dispositivo.limpiar() : dispositivo.mostrarCelda(mascara));
         return true;
       };
@@ -605,36 +621,10 @@ function Practica({
       }
       if (!sinInterrupcion()) return;
       quedo('abajo');
-      faltaAvisarRef.current = false;
       setCeldaLevantada(mascara);
       alQuedarQuieta?.();
     },
     [dispositivo],
-  );
-
-  /**
-   * Mueve la celda porque se pidió. No dice nada si mientras tanto se pidió otra cosa: vale lo último
-   * (RF-18). Lo que se marcaba con los botones se descarta: manda lo que se pidió.
-   */
-  const moverCelda = useCallback(
-    (
-      mascara: Mascara,
-      alQuedarQuieta: () => void,
-      {
-        alFallar = (motivo) => anunciar(`${guion.FALLO_DE_CELDA}: ${motivo}`),
-        omitirSiVieja = false,
-      }: OpcionesMovimiento = {},
-    ) => {
-      descartarMarcados();
-      const pedido = nuevoPedido();
-      const vigente = () => pedido === pedidoRef.current;
-      return ordenarCelda(mascara, {
-        alQuedarQuieta: () => vigente() && alQuedarQuieta(),
-        alFallar: (motivo) => vigente() && alFallar(motivo),
-        ...(omitirSiVieja && { sigueVigente: vigente }),
-      });
-    },
-    [anunciar, descartarMarcados, nuevoPedido, ordenarCelda],
   );
 
   /**
@@ -665,6 +655,36 @@ function Practica({
   }, [avisarQueNoBajo]);
 
   /**
+   * Mueve la celda porque se pidió. No dice nada si mientras tanto se pidió otra cosa: vale lo último
+   * (RF-18). Lo que se marcaba con los botones se descarta: manda lo que se pidió.
+   */
+  const moverCelda = useCallback(
+    (
+      mascara: Mascara,
+      alQuedarQuieta: () => void,
+      {
+        alFallar = (motivo) => anunciarYComoSeguir(`${guion.FALLO_DE_CELDA}: ${motivo}`),
+        omitirSiVieja = false,
+      }: OpcionesMovimiento = {},
+    ) => {
+      descartarMarcados();
+      const pedido = nuevoPedido();
+      const vigente = () => pedido === pedidoRef.current;
+      return ordenarCelda(mascara, {
+        alQuedarQuieta: () => vigente() && alQuedarQuieta(),
+        alFallar: (motivo) => {
+          if (vigente()) alFallar(motivo);
+          // Se pidió otra cosa: si no confirmó que bajó, se avisa sin interrumpir. Si es levantar una
+          // letra para tocarla, ya no importa.
+          else if (levantandoRef.current === null) fallarEnSilencio();
+        },
+        ...(omitirSiVieja && { sigueVigente: vigente }),
+      });
+    },
+    [anunciarYComoSeguir, descartarMarcados, fallarEnSilencio, nuevoPedido, ordenarCelda],
+  );
+
+  /**
    * Se empezó a escribir: baja lo que estaba arriba para tocarlo, porque podría ser la respuesta. No
    * suena nada, no detiene la escritura y ocurre una vez por cada letra que se levanta (RF-16).
    */
@@ -679,6 +699,7 @@ function Practica({
   const anunciarComparacion = useCallback(
     (comparacion: Comparacion, texto: string, opciones: OpcionesMensaje = {}) => {
       const pedido = pedidoRef.current;
+      comparacion.fase = 'invitando';
       anunciar(texto, {
         ...opciones,
         sobreElObjetivo: true,
@@ -752,7 +773,6 @@ function Practica({
       }
       // El resultado no espera a los servos (RNF-02).
       anunciar(mensaje, { prioridad: 'resultado' });
-      faltaAvisarRef.current = false; // sube la letra correcta: ya no importa si la anterior bajó
       comparacionRef.current = {
         letra: esperado,
         origen,
@@ -807,10 +827,13 @@ function Practica({
           return;
         }
         comparacionRef.current = null;
+        ultimaActividadRef.current = 'instruccion'; // «Siguiente letra» pudo cambiarla mientras bajaba
         if (comparacion.envio !== null) {
           // El resultado sale primero, y el aviso después; con un error no hace falta.
           faltaAvisarRef.current = motivo !== null;
           evaluarRespuesta(comparacion.envio, 'celda virtual', 'directa');
+          const soltar = pedirSoltar();
+          if (comparacionRef.current === null && soltar !== null) pedir(soltar); // acertó
         } else if (comparacion.yaEscribe) {
           if (motivo !== null) fallarEnSilencio();
           const soltar = pedirSoltar();
@@ -993,6 +1016,8 @@ function Practica({
 
   /** Tecla Repetir del dispositivo: repite lo último, la presentación o la instrucción (RF-07). */
   const repetirUltimo = useCallback(() => {
+    // Mientras la celda baja para un nuevo intento, es la misma espera, aunque se cambiara de letra.
+    if (comparacionRef.current?.fase === 'bajando') return;
     if (ultimaActividadRef.current === 'presentacion') void presentarLetraRef.current();
     else repetirInstruccion();
   }, [repetirInstruccion]);
@@ -1062,6 +1087,8 @@ function Practica({
       narrador.callar();
       const comparacion = comparacionRef.current;
       if (comparacion?.restaurada || comparacion?.fase === 'bajando') comparacionRef.current = null;
+      // La invitación que se calló ya no vale: al volver se levanta otra vez la letra.
+      else if (comparacion) comparacion.porDecir = null;
       faltaAvisarRef.current = false;
       // Al reiniciarse, la placa baja la celda. Si solo se perdió la conexión, lo que estaba arriba, o no
       // terminó de bajar, puede seguir arriba.
@@ -1345,11 +1372,11 @@ function Practica({
       const antes = ejercicioRef.current;
       const progreso = registrarPresentacion(antes.progreso, antes.modulo, letra);
       const botones = { orientacion: orientacionRef.current, segundos: segundosRef.current };
-      anunciar(conComoSeguir(guion.presentacion(letra, antes, { ...antes, progreso }, botones)), {
+      anunciarYComoSeguir(guion.presentacion(letra, antes, { ...antes, progreso }, botones), {
         sobreLaCelda: true,
         esPresentacion: true,
         // Sin sonar no cuenta: no puede quedar escrito que se abrió la escritura.
-        siNoSuena: conComoSeguir(guion.presentacion(letra, antes, antes, botones)),
+        siNoSuena: guion.presentacion(letra, antes, antes, botones),
         alResolver: (sono) => {
           terminar();
           if (sono) actualizarEjercicio({ progreso });
@@ -1428,11 +1455,12 @@ function Practica({
     const enviada = celdaVirtualRef.current;
     const anterior = comparacionRef.current;
     cerrarSiVencio(); // el temporizador pudo atrasarse
+    const comparacion = comparacionRef.current;
     if (enviada === 0) {
-      anunciar(guion.CELDA_VIRTUAL_VACIA);
+      if (comparacion) anunciarSinMover(guion.CELDA_VIRTUAL_VACIA);
+      else anunciar(guion.CELDA_VIRTUAL_VACIA); // no detiene una letra que se esté presentando
       return;
     }
-    const comparacion = comparacionRef.current;
     if (comparacion && !interrumpidoRef.current) {
       if (comparacion !== anterior) return; // era para la letra que se acaba de cerrar con un error
       if (comparacion.fase !== 'bajando') volverAIntentar(comparacion);

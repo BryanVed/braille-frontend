@@ -2,7 +2,13 @@
 // Los números son los de los casos aprobados de F5.
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { NOMBRE_BOTON_RECONECTAR, adelantar, pasarVentana, usarRelojSimulado } from './ayudas';
+import {
+  NOMBRE_BOTON_RECONECTAR,
+  adelantar,
+  conElRelojQuieto,
+  pasarVentana,
+  usarRelojSimulado,
+} from './ayudas';
 import {
   MARCADOS,
   cambiarOpciones,
@@ -69,12 +75,15 @@ describe('RF-16: la celda baja al empezar a escribir', () => {
   it('72: mientras baja, los demás puntos cuentan y el resultado no la espera', async () => {
     const { usuario, falso, anuncios } = await conLaJotaArriba();
     await dictar(usuario, 'b');
-    await pulsar(falso, 1);
-    await pulsar(falso, 2);
-    await pasar(1_400);
-    falso.emitir({ t: 'err', id: falso.recibidos[0]!.id, code: 'BUSY' }); // la app reintenta
-    await pasar(1_550);
-    expect(anuncios).toEqual([]);
+    await conElRelojQuieto(async () => {
+      await pulsar(falso, 1);
+      await pulsar(falso, 2);
+      expect(ordenes(falso)).toEqual([0]);
+      await pasar(1_400);
+      falso.emitir({ t: 'err', id: falso.recibidos[0]!.id, code: 'BUSY' }); // la app reintenta
+      await pasar(1_550);
+      expect(anuncios).toEqual([]);
+    });
     await adelantar(200);
     expect(anuncios[0]).toMatch(/^Correcto: la be\./);
     expect(ordenes(falso).every((m) => m === 0)).toBe(true);
@@ -400,6 +409,24 @@ describe('RF-16: la celda no confirma que bajó (75 y 90)', () => {
       'Escribió la be. Sobra el punto 2.',
       expect.stringMatching(/^Esta es la a\./),
     ]);
+  });
+
+  it('tampoco si después falla otra orden y la bajada nueva todavía no responde', async () => {
+    const { usuario, falso, anuncios } = await conLaJotaArriba();
+    await presionar(falso, 1);
+    await fallar(falso);
+    await usuario.click(boton(MOSTRAR));
+    await fallar(falso);
+    await soltar(falso, 1);
+    await pasar(500);
+    anuncios.length = 0;
+    tocar('f');
+    await pasar(1_000);
+    expect(ordenes(falso)).toEqual([0, 1, 0]);
+    expect(anuncios).toEqual([ACIERTO]);
+    await fallar(falso);
+    await pasar(1_000);
+    expect(anuncios).toEqual([ACIERTO, NO_BAJO]);
   });
 
   it('90: tampoco si la falla llega con la letra correcta ya pedida', async () => {
