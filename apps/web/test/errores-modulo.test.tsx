@@ -293,6 +293,7 @@ describe('RF-48: la letra dictada cambia con pulsadores presionados', () => {
     expect(escritura().getByText(/^Último acorde con el dispositivo: punto 2/)).toBeTruthy();
     expect(escritura().getByText('Faltan 10 letras por escribir.')).toBeTruthy();
     expect(listaDeLetras().value).toBe('c');
+    expect(document.activeElement).toBe(listaDeLetras());
 
     await presionar(falso, 1, 4);
     await soltar(falso, 1, 4);
