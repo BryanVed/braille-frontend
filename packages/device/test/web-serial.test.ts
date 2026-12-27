@@ -316,6 +316,20 @@ describe('escritura y teclas', () => {
     ]);
   });
 
+  it('entrega un press igual al anterior: entre los dos se perdió un chord', async () => {
+    const { falso, dispositivo } = montar({}, { ventanaBotonApoyadoMs: 0 });
+    await dispositivo.conectar();
+    const enCurso: AcordeEnCurso[] = [];
+    dispositivo.onAcordeEnCurso((e) => enCurso.push(e));
+
+    falso.emitir({ t: 'press', p: 8, m: 8 });
+    falso.emitir({ t: 'press', p: 8, m: 8 });
+    falso.emitir({ t: 'chord', m: 8 });
+
+    const presionado = { presionados: 8, acorde: 8 };
+    await vi.waitFor(() => expect(enCurso).toEqual([presionado, presionado, SIN_ACORDE]));
+  });
+
   it('no deja un acorde a medias si se pierde la conexión', async () => {
     const { falso, dispositivo } = montar({}, { ventanaBotonApoyadoMs: 0 });
     await dispositivo.conectar();

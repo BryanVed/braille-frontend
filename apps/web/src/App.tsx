@@ -477,6 +477,8 @@ function Practica({
     };
   }, [actualizarLetra]);
 
+  /** true mientras no se puede escribir: hasta que el dispositivo está listo y desde que se interrumpe. */
+  const interrumpidoRef = useRef(true);
   /** Quedan botones presionados desde antes de que el dispositivo estuviera listo. */
   const botonesSinSoltarRef = useRef(false);
   /** Qué se perdió en la última interrupción, para decirlo cuando el dispositivo vuelva. */
@@ -539,8 +541,9 @@ function Practica({
    */
   const evaluarRespuesta = useCallback(
     (mascara: Mascara, origen: OrigenAcorde, orientacionDeEscritura: Orientacion) => {
-      // Mientras se conecta no hay práctica en pantalla: nada se evalúa ni cuenta (RF-34).
-      if (!puedeMoverCelda(dispositivo.estado)) return;
+      // Mientras se conecta no hay práctica en pantalla: nada se evalúa ni cuenta (RF-34). Tampoco desde
+      // que se pierde la conexión, aunque el puerto tarde en cerrarse.
+      if (!puedeMoverCelda(dispositivo.estado) || interrumpidoRef.current) return;
       ultimaActividadRef.current = 'instruccion';
       setCeldaVirtual(0);
       setUltimoAcorde({ mascara, origen, orientacion: orientacionDeEscritura });
@@ -648,6 +651,8 @@ function Practica({
   const repetirInstruccion = useCallback(() => {
     cerrarSiVencio();
     ultimaActividadRef.current = 'instruccion';
+    // Todavía no se puede escribir. La consigna se dice cuando el dispositivo vuelva.
+    if (interrumpidoRef.current) return;
     nuevoPedido();
     actualizarLetra(reiniciarCuenta(letraRef.current, performance.now()));
     const actual = ejercicioRef.current;
@@ -703,15 +708,18 @@ function Practica({
   /** El dispositivo volvió: qué se perdió y qué hay que hacer ahora. */
   const anunciarListo = useCallback(
     (esSimulador = false) => {
-      interrupcionRef.current.seAviso = true;
+      const interrupcion = interrupcionRef.current;
       // Lo último narrado es la instrucción: Repetir debe repetirla (RF-07).
       ultimaActividadRef.current = 'instruccion';
       anunciar(
         guion.dispositivoListo(ejercicioRef.current, {
           esSimulador,
-          puntosBorrados: interrupcionRef.current.puntosBorrados,
+          puntosBorrados: interrupcion.puntosBorrados,
           botonesSinSoltar: botonesSinSoltarRef.current,
         }),
+        // Cuenta como dicho cuando sale, no cuando se pide: otra interrupción puede callarlo antes. Si lo
+        // calla la persona al pedir otra cosa, ya no hace falta.
+        { alResolver: () => (interrupcion.seAviso = true) },
       );
     },
     [anunciar],
@@ -733,22 +741,28 @@ function Practica({
         seAviso: false,
       };
       interrupcionesRef.current += 1;
+      interrumpidoRef.current = true;
       actualizarLetra(LETRA_SIN_EMPEZAR);
+      // Una tecla que se suelte con el área ya fuera de la pantalla quedaría como presionada.
+      lectorRef.current?.reiniciar();
       narrador.callar();
     },
     [actualizarLetra, narrador],
   );
 
-  /** Botones presionados desde antes de estar listo. Si se sabe después del aviso, se dice una vez. */
+  /**
+   * Botones presionados desde antes de estar listo. Si se sabe cuando el aviso ya salió, se agrega lo que
+   * falta; con la voz del sitio se dice completo, porque lo nuevo corta lo que suena.
+   */
   const manejarBotonesSinSoltar = useCallback(
     (sinSoltar: boolean) => {
       botonesSinSoltarRef.current = sinSoltar;
       const { progreso: avance, modulo: actual } = ejercicioRef.current;
-      if (sinSoltar && interrupcionRef.current.seAviso && escrituraHabilitada(avance, actual)) {
-        anunciarListo();
-      }
+      if (!sinSoltar || interrumpidoRef.current || !escrituraHabilitada(avance, actual)) return;
+      if (narrador.usaVoz || !interrupcionRef.current.seAviso) anunciarListo();
+      else anunciar(guion.soltarYEscribir(ejercicioRef.current), { sobreElObjetivo: true });
     },
-    [anunciarListo],
+    [anunciar, anunciarListo, narrador],
   );
 
   // Suscripción a los eventos del dispositivo activo y conexión inicial.
@@ -758,6 +772,7 @@ function Practica({
     const cancelar = [
       dispositivo.onEstado((nuevo) => {
         setEstado(nuevo);
+        if (nuevo === 'listo') interrumpidoRef.current = false;
         if (nuevo === 'conectando' && puedeMoverCelda(anterior)) {
           // Se reinició estando listo: el firmware bajó la celda y la orden en curso se perdió. Nada
           // de lo anterior vale, y menos una invitación a tocarla (RF-04).
@@ -797,7 +812,10 @@ function Practica({
           );
           // Si falla, el dispositivo queda en error con "Reconectar" a mano. Solo en desarrollo, y
           // en la primera conexión, se vuelve al simulador.
-          if (!reconectandoRef.current && permitirSimulador) setDispositivo(simulador);
+          if (!reconectandoRef.current && permitirSimulador) {
+            interrumpidoRef.current = !puedeMoverCelda(simulador.estado);
+            setDispositivo(simulador);
+          }
           reconectandoRef.current = false;
           enfocarPracticaRef.current = false;
         });
@@ -851,7 +869,9 @@ function Practica({
       (m) => escribirRef.current(m, 'teclado'),
       (enCurso) => {
         setTeclado(enCurso);
-        if (enCurso.acorde !== 0) descartarMarcados();
+        if (enCurso.acorde === 0) return;
+        cerrarSiVencioRef.current();
+        descartarMarcados();
       },
     );
     return lectorRef.current;
@@ -865,6 +885,8 @@ function Practica({
     setPracticaDisponible(false);
     setCeldaLevantada(null);
     actualizarLetra(LETRA_SIN_EMPEZAR);
+    interrumpidoRef.current = !puedeMoverCelda(nuevo.estado);
+    interrupcionRef.current.motivo = null; // la desconexión anterior ya se avisó
     botonesSinSoltarRef.current = false;
   }
 
@@ -1017,6 +1039,7 @@ function Practica({
   }
 
   function enviarCeldaVirtual() {
+    cerrarSiVencio(); // el temporizador pudo atrasarse
     if (celdaVirtual === 0) {
       anunciar(guion.CELDA_VIRTUAL_VACIA);
       return;

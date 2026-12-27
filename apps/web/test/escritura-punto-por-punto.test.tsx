@@ -2,14 +2,23 @@
 // son los de los casos aprobados de F5. La regla de acumulación se prueba sin la interfaz en
 // `letra-por-puntos.test.ts`; lo que interrumpe o cambia una letra, en `letra-a-medias.test.tsx`; y la
 // voz del sitio, en `modo-narracion.test.tsx`.
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { App } from '../src/App';
 import {
   ESPERA,
+  MASCARAS_A_J,
   NOMBRE_BOTON_RECONECTAR,
   adelantar,
+  completarLectura,
+  conElRelojQuieto,
+  conectarDispositivo,
+  emitirAcorde,
   presentarLetras,
+  puertoFalso,
+  simularSerial,
   usarRelojSimulado,
 } from './ayudas';
 import {
@@ -170,12 +179,41 @@ describe('RF-11: cerrar la letra', () => {
     ]);
   });
 
+  it.each(['una tecla', '«Enviar celda»'])(
+    '18, 32 y 62: con el temporizador atrasado, %s también cierra primero la letra vencida',
+    async (entrada) => {
+      const { usuario, falso, anuncios } = await escribiendo();
+      await pulsar(falso, 1);
+      if (entrada !== 'una tecla') {
+        // Los puntos se marcan antes: aquí solo importa el momento de enviar.
+        const celda = within(screen.getByRole('region', { name: 'Celda virtual' }));
+        fireEvent.click(celda.getByRole('button', { name: '1' }));
+        fireEvent.click(celda.getByRole('button', { name: '2' }));
+      }
+      const real = performance.now.bind(performance);
+      vi.spyOn(performance, 'now').mockImplementation(() => real() + 3_500);
+      if (entrada === 'una tecla') tecla('keyDown', 'f');
+      else await usuario.click(boton('Enviar celda'));
+      if (entrada === 'una tecla') {
+        await adelantar(100);
+        expect(anuncios).toEqual(['Correcto: la a. Ahora escriba la be.']);
+        tecla('keyDown', 'd');
+        tecla('keyUp', 'd');
+        tecla('keyUp', 'f');
+      }
+      await adelantar(1_000);
+      expect(anuncios.at(-1)).toBe('Correcto: la be. Ahora escriba la ce.');
+    },
+  );
+
   it('17: un botón que llega antes del límite vale para la misma letra', async () => {
     const { usuario, falso, anuncios } = await escribiendo();
     await dictar(usuario, 'c');
-    await pulsar(falso, 1);
-    await adelantar(2_700);
-    await pulsar(falso, 4);
+    await conElRelojQuieto(async () => {
+      await pulsar(falso, 1);
+      await adelantar(2_990);
+      await pulsar(falso, 4);
+    });
     await cerrarLetra();
     expect(anuncios).toEqual(['Correcto: la ce. Ahora escriba la de.']);
   });
@@ -276,12 +314,38 @@ describe('RF-10: el tiempo para cerrar', () => {
     expect(anuncios.at(-1)).toBe('Correcto: la a. Ahora escriba la be.');
   });
 
-  it('25: sigue al reiniciar la placa, cambiar de módulo y reconectar', async () => {
+  it('25 y 69: el que se elige sin dispositivo rige al conectar y sigue al cambiar de módulo', async () => {
+    const usuario = userEvent.setup();
+    const { falso, puerto } = puertoFalso();
+    simularSerial(() => Promise.resolve(puerto));
+    render(<App permitirSimulador={false} />);
+    await elegirTiempo(usuario, 1);
+    await conectarDispositivo(usuario);
+    await completarLectura(usuario);
+    expect(screen.getByRole('status').textContent).toMatch(
+      /la letra se cierra 1 segundo después de soltar\. Escriba la a\.$/, // 69
+    );
+    for (const mascara of MASCARAS_A_J) {
+      emitirAcorde(falso, mascara);
+      await adelantar(0);
+      await adelantar(1_100);
+    }
+    expect(screen.getByRole('status').textContent).toMatch(/Módulo 1 aprobado/);
+    await usuario.click(boton(/^Módulo 2/));
+    expect(listaDeTiempo().value).toBe('1');
+    await usuario.click(boton(/^Módulo 1/));
+    await pulsar(falso, 1);
+    await adelantar(1_100);
+    expect(
+      escritura().getByText(/^Última letra con el dispositivo, en pizarra: punto 1/),
+    ).toBeTruthy();
+  });
+
+  it('25: sigue al reiniciar la placa y reconectar', async () => {
     const { usuario, falso } = await escribiendo();
     await elegirTiempo(usuario, 1);
     falso.reiniciar();
     await esperarAnuncio('Dispositivo listo. Escriba la a.');
-    await usuario.click(boton(/^Módulo 1/));
     falso.desconectarCable();
     await screen.findByText(/^Se desconectó/, {}, ESPERA);
     expect(listaDeTiempo().value).toBe('1');
@@ -310,6 +374,18 @@ describe('RF-11: con el teclado y la celda virtual', () => {
     await pulsar(falso, 1, 2); // y el grupo siguiente vale
     await cerrarLetra();
     expect(anuncios.at(-1)).toBe('Correcto: la be. Ahora escriba la ce.');
+  });
+
+  it('32 a: una tecla cancela la cuenta que ya corría', async () => {
+    const { falso, anuncios } = await escribiendo();
+    await pulsar(falso, 2);
+    await adelantar(1_000);
+    tecla('keyDown', 'f');
+    await adelantar(5_000);
+    expect(anuncios).toEqual([]);
+    tecla('keyUp', 'f');
+    await adelantar(100);
+    expect(anuncios).toEqual(['Correcto: la a. Ahora escriba la be.']);
   });
 
   it('32 b: con teclas apoyadas, los botones mandan y las teclas se ignoran hasta soltarlas', async () => {

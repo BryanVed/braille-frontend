@@ -134,8 +134,9 @@ cambio por terminado, correr esos cinco en ese orden.
 
 ## Protocolo app ↔ ESP32
 
-- `press` y `chord` traen botones según su cableado, no puntos: `App.tsx` los traduce una sola vez con
-  `puntosDeBotones` según la orientación (RF-13). `braille-core`, el visor y el eco reciben puntos.
+- `press` y `chord` traen botones según su cableado, no puntos: `letra-por-puntos.ts`
+  (`braille-core`) los traduce una sola vez con `puntosDeBotones` según la orientación (RF-13). `App.tsx`
+  le pasa los botones sin traducir; la evaluación, el visor y el eco reciben puntos.
 - La fuente de verdad es `docs/PROTOCOLO.md` (versión 1): leerlo antes de tocar
   `packages/protocol`, `packages/device` o `firmware/`.
 - NDJSON a 115200 baudios (8N1). App → dispositivo: `hello`, `cell`, `clear`, `ping`. Dispositivo →

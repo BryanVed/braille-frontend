@@ -525,7 +525,9 @@ export class DispositivoWebSerial implements DispositivoBraille {
         if (!this.listo) return;
         if (empieza && this.recienListo) this.ignorarGrupo(true);
         if (this.grupoIgnorado) return;
-        this.cambiarAcordeEnCurso({ presionados: mensaje.p, acorde: mensaje.m });
+        // Aunque sea igual al anterior: si se perdió el `chord`, son botones presionados otra vez.
+        this.enCurso = { presionados: mensaje.p, acorde: mensaje.m };
+        this.acordesEnCurso.emitir(this.enCurso);
         return;
       }
       case 'chord':
@@ -535,7 +537,7 @@ export class DispositivoWebSerial implements DispositivoBraille {
           this.ignorarGrupo(false);
           return;
         }
-        this.cambiarAcordeEnCurso(SIN_ACORDE);
+        this.terminarAcordeEnCurso();
         this.acordes.emitir(mensaje.m);
         return;
       case 'key':
@@ -586,7 +588,7 @@ export class DispositivoWebSerial implements DispositivoBraille {
     this.tramo.interrupcion = motivo;
     this.tramo = {};
     this.pongsPerdidos = 0;
-    this.cambiarAcordeEnCurso(SIN_ACORDE);
+    this.terminarAcordeEnCurso();
     this.grupoAbierto = false;
     this.ignorarGrupo(false);
     this.cancelarMovimiento?.(motivo);
@@ -649,11 +651,11 @@ export class DispositivoWebSerial implements DispositivoBraille {
     await this.puerto.close().catch(() => undefined);
   }
 
-  private cambiarAcordeEnCurso(estado: AcordeEnCurso): void {
-    if (estado.presionados === this.enCurso.presionados && estado.acorde === this.enCurso.acorde)
-      return;
-    this.enCurso = estado;
-    this.acordesEnCurso.emitir(estado);
+  /** Avisa una sola vez que no queda ningún acorde en curso. */
+  private terminarAcordeEnCurso(): void {
+    if (this.enCurso === SIN_ACORDE) return;
+    this.enCurso = SIN_ACORDE;
+    this.acordesEnCurso.emitir(SIN_ACORDE);
   }
 
   private cambiarEstado(estado: EstadoConexion): void {

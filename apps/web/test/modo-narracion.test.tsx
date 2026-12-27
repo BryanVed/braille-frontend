@@ -1111,6 +1111,18 @@ describe('RF-10 y RF-11: la letra punto por punto con la voz del sitio', () => {
     expect(sintesis.dichas).toEqual([]);
   });
 
+  it('59: también al pasar del lector a la voz', async () => {
+    const { usuario, falso, sintesis, anuncios } = await practicar('lector', 10);
+    emitirAcorde(falso, 1);
+    await adelantar(0);
+    await usuario.click(boton(USAR_VOZ));
+    await adelantar(1_000);
+    await terminarTodo(sintesis); // la confirmación del modo
+    await adelantar(2_100);
+    expect(sintesis.sonando).toBe('Correcto: la a. Ahora escriba la be.');
+    expect(anuncios).toEqual([]);
+  });
+
   it('53: con botones apoyados desde antes del reinicio, pide soltarlos', async () => {
     const { falso, sintesis } = await practicar('voz', 10);
     presionarPunto(falso, 1);

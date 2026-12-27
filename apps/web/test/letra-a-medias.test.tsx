@@ -10,6 +10,7 @@ import {
   NOMBRE_BOTON_RECONECTAR,
   adelantar,
   completarLectura,
+  conElRelojQuieto,
   conectarDispositivo,
   puertoFalso,
   registrarCadaAnuncio,
@@ -20,6 +21,7 @@ import {
 import {
   MARCADOS,
   dictar,
+  enviarVirtual,
   escribiendo,
   presionar,
   pulsar,
@@ -52,20 +54,26 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** Con la escritura abierta y un puerto que tarda 6 s en cerrarse. */
+async function escribiendoConCierreLento() {
+  const usuario = userEvent.setup();
+  const { falso, puerto } = puertoFalso();
+  const cerrar = puerto.close.bind(puerto);
+  puerto.close = async () => {
+    await new Promise((r) => setTimeout(r, 6_000));
+    await cerrar();
+  };
+  simularSerial(() => Promise.resolve(puerto), [puerto]);
+  render(<App permitirSimulador={false} />);
+  await conectarDispositivo(usuario);
+  await completarLectura(usuario);
+  await adelantar(100);
+  return { usuario, falso, anuncios: registrarCadaAnuncio(screen.getByRole('status')) };
+}
+
 describe('RF-02: interrupciones con la letra a medias', () => {
   it('50: al retirar el cable se cancela la cuenta aunque el puerto tarde en cerrarse', async () => {
-    const usuario = userEvent.setup();
-    const { falso, puerto } = puertoFalso();
-    const cerrar = puerto.close.bind(puerto);
-    puerto.close = async () => {
-      await new Promise((r) => setTimeout(r, 6_000));
-      await cerrar();
-    };
-    simularSerial(() => Promise.resolve(puerto), [puerto]);
-    render(<App permitirSimulador={false} />);
-    await conectarDispositivo(usuario);
-    await completarLectura(usuario);
-    const anuncios = registrarCadaAnuncio(screen.getByRole('status'));
+    const { usuario, falso, anuncios } = await escribiendoConCierreLento();
     await pulsar(falso, 1);
     falso.desconectarCable();
     await adelantar(5_000);
@@ -79,12 +87,47 @@ describe('RF-02: interrupciones con la letra a medias', () => {
     expect(escritura().getByText('Faltan 10 letras por escribir.')).toBeTruthy();
   });
 
+  it.each(['el teclado', 'la celda virtual', 'Repetir'])(
+    '50: mientras el puerto se cierra, %s no evalúa, no cuenta ni dice nada',
+    async (entrada) => {
+      const { usuario, falso, anuncios } = await escribiendoConCierreLento();
+      falso.desconectarCable();
+      await adelantar(500);
+      if (entrada === 'el teclado') {
+        tecla('keyDown', 'f');
+        tecla('keyUp', 'f');
+      } else if (entrada === 'la celda virtual') await enviarVirtual(usuario, 1);
+      else fireEvent.click(boton('Repetir instrucción'));
+      await adelantar(1_000);
+      expect(anuncios).toEqual([]);
+      expect(escritura().getByText('Faltan 10 letras por escribir.')).toBeTruthy();
+      await adelantar(6_000);
+      expect(anuncios).toEqual([expect.stringMatching(/^Se desconectó el dispositivo\./)]);
+    },
+  );
+
+  it('50: una tecla apoyada al desconectarse no bloquea el teclado al volver', async () => {
+    const { usuario, falso, anuncios } = await escribiendo();
+    tecla('keyDown', 'f');
+    await presionar(falso, 2); // la tecla se descarta: se ignora hasta soltarla
+    falso.desconectarCable();
+    await adelantar(500);
+    expect(screen.queryByRole('application')).toBeNull(); // la tecla se suelta donde nadie la oye
+    falso.soltarPunto(5);
+    await usuario.click(boton(NOMBRE_BOTON_RECONECTAR));
+    await esperarAnuncio(LISTO_CON_PERDIDA);
+    tecla('keyDown', 'd');
+    tecla('keyUp', 'd');
+    await adelantar(100);
+    expect(anuncios.at(-1)).toMatch(/^Marcó el punto 2\.|^Escribió el coma\./);
+  });
+
   it.each([
     ['un boot', BOOT],
     ['un chord y un boot en el mismo bloque', `{"t":"chord","m":8}\n${BOOT}`],
     ['un boot y un chord en el mismo bloque', `${BOOT}{"t":"chord","m":8}\n`],
   ])('51: con %s no hay resultado y se pide escribir otra vez', async (_caso, texto) => {
-    const { falso, anuncios } = await escribiendo();
+    const { falso, anuncios } = await escribiendo({ fragmentar: false });
     await pulsar(falso, 1);
     falso.emitirTexto(texto);
     await adelantar(5_000);
@@ -96,6 +139,48 @@ describe('RF-02: interrupciones con la letra a medias', () => {
     expect(anuncios.at(-1)).toBe('Dispositivo listo. Escriba la a.');
   });
 
+  it('51: si la placa se reinicia otra vez antes de oírse el aviso, no se pierde lo borrado', async () => {
+    const { falso, anuncios } = await escribiendo({ fragmentar: false });
+    await pulsar(falso, 1);
+    await conElRelojQuieto(async () => {
+      falso.emitirTexto(BOOT);
+      await adelantar(20); // ya volvió, pero el aviso todavía no llega a la región
+      expect(anuncios).toEqual([]);
+      falso.emitirTexto(BOOT);
+      await adelantar(0);
+    });
+    await adelantar(1_000);
+    expect(anuncios).toEqual([LISTO_CON_PERDIDA]);
+  });
+
+  it('52 y 60: Repetir mientras la placa se recupera no pide escribir antes de tiempo', async () => {
+    const { falso, anuncios } = await escribiendo({ fragmentar: false });
+    fireEvent.click(boton('Repetir instrucción')); // lo último ya no es una presentación
+    await adelantar(100);
+    anuncios.length = 0;
+    const emitir = falso.emitir.bind(falso);
+    falso.emitir = (m) => {
+      if (m.t === 'info') setTimeout(() => emitir(m), 900);
+      else emitir(m);
+    };
+    falso.emitirTexto(`${BOOT}{"t":"key","k":"repeat"}\n`);
+    await adelantar(500);
+    expect(anuncios).toEqual([]);
+    await adelantar(1_000);
+    expect(anuncios).toEqual(['Dispositivo listo. Escriba la a.']);
+  });
+
+  it('53: si el botón apoyado se conoce después del aviso, solo se agrega que hay que soltarlo', async () => {
+    const { falso, anuncios } = await escribiendo({ fragmentar: false });
+    await pulsar(falso, 2);
+    falso.emitirTexto(BOOT);
+    await adelantar(150);
+    expect(anuncios).toEqual([LISTO_CON_PERDIDA]);
+    falso.emitirTexto('{"t":"press","p":8,"m":8}\n');
+    await adelantar(1_000);
+    expect(anuncios).toEqual([LISTO_CON_PERDIDA, 'Suelte todos los botones y luego escriba la a.']);
+  });
+
   it('53: dos botones apoyados durante el reinicio se ignoran, y se pide soltarlos una vez', async () => {
     const { falso, anuncios } = await escribiendo();
     await adelantar(500);
@@ -105,8 +190,7 @@ describe('RF-02: interrupciones con la letra a medias', () => {
     anuncios.length = 0;
     falso.reiniciar();
     await adelantar(2_000);
-    expect(anuncios.filter((a) => /Suelte todos/.test(a))).toEqual([CON_BOTONES]);
-    expect(anuncios.at(-1)).toBe(CON_BOTONES);
+    expect(anuncios).toEqual([CON_BOTONES]);
 
     fireEvent.click(boton('Repetir instrucción'));
     await adelantar(100);
@@ -153,6 +237,45 @@ describe('RF-02: interrupciones con la letra a medias', () => {
     await usuario.click(boton('Volver al simulador'));
     await adelantar(1_000);
     expect(anuncios.filter((a) => /desconectó/.test(a))).toEqual([]);
+  });
+
+  it('50: tampoco si antes hubo una desconexión y no se pudo reconectar', async () => {
+    const usuario = userEvent.setup();
+    const { falso, puerto, abrir } = puertoFalso();
+    simularSerial(() => Promise.resolve(puerto), [puerto]);
+    render(<App permitirSimulador />);
+    await conectarDispositivo(usuario);
+    falso.desconectarCable();
+    await adelantar(500);
+    abrir.mockRejectedValueOnce(new DOMException('Failed to open serial port.', 'NetworkError'));
+    await usuario.click(boton(NOMBRE_BOTON_RECONECTAR));
+    await adelantar(500);
+    const anuncios = registrarCadaAnuncio(screen.getByRole('status'));
+    await usuario.click(boton('Volver al simulador'));
+    await adelantar(1_000);
+    expect(anuncios.filter((a) => /desconectó/.test(a))).toEqual([]);
+  });
+
+  it('53: un botón apoyado durante la primera conexión se avisa una vez, al quedar listo', async () => {
+    const usuario = userEvent.setup();
+    const { falso, puerto } = puertoFalso({ fragmentar: false });
+    simularSerial(() => Promise.resolve(puerto));
+    render(<App permitirSimulador />);
+    await completarLectura(usuario); // con el simulador
+    await adelantar(100);
+    const emitir = falso.emitir.bind(falso);
+    falso.emitir = (m) => {
+      if (m.t === 'info') setTimeout(() => emitir(m), 900);
+      else emitir(m);
+    };
+    const anuncios = registrarCadaAnuncio(screen.getByRole('status'));
+    await usuario.click(boton('Conectar dispositivo por USB'));
+    await adelantar(300);
+    falso.emitirTexto('{"t":"press","p":8,"m":8}\n');
+    await adelantar(500);
+    expect(anuncios).toEqual([]);
+    await adelantar(1_500);
+    expect(anuncios).toEqual([CON_BOTONES]);
   });
 
   it('63: si se cierra la página con la letra a medias no se evalúa', async () => {
@@ -219,6 +342,20 @@ describe('RF-11: cambios con la letra a medias', () => {
     },
   );
 
+  it('9 y 54: tras perderse un chord, el mismo botón presionado con otra letra descarta', async () => {
+    const { usuario, falso, anuncios } = await escribiendo();
+    const press = { t: 'press', p: 8, m: 8 } as const;
+    falso.emitir(press); // y se pierde su `chord`
+    await adelantar(0);
+    await dictar(usuario, 'b');
+    falso.emitir(press);
+    await adelantar(0);
+    await dictar(usuario, 'a');
+    falso.emitir({ t: 'chord', m: 8 });
+    await adelantar(5_000);
+    expect(anuncios).toEqual([]);
+  });
+
   it('55: activar otra vez la orientación que ya rige no descarta nada', async () => {
     const { usuario, falso, anuncios } = await escribiendo();
     await pulsar(falso, 1);
@@ -276,7 +413,7 @@ describe('RF-11: cambios con la letra a medias', () => {
     expect(anuncios).toEqual([]);
   });
 
-  it('59: cambiar el modo de narración no toca los puntos ni la cuenta', async () => {
+  it('59: activar el modo de narración que ya rige no toca los puntos ni la cuenta', async () => {
     const { usuario, falso, anuncios } = await escribiendo();
     await pulsar(falso, 1);
     await usuario.click(boton('Usar mi lector de pantalla'));
