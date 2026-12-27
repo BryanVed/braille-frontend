@@ -165,8 +165,8 @@ N-26 a N-29, N-31, N-34, N-44, N-46, N-47 y N-49 a N-51, porque «Ajustes» tien
 se cierra 3 segundos después de soltar el último botón y cambiaron algunos textos. «Presionar» un botón
 en los casos es presionarlo y soltarlo. Con el teclado y la celda virtual no hay que esperar.
 
-**Por repetir desde la letra correcta tras un error (RF-16):** N-06, N-08, N-12, N-27, N-29, N-34, N-46,
-N-49, N-50, N-53, N-55 y N-56. Cambia el texto del error y lo que hace la celda: tras un acierto no se mueve,
+**Por repetir desde la letra correcta tras un error (RF-16):** N-06, N-07, N-08, N-12, N-27, N-29, N-34,
+N-46, N-49, N-50, N-53, N-55 y N-56. Cambia el texto del error y lo que hace la celda: tras un acierto no se mueve,
 tras un error levanta la letra pedida y, después de una presentación, baja al empezar a escribir.
 
 **Límite conocido de la voz del sitio:** no dice qué botón o campo tiene el foco. Una persona ciega
