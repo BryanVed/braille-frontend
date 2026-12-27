@@ -1,0 +1,213 @@
+// RF-10 y RF-11: la letra se escribe punto por punto con los botones y se cierra sola. Los números
+// son los de los casos aprobados de F5. El reloj es un número que da la prueba.
+import { describe, expect, it } from 'vitest';
+import {
+  LETRA_SIN_EMPEZAR,
+  SEGUNDOS_DE_CIERRE,
+  cambiarContexto,
+  descartarLetra,
+  mascaraDesdeCadena as m,
+  presionarBotones,
+  reiniciarCuenta,
+  signoPorId,
+  soltarBotones,
+  vencio,
+  type LetraEnCurso,
+  type Mascara,
+  type MomentoDeEscritura,
+} from '../src';
+
+const DE_LA_D: MomentoDeEscritura = {
+  contexto: { letra: signoPorId('d')!, orientacion: 'directa' },
+  acepta: true,
+  segundos: 3,
+};
+const con = (cambio: Partial<MomentoDeEscritura['contexto']>): MomentoDeEscritura => ({
+  ...DE_LA_D,
+  contexto: { ...DE_LA_D.contexto, ...cambio },
+});
+const OTRA_LETRA = con({ letra: signoPorId('f')! });
+
+/** Un `press` con los botones presionados y el acorde del grupo; por defecto, los mismos. */
+const press = (letra: LetraEnCurso, p: string, acorde = p, momento = DE_LA_D): LetraEnCurso =>
+  presionarBotones(letra, { presionados: m(p), acorde: m(acorde) }, momento);
+const chord = (letra: LetraEnCurso, acorde: string, ahora = 0, momento = DE_LA_D): LetraEnCurso =>
+  soltarBotones(letra, m(acorde), momento, ahora);
+/** Presiona y suelta un solo botón. */
+const pulsar = (letra: LetraEnCurso, punto: string, ahora = 0, momento = DE_LA_D) =>
+  chord(press(letra, punto, punto, momento), punto, ahora, momento);
+
+const marcados = (letra: LetraEnCurso): Mascara => letra.marcados;
+
+describe('marcar los puntos', () => {
+  it('1: se acumulan aunque se suelten entre uno y otro', () => {
+    const letra = pulsar(pulsar(pulsar(LETRA_SIN_EMPEZAR, '1'), '4', 500), '5', 900);
+    expect(marcados(letra)).toBe(m('145'));
+    expect(letra.cierraEn).toBe(3_900);
+  });
+
+  it('2 y 3: un solo press con varios puntos los marca todos', () => {
+    const letra = press(LETRA_SIN_EMPEZAR, '145');
+    expect(marcados(letra)).toBe(m('145'));
+    expect(letra.presionados).toBe(m('145'));
+  });
+
+  it('4: «1, 2, suelta 1, 3» deja los tres, aunque el chord solo traiga 2 y 3', () => {
+    let letra = press(LETRA_SIN_EMPEZAR, '1');
+    letra = press(letra, '12');
+    letra = press(letra, '2', '12');
+    letra = press(letra, '23');
+    letra = press(letra, '3', '23');
+    expect(marcados(chord(letra, '23'))).toBe(m('123'));
+  });
+
+  it('5: repetir un punto no lo quita, y detiene la cuenta', () => {
+    const letra = press(pulsar(LETRA_SIN_EMPEZAR, '1', 100), '1');
+    expect(marcados(letra)).toBe(m('1'));
+    expect(letra.cierraEn).toBeNull();
+    expect(chord(letra, '1', 1_000).cierraEn).toBe(4_000);
+  });
+
+  it('7: un press perdido se recupera con el acorde del siguiente', () => {
+    expect(marcados(press(LETRA_SIN_EMPEZAR, '4', '14'))).toBe(m('14'));
+  });
+
+  it('8: con todos los press perdidos, el chord marca y empieza la cuenta', () => {
+    const letra = chord(LETRA_SIN_EMPEZAR, '14', 50);
+    expect(marcados(letra)).toBe(m('14'));
+    expect(letra.cierraEn).toBe(3_050);
+  });
+
+  it('9: sin chord no hay cuenta; el siguiente botón sigue marcando', () => {
+    const sinChord = press(LETRA_SIN_EMPEZAR, '1');
+    expect(vencio(sinChord, 1e9)).toBe(false);
+    expect(reiniciarCuenta(sinChord, 10)).toEqual(sinChord);
+    const letra = pulsar(sinChord, '4', 20);
+    expect(marcados(letra)).toBe(m('14'));
+    expect(letra.cierraEn).toBe(3_020);
+  });
+
+  it('10: en pizarra se traduce una vez, también lo recuperado con el acorde', () => {
+    const pizarra = con({ orientacion: 'pizarra' });
+    expect(marcados(press(LETRA_SIN_EMPEZAR, '4', '4', pizarra))).toBe(m('1'));
+    const letra = press(LETRA_SIN_EMPEZAR, '1', '14', pizarra);
+    expect(marcados(letra)).toBe(m('14'));
+    expect(letra.presionados).toBe(m('4'));
+    expect(marcados(chord(LETRA_SIN_EMPEZAR, '42', 0, pizarra))).toBe(m('15'));
+  });
+});
+
+describe('la cuenta para cerrar', () => {
+  it.each([1, 3, 30])('13: con %i s no vence un instante antes', (segundos) => {
+    const letra = pulsar(LETRA_SIN_EMPEZAR, '1', 100, { ...DE_LA_D, segundos });
+    expect(vencio(letra, 100 + segundos * 1_000 - 1)).toBe(false);
+    expect(vencio(letra, 100 + segundos * 1_000)).toBe(true);
+  });
+
+  it('15 y 16: con algún botón presionado no hay cuenta', () => {
+    const letra = press(press(LETRA_SIN_EMPEZAR, '14'), '4', '14');
+    expect(vencio(letra, 1e9)).toBe(false);
+  });
+
+  it('24: el tiempo queda fijo desde el primer punto; la letra siguiente toma el nuevo', () => {
+    const conOtro = { ...DE_LA_D, segundos: 1 };
+    const letra = pulsar(pulsar(LETRA_SIN_EMPEZAR, '1'), '4', 500, conOtro);
+    expect(letra.cierraEn).toBe(3_500);
+    expect(pulsar(LETRA_SIN_EMPEZAR, '1', 500, conOtro).cierraEn).toBe(1_500);
+    expect(chord(LETRA_SIN_EMPEZAR, '1', 500, conOtro).cierraEn).toBe(1_500);
+  });
+
+  it.each([0, 31, -1, 2.5, Number.NaN, Number.POSITIVE_INFINITY])(
+    '27: %s segundos se rechazan',
+    (segundos) => {
+      const momento = { ...DE_LA_D, segundos };
+      expect(() => press(LETRA_SIN_EMPEZAR, '1', '1', momento)).toThrow(RangeError);
+      expect(() => chord(LETRA_SIN_EMPEZAR, '1', 0, momento)).toThrow(RangeError);
+    },
+  );
+
+  it('21: el rango es de 1 a 30 y empieza en 3', () => {
+    expect(SEGUNDOS_DE_CIERRE).toEqual({ minimo: 1, maximo: 30, inicial: 3 });
+  });
+
+  it('60: repetir empieza la cuenta de nuevo y conserva los puntos', () => {
+    const letra = reiniciarCuenta(pulsar(LETRA_SIN_EMPEZAR, '1'), 2_000);
+    expect(marcados(letra)).toBe(m('1'));
+    expect(letra.cierraEn).toBe(5_000);
+    expect(reiniciarCuenta(LETRA_SIN_EMPEZAR, 5)).toEqual(LETRA_SIN_EMPEZAR);
+  });
+});
+
+describe('lo que se ignora', () => {
+  const NO_ACEPTA = { ...DE_LA_D, acepta: false };
+
+  it('un grupo que empezó sin aceptarse se ignora hasta soltarlo todo', () => {
+    let letra = press(LETRA_SIN_EMPEZAR, '1', '1', NO_ACEPTA);
+    expect(letra.ignorado).toBe(true);
+    letra = press(letra, '14');
+    letra = press(letra, '4', '14');
+    expect(letra).toMatchObject({ ignorado: true, marcados: 0, presionados: 0 });
+    letra = chord(letra, '14', 10);
+    expect(letra).toEqual(LETRA_SIN_EMPEZAR);
+    expect(marcados(pulsar(letra, '5'))).toBe(m('5'));
+  });
+
+  it('un chord sin press que no se acepta no marca ni deja nada ignorado', () => {
+    expect(chord(LETRA_SIN_EMPEZAR, '1', 0, NO_ACEPTA)).toEqual(LETRA_SIN_EMPEZAR);
+  });
+
+  it('descartar sin botones presionados deja todo como al principio', () => {
+    expect(descartarLetra(pulsar(LETRA_SIN_EMPEZAR, '1'))).toEqual(LETRA_SIN_EMPEZAR);
+  });
+
+  it('descartar con uno presionado ignora ese grupo, y descartar otra vez no lo libera', () => {
+    const letra = descartarLetra(descartarLetra(press(LETRA_SIN_EMPEZAR, '1')));
+    expect(letra).toMatchObject({ ignorado: true, marcados: 0, cierraEn: null });
+    expect(chord(letra, '1')).toEqual(LETRA_SIN_EMPEZAR);
+  });
+});
+
+describe('54 y 55: cambia la letra o la orientación', () => {
+  const CAMBIOS = [
+    ['la letra', OTRA_LETRA],
+    ['la orientación', con({ orientacion: 'pizarra' })],
+  ] as const;
+
+  it.each(CAMBIOS)('sin botones presionados, cambiar %s descarta', () => {
+    expect(cambiarContexto(pulsar(LETRA_SIN_EMPEZAR, '1'))).toEqual(LETRA_SIN_EMPEZAR);
+  });
+
+  it.each(CAMBIOS)('con uno presionado queda en pausa, y al regresar sigue intacto', () => {
+    const antes = press(pulsar(pulsar(LETRA_SIN_EMPEZAR, '1'), '4'), '5');
+    const enPausa = cambiarContexto(cambiarContexto(antes));
+    expect(enPausa).toEqual(antes);
+    expect(marcados(chord(enPausa, '5'))).toBe(m('145'));
+  });
+
+  it.each(CAMBIOS)('si tras cambiar %s llega un press, se descarta e ignora', (_que, otro) => {
+    const enPausa = cambiarContexto(press(pulsar(LETRA_SIN_EMPEZAR, '1'), '4'));
+    const letra = press(enPausa, '45', '45', otro);
+    expect(letra).toMatchObject({ ignorado: true, marcados: 0 });
+    // Regresar después ya no lo recupera.
+    expect(chord(letra, '45')).toEqual(LETRA_SIN_EMPEZAR);
+  });
+
+  it.each(CAMBIOS)(
+    'si tras cambiar %s llega el chord, se descarta y ya se acepta',
+    (_que, otro) => {
+      const letra = chord(cambiarContexto(press(LETRA_SIN_EMPEZAR, '1')), '1', 0, otro);
+      expect(letra).toEqual(LETRA_SIN_EMPEZAR);
+      expect(pulsar(letra, '1', 0, otro).marcados).not.toBe(0);
+    },
+  );
+
+  it('un grupo ignorado sigue ignorado al cambiar la letra', () => {
+    const letra = cambiarContexto(descartarLetra(press(LETRA_SIN_EMPEZAR, '1')));
+    expect(letra.ignorado).toBe(true);
+  });
+
+  it('un botón con otra letra dictada no se suma a lo marcado antes', () => {
+    const letra = press(pulsar(LETRA_SIN_EMPEZAR, '1'), '4', '4', OTRA_LETRA);
+    expect(letra).toMatchObject({ marcados: m('4'), ignorado: false });
+  });
+});

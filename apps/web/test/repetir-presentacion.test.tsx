@@ -12,16 +12,18 @@ import {
   MASCARAS_A_J,
   completarLectura,
   conectarDispositivo,
-  emitirAcorde,
   presionarPunto,
   puertoFalso,
   registrarCadaAnuncio,
   simularSerial,
   soltarPunto,
+  usarRelojSimulado,
 } from './ayudas';
+import { cerrarLetra, escribir } from './ayudas-modulo';
 
 // Hasta terminar la lectura del módulo no hay escritura (RF-48): estas pruebas la recorren antes.
 vi.setConfig({ testTimeout: 20_000 });
+usarRelojSimulado();
 
 const PRESENTAR = 'Presentar la letra';
 const SIGUIENTE = 'Siguiente letra';
@@ -68,9 +70,10 @@ async function presentar(usuario: ReturnType<typeof userEvent.setup>, anuncios: 
 }
 
 /** Escribe un acorde con los pulsadores del dispositivo. */
-function escribirConPulsadores(falso: Falso, puntos: number[]) {
+async function escribirConPulsadores(falso: Falso, puntos: number[]) {
   puntos.forEach((p) => presionarPunto(falso, p));
   puntos.forEach((p) => soltarPunto(falso, p));
+  await cerrarLetra();
 }
 
 describe('RF-07: repetir desde la pantalla', () => {
@@ -132,7 +135,7 @@ describe('RF-07: tecla Repetir del dispositivo', () => {
   it('tras escribir, repite la instrucción de escritura y no mueve la celda', async () => {
     const { usuario, falso } = await montar();
     await completarLectura(usuario);
-    escribirConPulsadores(falso, [1]); // la a: acierto
+    await escribirConPulsadores(falso, [1]); // la a: acierto
     await screen.findByText(/Ahora escriba la be\.$/, {}, ESPERA);
     await esperarCell(falso, 11); // el eco de lo escrito
 
@@ -171,7 +174,7 @@ describe('RF-07: tecla Repetir del dispositivo', () => {
   it('tras cambiar de módulo, repite la instrucción del módulo nuevo', async () => {
     const { usuario, falso } = await montar();
     await completarLectura(usuario);
-    MASCARAS_A_J.forEach((m) => emitirAcorde(falso, m));
+    await escribir(falso, MASCARAS_A_J);
     await screen.findByText(/Se abrió el módulo 2/, {}, ESPERA);
     await esperarCell(falso, 20); // 10 presentaciones y 10 ecos
     await usuario.click(screen.getByRole('button', { name: /^Módulo 2/ }));

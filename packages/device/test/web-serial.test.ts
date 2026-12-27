@@ -290,7 +290,7 @@ describe('escritura y teclas', () => {
   });
 
   it('informa los pulsadores mientras se escribe y cierra con el acorde', async () => {
-    const { falso, dispositivo } = montar();
+    const { falso, dispositivo } = montar({}, { ventanaBotonApoyadoMs: 0 });
     await dispositivo.conectar();
     const enCurso: AcordeEnCurso[] = [];
     const acordes: number[] = [];
@@ -317,7 +317,7 @@ describe('escritura y teclas', () => {
   });
 
   it('no deja un acorde a medias si se pierde la conexión', async () => {
-    const { falso, dispositivo } = montar();
+    const { falso, dispositivo } = montar({}, { ventanaBotonApoyadoMs: 0 });
     await dispositivo.conectar();
     const enCurso: AcordeEnCurso[] = [];
     dispositivo.onAcordeEnCurso((e) => enCurso.push(e));

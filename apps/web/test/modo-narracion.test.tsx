@@ -9,6 +9,7 @@ import type { FirmwareFalso } from '@braille/device/pruebas';
 import { App } from '../src/App';
 import {
   ESPERA,
+  adelantar,
   NOMBRE_BOTON_CONECTAR,
   conectarDispositivo,
   emitirAcorde,
@@ -16,12 +17,23 @@ import {
   puertoFalso,
   registrarCadaAnuncio,
   simularSerial,
+  pasarVentana,
   soltarPunto,
+  usarRelojSimulado,
 } from './ayudas';
-import { PRESENTAR, SIGUIENTE, boton, escritura, hayAreaDeEscritura, pausa } from './ayudas-modulo';
+import {
+  PRESENTAR,
+  SIGUIENTE,
+  boton,
+  cerrarLetra,
+  escritura,
+  hayAreaDeEscritura,
+  pausa,
+} from './ayudas-modulo';
 import { SintesisFalsa, instalarSintesis, voz } from './sintesis-falsa';
 
 vi.setConfig({ testTimeout: 20_000 });
+usarRelojSimulado();
 
 const CLAVE = 'braille.narracion';
 const USAR_VOZ = 'Usar la voz del sitio';
@@ -83,6 +95,7 @@ function entrar({ preferencia = null, sintesis = new SintesisFalsa() }: Entrada 
   return {
     usuario: userEvent.setup(),
     falso,
+    puerto,
     sintesis,
     region,
     anuncios: registrarCadaAnuncio(region),
@@ -137,13 +150,26 @@ const confirmadas = new WeakMap<FirmwareFalso, Set<number>>();
 async function confirmar(falso: FirmwareFalso) {
   const hechas = confirmadas.get(falso) ?? new Set<number>();
   confirmadas.set(falso, hechas);
-  const id = await vi.waitFor(() => {
+  const pendiente = () => {
     const orden = falso.recibidos.findLast((m) => m.t === 'cell');
-    if (!orden || hechas.has(orden.id)) throw new Error('No hay un cell sin confirmar.');
-    return orden.id;
-  }, ESPERA);
+    return orden && !hechas.has(orden.id) ? orden.id : undefined;
+  };
+  // `vi.waitFor` adelanta 50 ms el reloj simulado antes de mirar: solo si todavía no llegó.
+  const id =
+    pendiente() ??
+    (await vi.waitFor(() => {
+      const encontrado = pendiente();
+      if (encontrado === undefined) throw new Error('No hay un cell sin confirmar.');
+      return encontrado;
+    }, ESPERA));
   hechas.add(id);
   falso.emitir({ t: 'ack', id, ms: 5 });
+  await adelantar(0); // llega a la app
+}
+/** Responde con los botones y espera a que la letra se cierre. */
+async function responder(falso: FirmwareFalso, mascara: number) {
+  emitirAcorde(falso, mascara);
+  await cerrarLetra();
 }
 const celdas = (falso: FirmwareFalso) => falso.recibidos.filter((m) => m.t === 'cell');
 const listaDeLetras = () => screen.getByRole('combobox', { name: 'Letra que se dicta' });
@@ -436,7 +462,7 @@ describe('RF-18: practicar con la voz del sitio', () => {
     const { usuario, falso, sintesis } = await practicar('voz', 10);
     await usuario.click(boton('Repetir instrucción'));
     await esperarDichas(sintesis, ['Escriba la a.']);
-    emitirAcorde(falso, 1);
+    await responder(falso, 1);
     await esperarDichas(sintesis, ['Escriba la a.', 'Correcto: la a. Ahora escriba la be.']);
     await usuario.click(boton('Repetir instrucción'));
     await pausa(REPOSO_MS);
@@ -448,7 +474,7 @@ describe('RF-18: practicar con la voz del sitio', () => {
 
   it('P1: también un error termina antes de lo que se pide después', async () => {
     const { usuario, falso, sintesis } = await practicar('voz', 10);
-    emitirAcorde(falso, 2);
+    await responder(falso, 2);
     await vi.waitFor(() => expect(sintesis.sonando).toMatch(/Intente de nuevo la a\.$/), ESPERA);
     await usuario.click(boton('Repetir instrucción'));
     await pausa(REPOSO_MS);
@@ -470,7 +496,7 @@ describe('RF-18: practicar con la voz del sitio', () => {
 
   it('elegir otra letra para dictar cambia la instrucción que esperaba', async () => {
     const { usuario, falso, sintesis } = await practicar('voz', 10);
-    emitirAcorde(falso, 1);
+    await responder(falso, 1);
     await esperarDichas(sintesis, ['Correcto: la a. Ahora escriba la be.']);
     await usuario.click(boton('Repetir instrucción'));
     await usuario.selectOptions(listaDeLetras(), 'c');
@@ -592,6 +618,7 @@ describe('RF-18: con la voz, un roce de los pulsadores no corta la letra que sue
     await vi.waitFor(() => expect(sintesis.sonando).toBe(DESCONEXION), ESPERA);
     fireEvent.click(boton('Reconectar'));
     await vi.waitFor(() => expect(sintesis.sonando).toMatch(/^Dispositivo listo/), ESPERA);
+    await pasarVentana();
     rozar(falso);
     await vi.waitFor(() => expect(sintesis.sonando).toMatch(NO_SE_PUEDE), ESPERA);
   });
@@ -605,11 +632,11 @@ describe('RF-18: con la voz, un roce de los pulsadores no corta la letra que sue
       /Se abrió la escritura\. Los botones van en espejo, como en la pizarra\.$/,
     ); // y sigue en una segunda parte
     await vi.waitFor(() => expect(hayAreaDeEscritura()).toBe(true), ESPERA);
-    emitirAcorde(falso, 1); // la respuesta correcta, aunque se pierda el `press`
-    await pausa(REPOSO_MS);
+    await responder(falso, 1); // la respuesta correcta, aunque se pierda el `press`
     expect(sintesis.sonando).toBe(jota);
 
-    const segunda = 'Escriba la a.';
+    const segunda =
+      'Marque los puntos uno por uno; la letra se cierra 3 segundos después de soltar. Escriba la a.';
     await sonar(sintesis, jota);
     await vi.waitFor(() => expect(sintesis.sonando).toBe(segunda), ESPERA);
     rozar(falso);
@@ -618,6 +645,7 @@ describe('RF-18: con la voz, un roce de los pulsadores no corta la letra que sue
 
     sintesis.terminar();
     rozar(falso);
+    await cerrarLetra();
     await vi.waitFor(() => expect(sintesis.sonando).toMatch(/^Correcto: la a\./), ESPERA);
   });
 
@@ -678,7 +706,7 @@ describe('RF-18: elegir la letra que se dicta', () => {
 
   it('un resultado termina antes, y después suena solo la última letra elegida', async () => {
     const { usuario, falso, sintesis } = await practicar('voz', 10);
-    emitirAcorde(falso, 1);
+    await responder(falso, 1);
     await esperarDichas(sintesis, [RESULTADO]);
     await usuario.selectOptions(listaDeLetras(), 'c');
     await usuario.selectOptions(listaDeLetras(), 'd');
@@ -739,7 +767,7 @@ describe('RF-18: elegir la letra que se dicta', () => {
 
   it('una letra presentada que espera a que termine el resultado ya no suena', async () => {
     const { usuario, falso, sintesis } = await practicar('voz', 10);
-    emitirAcorde(falso, 1);
+    await responder(falso, 1);
     await confirmar(falso); // el eco
     await usuario.click(boton(PRESENTAR));
     await confirmar(falso);
@@ -760,12 +788,12 @@ describe('RF-18: elegir la letra que se dicta', () => {
     await vi.waitFor(() => expect(sintesis.sonando).toMatch(JOTA), ESPERA);
     await usuario.selectOptions(listaDeLetras(), 'c');
     await vi.waitFor(() => expect(sintesis.sonando).toBe('Escriba la ce.'), ESPERA);
-    emitirAcorde(falso, 9);
+    await responder(falso, 9);
     await vi.waitFor(() => expect(sintesis.sonando).toMatch(/^Correcto: la ce\./), ESPERA);
   });
 
   describe('RF-48: con pulsadores presionados', () => {
-    const EN_CURSO = /^Escribiendo con el dispositivo:/;
+    const EN_CURSO = /^Marcados con el dispositivo:/;
     /** Con la escritura abierta en la a y el punto 1 presionado. */
     async function conElPunto1() {
       const todo = await practicar('voz', 10);
@@ -775,8 +803,8 @@ describe('RF-18: elegir la letra que se dicta', () => {
     }
     async function soltarElPunto1(falso: FirmwareFalso) {
       soltarPunto(falso, 1);
-      await vi.waitFor(() => expect(screen.queryByText(EN_CURSO)).toBeNull(), ESPERA);
-      await pausa(REPOSO_MS);
+      await cerrarLetra();
+      expect(screen.queryByText(EN_CURSO)).toBeNull();
     }
 
     it('si se elige otra letra, soltarlos no corta la instrucción', async () => {
@@ -794,6 +822,7 @@ describe('RF-18: elegir la letra que se dicta', () => {
       presionarPunto(falso, 4);
       soltarPunto(falso, 1);
       soltarPunto(falso, 4);
+      await cerrarLetra();
       await vi.waitFor(() => expect(sintesis.sonando).toMatch(/^Correcto: la ce\./), ESPERA);
     });
 
@@ -908,7 +937,7 @@ describe('RF-18: cambiar de modo', () => {
       const confirmacion = antes === 'lector' ? VOZ_ACTIVA : LECTOR_ACTIVO;
       await vi.waitFor(() => expect(nuevo).toEqual([confirmacion, LETRA_A]), ESPERA);
       expect(viejo).toEqual([]);
-      expect(escritura().getByText(FALTAN_9)).toBeTruthy();
+      await escritura().findByText(FALTAN_9, {}, ESPERA);
     },
   );
 
@@ -927,7 +956,7 @@ describe('RF-18: cambiar de modo', () => {
 describe('RF-18 y RF-02: la conexión con la voz del sitio', () => {
   it('C1 y C2: la desconexión descarta todo; reconectar la calla y dice dónde sigue', async () => {
     const { usuario, falso, sintesis, anuncios } = await practicar('voz', 10);
-    emitirAcorde(falso, 1);
+    await responder(falso, 1);
     await esperarDichas(sintesis, ['Correcto: la a. Ahora escriba la be.']);
     await usuario.click(boton('Repetir instrucción')); // queda en espera
     falso.desconectarCable();
@@ -1010,23 +1039,97 @@ describe('RF-18 y RNF-01: accesibilidad', () => {
     ).toEqual([USAR_VOZ, USAR_LECTOR]);
     (document.activeElement as HTMLElement | null)?.blur();
     const recorrido: string[] = [];
-    for (let i = 0; i < 6; i += 1) {
+    for (let i = 0; i < 7; i += 1) {
       await usuario.tab();
-      recorrido.push(document.activeElement?.textContent ?? '');
+      const foco = document.activeElement;
+      recorrido.push(foco instanceof HTMLSelectElement ? foco.value : (foco?.textContent ?? ''));
     }
-    expect(recorrido.slice(0, 4)).toEqual([USAR_VOZ, USAR_LECTOR, PIZARRA, DIRECTA]);
-    expect(recorrido[4]).toMatch(/^Módulo 0/);
+    // El tercero es la lista del tiempo para cerrar la letra, con su valor.
+    expect(recorrido.slice(0, 5)).toEqual([USAR_VOZ, USAR_LECTOR, PIZARRA, DIRECTA, '3']);
+    expect(recorrido[5]).toMatch(/^Módulo 0/);
     niveles()
       .slice(1)
       .forEach((n, i) => expect(n).toBeLessThanOrEqual(niveles()[i]! + 1));
   });
 });
 
+describe('RF-10 y RF-11: la letra punto por punto con la voz del sitio', () => {
+  const listaDeTiempo = () =>
+    screen.getByRole('combobox', { name: 'Segundos después de soltar el último botón' });
+
+  it('23: elegir el tiempo lo confirma, y al recorrer rápido solo suena el último', async () => {
+    const { usuario, sintesis, anuncios } = await practicar('voz', 10);
+    await usuario.selectOptions(listaDeTiempo(), '1');
+    const uno = 'Listo. La letra se cierra 1 segundo después de soltar el último botón.';
+    await esperarDichas(sintesis, [uno]);
+    fireEvent.change(listaDeTiempo(), { target: { value: '4' } });
+    fireEvent.change(listaDeTiempo(), { target: { value: '5' } });
+    const cinco = 'Listo. La letra se cierra 5 segundos después de soltar el último botón.';
+    await esperarDichas(sintesis, [uno, cinco]);
+    await pausa(REPOSO_MS);
+    expect(sintesis.sonando).toBe(cinco);
+    expect(anuncios).toEqual([]);
+    expect(document.activeElement).toBe(listaDeTiempo());
+  });
+
+  it('67: marcar no corta la consigna; el resultado, al cerrarse la letra, sí', async () => {
+    const { usuario, falso, sintesis } = await practicar('voz', 10);
+    await usuario.click(boton('Repetir instrucción'));
+    await esperarDichas(sintesis, ['Escriba la a.']);
+    emitirAcorde(falso, 1);
+    await adelantar(2_000);
+    expect(sintesis.sonando).toBe('Escriba la a.');
+    await adelantar(1_100);
+    expect(sintesis.sonando).toBe('Correcto: la a. Ahora escriba la be.');
+  });
+
+  it('50: al retirar el cable, lo que suena se calla antes de cerrar el puerto', async () => {
+    const { usuario, falso, puerto, sintesis } = await practicar('voz', 10);
+    const cerrar = puerto.close.bind(puerto);
+    puerto.close = async () => {
+      await new Promise((r) => setTimeout(r, 2_000));
+      await cerrar();
+    };
+    emitirAcorde(falso, 1);
+    await adelantar(0);
+    await usuario.click(boton('Repetir instrucción'));
+    await vi.waitFor(() => expect(sintesis.sonando).toBe('Escriba la a.'), ESPERA);
+    falso.desconectarCable();
+    await adelantar(100);
+    expect(sintesis.sonando).toBe('');
+    await adelantar(2_000);
+    expect(sintesis.sonando).toBe(DESCONEXION);
+  });
+
+  it('59: al cambiar de modo con la letra a medias, el resultado sale por el modo nuevo', async () => {
+    const { usuario, falso, sintesis, anuncios } = await practicar('voz', 10);
+    emitirAcorde(falso, 1);
+    await adelantar(0);
+    await usuario.click(boton(USAR_LECTOR));
+    await adelantar(3_100);
+    expect(anuncios.at(-1)).toBe('Correcto: la a. Ahora escriba la be.');
+    expect(sintesis.dichas).toEqual([]);
+  });
+
+  it('53: con botones apoyados desde antes del reinicio, pide soltarlos', async () => {
+    const { falso, sintesis } = await practicar('voz', 10);
+    presionarPunto(falso, 1);
+    presionarPunto(falso, 2);
+    await adelantar(0);
+    falso.reiniciar();
+    await adelantar(1_000);
+    expect(sintesis.sonando).toBe(
+      'Dispositivo listo. Los puntos que había marcado se borraron. Suelte todos los botones y luego escriba la a.',
+    );
+  });
+});
+
 describe('RF-13: elegir la orientación de los botones con la voz del sitio', () => {
   /** Los pulsadores se nombran aquí por su cableado: el 4 es el de arriba a la derecha. */
-  const pulsar = (falso: FirmwareFalso, pulsador: number) => {
+  const pulsar = async (falso: FirmwareFalso, pulsador: number) => {
     falso.presionarPunto(pulsador);
     falso.soltarPunto(pulsador);
+    await cerrarLetra();
   };
 
   it('19: suena una sola confirmación, la región queda vacía y el foco no se mueve', async () => {
@@ -1044,17 +1147,17 @@ describe('RF-13: elegir la orientación de los botones con la voz del sitio', ()
   it('12: con un pulsador presionado, soltarlo no corta la confirmación', async () => {
     const { usuario, falso, sintesis } = await practicar('voz', 10);
     falso.presionarPunto(4);
-    await screen.findByText(/^Escribiendo con el dispositivo:/, {}, ESPERA);
+    await screen.findByText(/^Marcados con el dispositivo:/, {}, ESPERA);
     await usuario.click(boton(DIRECTA));
     await sonar(sintesis, 'Listo.');
     await esperarDichas(sintesis, ELIGIO_DIRECTA);
     falso.soltarPunto(4);
-    await pausa(REPOSO_MS);
+    await cerrarLetra();
     expect(sintesis.sonando).toBe(ELIGIO_DIRECTA[1]);
     expect(sintesis.pedidas).toEqual(ELIGIO_DIRECTA);
     expect(celdas(falso)).toEqual([]);
 
-    pulsar(falso, 1);
+    await pulsar(falso, 1);
     await vi.waitFor(() => expect(sintesis.sonando).toMatch(/^Correcto: la a\./), ESPERA);
   });
 
@@ -1080,7 +1183,7 @@ describe('RF-13: elegir la orientación de los botones con la voz del sitio', ()
 
   it('15: un resultado termina antes, y después suena solo la última elegida', async () => {
     const { usuario, falso, sintesis } = await practicar('voz', 10);
-    pulsar(falso, 4);
+    await pulsar(falso, 4);
     const resultado = 'Correcto: la a. Ahora escriba la be.';
     await esperarDichas(sintesis, [resultado]);
     await usuario.click(boton(PIZARRA));
@@ -1119,7 +1222,7 @@ describe('RF-13: elegir la orientación de los botones con la voz del sitio', ()
     await pausa(REPOSO_MS);
     expect(sintesis.dichas.slice(-2)).toEqual(ELIGIO_DIRECTA);
 
-    pulsar(falso, 1); // y los pulsadores vuelven a valer
+    await pulsar(falso, 1); // y los pulsadores vuelven a valer
     await vi.waitFor(() => expect(sintesis.sonando).toMatch(/^Correcto: la a\./), ESPERA);
   });
 });

@@ -52,8 +52,21 @@ describe('mensajes de retroalimentación', () => {
     expect(mensaje('d', s('f').mascara)).toBe('Escribió la efe. Es la de, pero invertida.');
   });
 
-  it('espejo sin letra reconocida no inventa una', () => {
-    expect(mensaje('a', 0b001000)).toBe('Es la a, pero invertida.');
+  it('espejo sin letra reconocida no inventa una: dice los puntos (F5, caso 70)', () => {
+    expect(mensaje('a', 0b001000)).toBe('Marcó el punto 4. Es la a, pero invertida.');
+  });
+
+  it('70: lo marcado no es ninguna letra: dice primero qué puntos se marcaron', () => {
+    expect(mensaje('a', 0b011000)).toBe(
+      'Marcó los puntos 4 y 5. Falta el punto 1 y sobran los puntos 4 y 5.',
+    );
+    expect(mensaje('c', 0b011000)).toBe(
+      'Marcó los puntos 4 y 5. Falta el punto 1 y sobra el punto 5.',
+    );
+  });
+
+  it('sin ningún punto no dice qué se marcó', () => {
+    expect(mensaje('a', 0)).toBe('Falta el punto 1.');
   });
 
   it('faltante', () => {
@@ -71,6 +84,8 @@ describe('mensajes de retroalimentación', () => {
   });
 
   it('sin signo reconocido no inventa una letra', () => {
-    expect(mensaje('a', 0b111111)).toBe('Sobran los puntos 2, 3, 4, 5 y 6.');
+    expect(mensaje('a', 0b111111)).toBe(
+      'Marcó los puntos 1, 2, 3, 4, 5 y 6. Sobran los puntos 2, 3, 4, 5 y 6.',
+    );
   });
 });

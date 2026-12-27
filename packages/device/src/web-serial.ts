@@ -7,6 +7,7 @@ import {
   TIEMPO_MAXIMO_SALUDO_MS,
   TIMEOUT_ACK_MS,
   VENTANA_ACK_MS,
+  VENTANA_BOTON_APOYADO_MS,
   VERSION_PROTOCOLO,
   codificar,
   decodificarDispositivo,
@@ -29,6 +30,7 @@ import {
   type DispositivoBraille,
   type EstadoConexion,
   type InfoDispositivo,
+  type Interrupcion,
   type Mascara,
   type TeclaControl,
 } from './puerto';
@@ -54,6 +56,8 @@ export interface OpcionesWebSerial {
   intervaloSaludoMs?: number;
   /** 0 desactiva el latido (útil en pruebas). */
   intervaloPingMs?: number;
+  /** Tras quedar listo, hasta cuándo un `press` es de un botón ya apoyado. 0 lo desactiva. */
+  ventanaBotonApoyadoMs?: number;
   /** Líneas descartadas (registro de arranque del ESP32, mensajes inválidos). */
   onLineaIgnorada?: (linea: string, motivo: string) => void;
 }
@@ -162,6 +166,14 @@ export class DispositivoWebSerial implements DispositivoBraille {
   private readonly acordes = new Emisor<Mascara>();
   private enCurso: AcordeEnCurso = SIN_ACORDE;
   private readonly acordesEnCurso = new Emisor<AcordeEnCurso>();
+  /** Hay botones de puntos presionados, según lo último que informó la placa. */
+  private grupoAbierto = false;
+  /** El grupo abierto ya estaba presionado al quedar listo: no se entrega (ADR-0019). */
+  private grupoIgnorado = false;
+  /** Cuándo terminó el último saludo, con un reloj que no retrocede. No cambia al mover la celda. */
+  private listoDesde = 0;
+  private readonly sinSoltar = new Emisor<boolean>();
+  private readonly interrupciones = new Emisor<Interrupcion>();
   private readonly teclas = new Emisor<TeclaControl>();
   private readonly estados = new Emisor<EstadoConexion>();
   private readonly o: Required<Omit<OpcionesWebSerial, 'onLineaIgnorada'>> &
@@ -177,6 +189,7 @@ export class DispositivoWebSerial implements DispositivoBraille {
       tiempoMaximoSaludoMs: opciones.tiempoMaximoSaludoMs ?? TIEMPO_MAXIMO_SALUDO_MS,
       intervaloSaludoMs: opciones.intervaloSaludoMs ?? INTERVALO_SALUDO_MS,
       intervaloPingMs: opciones.intervaloPingMs ?? INTERVALO_PING_MS,
+      ventanaBotonApoyadoMs: opciones.ventanaBotonApoyadoMs ?? VENTANA_BOTON_APOYADO_MS,
       onLineaIgnorada: opciones.onLineaIgnorada,
     };
   }
@@ -235,6 +248,7 @@ export class DispositivoWebSerial implements DispositivoBraille {
   }
 
   async desconectar(): Promise<void> {
+    this.avisarInterrupcion('voluntaria');
     await this.cerrarRecursos();
     this.cambiarEstado('desconectado');
   }
@@ -260,12 +274,20 @@ export class DispositivoWebSerial implements DispositivoBraille {
     return this.acordesEnCurso.suscribir(cb);
   }
 
+  onBotonesSinSoltar(cb: (sinSoltar: boolean) => void): Cancelar {
+    return this.sinSoltar.suscribir(cb);
+  }
+
   onTecla(cb: (tecla: TeclaControl) => void): Cancelar {
     return this.teclas.suscribir(cb);
   }
 
   onEstado(cb: (estado: EstadoConexion) => void): Cancelar {
     return this.estados.suscribir(cb);
+  }
+
+  onInterrupcion(cb: (motivo: Interrupcion) => void): Cancelar {
+    return this.interrupciones.suscribir(cb);
   }
 
   // ───────────────────────── internos ─────────────────────────
@@ -296,6 +318,8 @@ export class DispositivoWebSerial implements DispositivoBraille {
           );
         }
         this.iniciarLatido(); // antes de avisar: quien reciba el aviso puede desconectar
+        this.listoDesde = performance.now();
+        if (this.grupoAbierto) this.ignorarGrupo(true);
         this.cambiarEstado('listo');
         return info;
       } catch (error) {
@@ -493,13 +517,24 @@ export class DispositivoWebSerial implements DispositivoBraille {
         pendiente.rechazar(errorDeCodigo(mensaje.code));
         return;
       }
-      // Hasta volver a estar listo no se escribe: el acorde pudo empezar antes del `boot`.
-      case 'press':
+      // Hasta volver a estar listo no se escribe: el acorde pudo empezar antes del `boot`. Solo se
+      // anota si queda algún botón presionado.
+      case 'press': {
+        const empieza = !this.grupoAbierto;
+        this.grupoAbierto = true;
         if (!this.listo) return;
+        if (empieza && this.recienListo) this.ignorarGrupo(true);
+        if (this.grupoIgnorado) return;
         this.cambiarAcordeEnCurso({ presionados: mensaje.p, acorde: mensaje.m });
         return;
+      }
       case 'chord':
+        this.grupoAbierto = false;
         if (!this.listo) return;
+        if (this.grupoIgnorado) {
+          this.ignorarGrupo(false);
+          return;
+        }
         this.cambiarAcordeEnCurso(SIN_ACORDE);
         this.acordes.emitir(mensaje.m);
         return;
@@ -511,11 +546,39 @@ export class DispositivoWebSerial implements DispositivoBraille {
 
   /** `boot` inesperado: el ESP32 se reinició. Durante el saludo, se reenvía `hello` de inmediato. */
   private alReiniciarse(): void {
+    // Un segundo `boot` antes de volver a estar listo es la misma interrupción.
+    if (this.listo) this.avisarInterrupcion('reinicio');
     this.interrumpir(new ErrorReinicio('El dispositivo se reinició.'));
     if (this.listo) {
       this.cambiarEstado('conectando');
       this.saludar().catch(() => this.perderConexion());
     }
+  }
+
+  /** Un `press` tan pronto no es una respuesta al aviso de que el dispositivo volvió. */
+  private get recienListo(): boolean {
+    const ventana = this.o.ventanaBotonApoyadoMs;
+    return ventana > 0 && performance.now() - this.listoDesde <= ventana;
+  }
+
+  private ignorarGrupo(ignorar: boolean): void {
+    if (this.grupoIgnorado === ignorar) return;
+    this.grupoIgnorado = ignorar;
+    this.sinSoltar.emitir(ignorar);
+  }
+
+  /**
+   * Antes de cambiar nada: quien escribe con el dispositivo necesita saberlo ya, y el cierre del puerto
+   * puede tardar. Sin una conexión establecida no hay nada que interrumpir: el resultado lo da
+   * `conectar()`.
+   */
+  private avisarInterrupcion(motivo: Interrupcion): void {
+    if (this.abierto && !this.conectandoPorPrimeraVez) this.interrupciones.emitir(motivo);
+  }
+
+  /** `conectar()` todavía no termina el saludo. */
+  private get conectandoPorPrimeraVez(): boolean {
+    return this.estableciendo && this.estadoActual === 'conectando';
   }
 
   /** Cancela lo pendiente y lo que esté en cola, y olvida el acorde y los `pong` perdidos. */
@@ -524,6 +587,8 @@ export class DispositivoWebSerial implements DispositivoBraille {
     this.tramo = {};
     this.pongsPerdidos = 0;
     this.cambiarAcordeEnCurso(SIN_ACORDE);
+    this.grupoAbierto = false;
+    this.ignorarGrupo(false);
     this.cancelarMovimiento?.(motivo);
     for (const [id, p] of this.pendientes) {
       this.pendientes.delete(id);
@@ -551,7 +616,8 @@ export class DispositivoWebSerial implements DispositivoBraille {
   private async perderConexion(): Promise<void> {
     if (this.estadoActual === 'desconectado') return;
     // Si se pierde durante conectar(), el resultado lo da conectar(): un solo aviso.
-    const loAvisaConectar = this.estableciendo && this.estadoActual === 'conectando';
+    const loAvisaConectar = this.conectandoPorPrimeraVez;
+    this.avisarInterrupcion('desconexion');
     await this.cerrarRecursos();
     if (!loAvisaConectar) this.cambiarEstado('desconectado');
   }

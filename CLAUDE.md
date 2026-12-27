@@ -25,7 +25,7 @@ archivo en el mismo PR. Lo personal va en CLAUDE.local.md (no versionado). -->
 ## Etapa actual: versión de prueba
 
 - Lo que hay hoy es una **versión de prueba**: una sola pantalla (`apps/web/src/App.tsx`) con
-  lectura (levantar un signo en la celda) y presentación de letras por su forma, organizadas en zonas (Aprender, Practicar y, solo en desarrollo, Herramientas de prueba), módulos por series en los que la lectura abre la escritura y el módulo se aprueba con un acierto por letra (RF-48, progreso solo en memoria), escritura por acordes con los botones en pizarra o directa (RF-13),
+  lectura (levantar un signo en la celda) y presentación de letras por su forma, organizadas en zonas (Aprender, Practicar y, solo en desarrollo, Herramientas de prueba), módulos por series en los que la lectura abre la escritura y el módulo se aprueba con un acierto por letra (RF-48, progreso solo en memoria), escritura con los botones punto por punto, en pizarra o directa (RF-13), que cierra la letra sola tras unos segundos (RF-10, RF-11),
   visor de la celda y conexión al ESP32 (el simulador solo existe con `pnpm dev` y en las pruebas). No hay rutas, ni cliente de la API, ni
   registro de progreso, ni PWA todavía.
 - Los PR de esta etapa llevan la etiqueta **`prototipo`** (también en `braille-backend`); las ramas
@@ -45,7 +45,7 @@ apps/web/                 @braille/web: Vite + React; App.tsx (pantalla única),
 └── src/narracion/        guion.ts (textos), narrador.ts (qué suena y qué espera), voz.ts (speechSynthesis),
                           preferencia.ts (modo guardado en el navegador)
 packages/
-├── braille-core/         @braille/core: celda.ts, tabla.ts (45 signos), modulos.ts, progreso.ts, traduccion.ts, evaluacion.ts, orientacion.ts, presentacion.ts
+├── braille-core/         @braille/core: celda.ts, tabla.ts (45 signos), modulos.ts, progreso.ts, traduccion.ts, evaluacion.ts, orientacion.ts, letra-por-puntos.ts, presentacion.ts
 │   └── test/             Pruebas, oráculo independiente (referencia.ts) y umbral de cobertura 80 %
 ├── protocol/             @braille/protocol: mensajes.ts (Zod), codec.ts (NDJSON), constantes.ts, ejemplos.ts
 └── device/               @braille/device: puerto.ts (DispositivoBraille), simulador.ts, web-serial.ts,
@@ -67,7 +67,12 @@ Los paquetes exportan su `src/index.ts` directamente (sin paso de compilación).
 - **Puertos y adaptadores:** la interfaz solo conoce el puerto `DispositivoBraille`
   (`packages/device/src/puerto.ts`). Adaptadores: `SimuladorDispositivo` (solo desarrollo y pruebas, ADR-0012; `test/contrato-dispositivo.test.ts` lo compara con el real) y `DispositivoWebSerial`;
   a futuro, Bluetooth.
-- **Sin red en el ciclo de práctica:** acorde → evaluación → retroalimentación ocurre en el
+- **Escritura con los botones (RF-11, ADR-0019):** la app suma `press.p`, `press.m` y `chord.m` en
+  `letra-por-puntos.ts` (puntos marcados y hora límite, sin reloj propio); `App.tsx` pone el reloj y el
+  temporizador, y manda la hora límite, no el temporizador. Un `chord` no es una respuesta: solo empieza
+  la cuenta. El teclado y la celda virtual responden de una vez. Las pruebas que escriben con los botones
+  usan `usarRelojSimulado` y `cerrarLetra` (`apps/web/test/`).
+- **Sin red en el ciclo de práctica:** respuesta → evaluación → retroalimentación ocurre en el
   navegador. El backend solo recibirá el progreso ya registrado.
 - **Sin dispositivo no hay práctica (ADR-0012, RF-34):** Lectura y Escritura solo existen con el
   dispositivo `listo`; sin él se anuncia qué revisar y a quién pedir ayuda. El simulador solo
@@ -184,11 +189,11 @@ el dominio Braille y la ubicación del firmware; el protocolo se rige por `docs/
 Registrar las que siguen no cambia ni el código ni la propuesta. Las que tocan arquitectura o el
 contrato con el dispositivo exigen un ADR para resolverse.
 
-| Tema                | Propuesta (`braille-web` y docs del espacio de trabajo)                          | Código actual                                                                          |
-| ------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| Gestor de paquetes  | npm (`npm run …`)                                                                | pnpm (`npm` no se usa)                                                                 |
-| Narración           | Dos modos equivalentes con un guion central (ADR-0014, RF-18)                    | Los dos modos; la elección se guarda solo en el navegador, sin perfil ni sesión guiada |
-| Escritura           | Modos formación/simultáneo y orientación pizarra/directa (sin espejo) (ADR-0005) | Las dos orientaciones, sin guardar (RF-13); solo acorde simultáneo, hasta RF-11        |
-| Cliente de la API   | `shared/api` con tipos de `npm run api:types`                                    | No existe                                                                              |
-| Pruebas de interfaz | Testing Library + axe; dispositivo falso en `src/test/`                          | Testing Library + axe en `apps/web/test/`; doble en `@braille/device/pruebas`          |
-| Comandos            | `test:watch`, `api:types`, `preview` en la raíz                                  | No existen en la raíz                                                                  |
+| Tema                | Propuesta (`braille-web` y docs del espacio de trabajo)                          | Código actual                                                                                                                             |
+| ------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Gestor de paquetes  | npm (`npm run …`)                                                                | pnpm (`npm` no se usa)                                                                                                                    |
+| Narración           | Dos modos equivalentes con un guion central (ADR-0014, RF-18)                    | Los dos modos; la elección se guarda solo en el navegador, sin perfil ni sesión guiada                                                    |
+| Escritura           | Modos formación/simultáneo y orientación pizarra/directa (sin espejo) (ADR-0005) | Los botones en formación y el teclado en simultáneo, sin poder elegir el modo (RF-12, RF-54); orientación y tiempo de cierre, sin guardar |
+| Cliente de la API   | `shared/api` con tipos de `npm run api:types`                                    | No existe                                                                                                                                 |
+| Pruebas de interfaz | Testing Library + axe; dispositivo falso en `src/test/`                          | Testing Library + axe en `apps/web/test/`; doble en `@braille/device/pruebas`                                                             |
+| Comandos            | `test:watch`, `api:types`, `preview` en la raíz                                  | No existen en la raíz                                                                                                                     |

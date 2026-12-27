@@ -5,11 +5,13 @@ import { cleanup, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  COMO_SE_CIERRA,
   ESPERA,
   MASCARAS_A_J,
   NOMBRE_BOTON_RECONECTAR,
   completarLectura,
   presentarLetras,
+  usarRelojSimulado,
 } from './ayudas';
 import {
   MASCARAS_K_T,
@@ -26,6 +28,7 @@ import {
 
 // Completar una fase recorre las 10 letras, una por una.
 vi.setConfig({ testTimeout: 20_000 });
+usarRelojSimulado();
 
 const MASCARAS_MODULO_3 = [37, 39, 45, 61, 53, 59, 58]; // u, v, x, y, z, ñ, w
 const NADA_PRESENTADO = 'Módulo 1, Serie 1. Faltan 10 letras por presentar.';
@@ -129,7 +132,8 @@ describe('RF-48: la lectura abre la escritura', () => {
 
     const texto =
       'Letra 10 de 10. Toque la celda. Esta es la jota. Su forma: codo hacia abajo, a la derecha. ' +
-      'Se abrió la escritura. Los botones van en espejo, como en la pizarra. Escriba la a.';
+      'Se abrió la escritura. Los botones van en espejo, como en la pizarra. ' +
+      `${COMO_SE_CIERRA} Escriba la a.`;
     await esperarAnuncio(texto);
     await pausa(200);
     expect(anuncios).toEqual([texto]);
@@ -164,7 +168,8 @@ describe('RF-48: la lectura abre la escritura', () => {
     await usuario.click(boton(PRESENTAR));
     await esperarAnuncio(
       'Letra 5 de 10. Toque la celda. Esta es la e. Se abrió la escritura. ' +
-        'Los botones van en espejo, como en la pizarra. Escriba la a.',
+        'Los botones van en espejo, como en la pizarra. ' +
+        `${COMO_SE_CIERRA} Escriba la a.`,
     );
   });
 
@@ -182,12 +187,12 @@ describe('RF-48: escritura y aprobación', () => {
     const { usuario, falso } = await montar();
     await completarLectura(usuario);
     screen.getByRole('application').focus();
-    escribir(falso, MASCARAS_A_J.slice(0, 9));
+    await escribir(falso, MASCARAS_A_J.slice(0, 9));
     await esperarAnuncio('Correcto: la i. Ahora escriba la jota.');
     expect(escritura().getByText('Falta escribir la jota.')).toBeTruthy();
     expect(boton(/^Módulo 2/).textContent).toContain('cerrado');
 
-    escribir(falso, [26]);
+    await escribir(falso, [26]);
 
     await esperarAnuncio('Correcto: la jota. Módulo 1 aprobado. Se abrió el módulo 2, Serie 2.');
     expect(boton(/^Módulo 1/).textContent).toBe('Módulo 1, Serie 1, aprobado');
@@ -200,7 +205,7 @@ describe('RF-48: escritura y aprobación', () => {
   it('W10: el módulo 2 empieza por la lectura, y el 1 sigue aprobado al volver', async () => {
     const { usuario, falso } = await montar();
     await completarLectura(usuario);
-    escribir(falso, MASCARAS_A_J);
+    await escribir(falso, MASCARAS_A_J);
     await esperarAnuncio('Correcto: la jota. Módulo 1 aprobado. Se abrió el módulo 2, Serie 2.');
 
     await usuario.click(boton(/^Módulo 2/));
@@ -219,17 +224,17 @@ describe('RF-48: escritura y aprobación', () => {
   it('W11: después de un acierto dicta la siguiente letra sin acierto', async () => {
     const { usuario, falso } = await montar();
     await completarLectura(usuario);
-    escribir(falso, [1]);
+    await escribir(falso, [1]);
     await esperarAnuncio('Correcto: la a. Ahora escriba la be.');
     const lista = screen.getByLabelText('Letra que se dicta');
     await usuario.selectOptions(lista, 'c');
-    escribir(falso, [9]);
+    await escribir(falso, [9]);
     await esperarAnuncio('Correcto: la ce. Ahora escriba la de.');
     await usuario.selectOptions(lista, 'e');
-    escribir(falso, MASCARAS_A_J.slice(4));
+    await escribir(falso, MASCARAS_A_J.slice(4));
     await esperarAnuncio('Correcto: la jota. Ahora escriba la be.');
 
-    escribir(falso, [3]);
+    await escribir(falso, [3]);
 
     await esperarAnuncio('Correcto: la be. Ahora escriba la de.');
   });
@@ -246,11 +251,11 @@ describe('RF-48: escritura y aprobación', () => {
   it('W8 y W12: el módulo 3 incluye la ñ y la w en la lectura y en la escritura', async () => {
     const { usuario, falso } = await montar();
     await completarLectura(usuario);
-    escribir(falso, MASCARAS_A_J);
+    await escribir(falso, MASCARAS_A_J);
     await esperarAnuncio('Correcto: la jota. Módulo 1 aprobado. Se abrió el módulo 2, Serie 2.');
     await usuario.click(boton(/^Módulo 2/));
     await presentarLetras(usuario, 10);
-    escribir(falso, MASCARAS_K_T);
+    await escribir(falso, MASCARAS_K_T);
     await esperarAnuncio(
       'Correcto: la te. Módulo 2 aprobado. Se abrió el módulo 3, Últimas letras.',
     );
@@ -272,12 +277,13 @@ describe('RF-48: escritura y aprobación', () => {
     await usuario.click(boton(PRESENTAR));
     await esperarAnuncio(
       'Letra 7 de 7. Toque la celda. Esta es la uve doble. Se abrió la escritura. ' +
-        'Los botones van en espejo, como en la pizarra. Escriba la u.',
+        'Los botones van en espejo, como en la pizarra. ' +
+        `${COMO_SE_CIERRA} Escriba la u.`,
     );
 
-    escribir(falso, MASCARAS_MODULO_3.slice(0, 6));
+    await escribir(falso, MASCARAS_MODULO_3.slice(0, 6));
     await esperarAnuncio('Correcto: la eñe. Ahora escriba la uve doble.');
-    escribir(falso, [58]);
+    await escribir(falso, [58]);
     await esperarAnuncio('Correcto: la uve doble. Módulo 3 aprobado.');
     expect(boton(/^Módulo 0/).textContent).toContain('todavía no disponible');
   }, 60_000);
@@ -287,7 +293,7 @@ describe('RF-48: accesibilidad', () => {
   it('A4: con la escritura abierta, al reconectar el foco va al área', async () => {
     const { usuario, falso } = await montar();
     await completarLectura(usuario);
-    escribir(falso, [1]);
+    await escribir(falso, [1]);
     await esperarAnuncio('Correcto: la a. Ahora escriba la be.');
     falso.desconectarCable();
     await screen.findByText(/^Se desconectó el dispositivo\./, {}, ESPERA);
@@ -306,7 +312,7 @@ describe('RF-48: accesibilidad', () => {
     await completarLectura(usuario);
     await sinViolacionesDeAxe();
 
-    escribir(falso, MASCARAS_A_J);
+    await escribir(falso, MASCARAS_A_J);
     await esperarAnuncio('Correcto: la jota. Módulo 1 aprobado. Se abrió el módulo 2, Serie 2.');
     await sinViolacionesDeAxe();
     const niveles = screen.getAllByRole('heading').map((h) => Number(h.tagName.slice(1)));

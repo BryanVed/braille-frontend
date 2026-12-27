@@ -33,5 +33,12 @@ export const INTERVALO_PING_MS = 2_000;
 /** Pongs perdidos seguidos antes de dar el dispositivo por desconectado. */
 export const PONGS_PERDIDOS_MAXIMOS = 2;
 
+/**
+ * Un grupo de botones cuyo primer `press` llega en este tiempo, después de quedar lista la conexión, ya
+ * estaba apoyado cuando la placa arrancó: se ignora hasta soltarlo. Valor inicial, por revisar con la
+ * placa.
+ */
+export const VENTANA_BOTON_APOYADO_MS = 300;
+
 /** Antirrebote recomendado para los pulsadores (lo aplica el firmware). */
 export const ANTIRREBOTE_MS = 25;

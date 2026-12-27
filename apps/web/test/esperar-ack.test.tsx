@@ -12,11 +12,14 @@ import {
   puertoFalso,
   registrarAnuncios,
   simularSerial,
+  usarRelojSimulado,
   type Usuario,
 } from './ayudas';
+import { cerrarLetra } from './ayudas-modulo';
 
 // Hasta terminar la lectura del módulo no hay escritura (RF-48): estas pruebas la recorren antes.
 vi.setConfig({ testTimeout: 20_000 });
+usarRelojSimulado();
 
 /**
  * Tiempo que tarda el firmware falso en confirmar con `ack`: lento de verdad, pero menor que el
@@ -147,6 +150,7 @@ describe('RF-04: retroalimentación al escribir', () => {
     const { falso, anuncios } = await montarYConectar({ responderAck: false }, usuario, true);
 
     emitirAcorde(falso, 2); // la letra pedida es la a (punto 1): se escribe mal
+    await cerrarLetra();
     await screen.findByText(/Intente de nuevo/, {}, ESPERA);
 
     const eco = await esperarOrdenCell(falso, 1);

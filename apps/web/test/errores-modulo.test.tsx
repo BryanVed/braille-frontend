@@ -6,10 +6,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
 import {
   ESPERA,
+  adelantar,
   NOMBRE_BOTON_RECONECTAR,
   MASCARAS_A_J,
   completarLectura,
   conectarDispositivo,
+  emitirAcorde,
   esperarOrdenCell,
   presentarLetras,
   presentarLetrasConfirmando,
@@ -18,6 +20,7 @@ import {
   registrarAnuncios,
   simularSerial,
   soltarPunto,
+  usarRelojSimulado,
 } from './ayudas';
 import {
   MASCARAS_K_T,
@@ -25,6 +28,7 @@ import {
   SIGUIENTE,
   boton,
   celdas,
+  cerrarLetra,
   escribir,
   escritura,
   esperarAnuncio,
@@ -35,6 +39,7 @@ import {
 
 // Completar una fase recorre las 10 letras, una por una.
 vi.setConfig({ testTimeout: 20_000 });
+usarRelojSimulado();
 
 afterEach(() => {
   cleanup();
@@ -87,7 +92,7 @@ describe('RF-48: errores', () => {
     await presentarLetras(usuario, 2);
     anuncios.length = 0;
 
-    escribir(falso, [1]);
+    await escribir(falso, [1]);
 
     await esperarAnuncio(
       'Todavía no se puede escribir. Faltan 8 letras por presentar. La primera que falta es la ce.',
@@ -99,7 +104,7 @@ describe('RF-48: errores', () => {
 
   it('E3: ese acorde no cuenta después como acierto', async () => {
     const { usuario, falso } = await montar();
-    escribir(falso, [1]);
+    await escribir(falso, [1]);
     await screen.findByText(/^Todavía no se puede escribir\./, {}, ESPERA);
 
     await completarLectura(usuario);
@@ -111,7 +116,7 @@ describe('RF-48: errores', () => {
     const { usuario, falso } = await montar();
     await completarLectura(usuario);
 
-    escribir(falso, [2]);
+    await escribir(falso, [2]);
 
     await screen.findByText(/Intente de nuevo la a\.$/, {}, ESPERA);
     expect(escritura().getByText('Faltan 10 letras por escribir.')).toBeTruthy();
@@ -132,11 +137,11 @@ describe('RF-48: errores', () => {
   it('cambiar de módulo antes del ack: esa letra no cuenta ni se narra', async () => {
     const { usuario, falso, anuncios } = await montar({ retardoAckMs: 200 });
     await completarLectura(usuario);
-    escribir(falso, MASCARAS_A_J);
+    await escribir(falso, MASCARAS_A_J);
     await esperarAnuncio('Correcto: la jota. Módulo 1 aprobado. Se abrió el módulo 2, Serie 2.');
     await usuario.click(boton(/^Módulo 2/));
     await esperarAnuncio('Módulo 2, Serie 2: de la ka a la te. Faltan 10 letras por presentar.');
-    // Terminan los ecos de lo escrito: así la ka se empieza a mover antes de cambiar de módulo.
+    // Termina el eco de la jota: así la ka se empieza a mover antes de cambiar de módulo.
     await vi.waitFor(() => expect(falso.celda).toBe(26), { timeout: 10_000 });
     await pausa(300);
     anuncios.length = 0;
@@ -152,9 +157,9 @@ describe('RF-48: errores', () => {
   }, 30_000);
 
   it('cambiar de módulo con la letra todavía en la espera: ni sube, ni se narra, ni cuenta', async () => {
-    const { usuario, falso, anuncios } = await montar({ retardoAckMs: 200 });
+    const { usuario, falso, anuncios } = await montar({ retardoAckMs: 1_200 });
     await completarLectura(usuario);
-    escribir(falso, MASCARAS_A_J);
+    await escribir(falso, MASCARAS_A_J);
     await esperarAnuncio('Correcto: la jota. Módulo 1 aprobado. Se abrió el módulo 2, Serie 2.');
     await usuario.click(boton(/^Módulo 2/));
     await esperarAnuncio('Módulo 2, Serie 2: de la ka a la te. Faltan 10 letras por presentar.');
@@ -162,9 +167,9 @@ describe('RF-48: errores', () => {
 
     await usuario.click(boton(PRESENTAR));
     await usuario.click(boton(/^Módulo 1/));
-    expect(celdas(falso).length).toBeLessThan(20); // los ecos siguen: la ka está en la espera
-    await vi.waitFor(() => expect(celdas(falso)).toHaveLength(20), { timeout: 10_000 });
-    await pausa(500);
+    expect(falso.celda).not.toBe(26); // el eco de la jota sigue: la ka está en la espera
+    await pausa(3_000);
+    expect(falso.celda).toBe(26);
 
     expect(celdas(falso).at(-1)).toMatchObject({ m: 26 }); // el eco de la jota es lo último
     expect(celdas(falso)).toHaveLength(20);
@@ -185,20 +190,21 @@ describe('RF-48: acordes y órdenes que cruzan un cambio de fase', () => {
 
     soltarPunto(falso, 1);
 
-    await pausa(200);
+    await cerrarLetra();
     expect(anuncios.filter((a) => /Correcto/.test(a))).toEqual([]);
     expect(escritura().getByText('Faltan 10 letras por escribir.')).toBeTruthy();
     expect(celdas(falso)).toHaveLength(10);
 
     presionarPunto(falso, 1);
     soltarPunto(falso, 1);
+    await cerrarLetra();
     await esperarAnuncio('Correcto: la a. Ahora escriba la be.');
   });
 
   it('un acorde empezado en un módulo no se evalúa en otro', async () => {
     const { usuario, falso, anuncios } = await montar();
     await completarLectura(usuario);
-    escribir(falso, MASCARAS_A_J);
+    await escribir(falso, MASCARAS_A_J);
     await esperarAnuncio('Correcto: la jota. Módulo 1 aprobado. Se abrió el módulo 2, Serie 2.');
     await usuario.click(boton(/^Módulo 2/));
     presionarPunto(falso, 1);
@@ -208,7 +214,7 @@ describe('RF-48: acordes y órdenes que cruzan un cambio de fase', () => {
 
     soltarPunto(falso, 1);
 
-    await pausa(200);
+    await cerrarLetra();
     expect(anuncios).toEqual([]);
   });
 
@@ -226,7 +232,7 @@ describe('RF-48: acordes y órdenes que cruzan un cambio de fase', () => {
     await vi.waitFor(() => expect(segundo.falso.recibidos.length).toBeGreaterThan(0), ESPERA);
     const anuncios = registrarAnuncios(screen.getByRole('status'));
 
-    escribir(segundo.falso, [1]);
+    await escribir(segundo.falso, [1]);
 
     await pausa(200);
     expect(anuncios.filter((a) => /Correcto|Escribió/.test(a))).toEqual([]);
@@ -235,9 +241,12 @@ describe('RF-48: acordes y órdenes que cruzan un cambio de fase', () => {
   it('"Mostrar en la celda" no narra una letra que ya no se pide', async () => {
     const { usuario, falso, anuncios } = await montar({ responderAck: false });
     await presentarLetrasConfirmando(usuario, falso, 10);
+    // La letra se tiene que cerrar antes de que la orden sin confirmar se dé por fallida.
+    await usuario.selectOptions(screen.getByLabelText(/^Segundos después/), '1');
     await usuario.click(boton('Mostrar en la celda'));
     const orden = await esperarOrdenCell(falso, 11);
-    escribir(falso, [1]);
+    emitirAcorde(falso, 1);
+    await adelantar(1_100);
     await esperarAnuncio('Correcto: la a. Ahora escriba la be.');
     anuncios.length = 0;
 
@@ -258,26 +267,24 @@ describe('RF-48: la letra dictada cambia con pulsadores presionados', () => {
   async function conAlgoEscrito() {
     const contexto = await montar();
     await completarLectura(contexto.usuario);
-    escribir(contexto.falso, [2]);
+    await escribir(contexto.falso, [2]);
     await screen.findByText(/Intente de nuevo la a\.$/, {}, ESPERA);
     await vi.waitFor(() => expect(contexto.falso.celda).toBe(2), ESPERA); // el eco
     contexto.anuncios.length = 0;
     return contexto;
   }
 
+  const EN_CURSO = /^Marcados con el dispositivo:/;
   type Falso = Awaited<ReturnType<typeof montar>>['falso'];
   /** Presiona y espera a que la app lo sepa: así el cambio de letra llega después. */
   async function presionar(falso: Falso, ...puntos: number[]) {
     puntos.forEach((p) => presionarPunto(falso, p));
-    await screen.findByText(/^Escribiendo con el dispositivo:/, {}, ESPERA);
+    await screen.findByText(EN_CURSO, {}, ESPERA);
   }
   async function soltar(falso: Falso, ...puntos: number[]) {
     puntos.forEach((p) => soltarPunto(falso, p));
-    await vi.waitFor(
-      () => expect(screen.queryByText(/^Escribiendo con el dispositivo:/)).toBeNull(),
-      ESPERA,
-    );
-    await pausa(200);
+    await cerrarLetra();
+    expect(screen.queryByText(EN_CURSO)).toBeNull();
   }
 
   it.each([
@@ -293,7 +300,7 @@ describe('RF-48: la letra dictada cambia con pulsadores presionados', () => {
     expect(anuncios).toEqual([]);
     expect(celdas(falso)).toHaveLength(11); // las diez presentadas y el eco del error
     expect(
-      escritura().getByText(/^Último acorde con el dispositivo, en pizarra: punto 2/),
+      escritura().getByText(/^Última letra con el dispositivo, en pizarra: punto 2/),
     ).toBeTruthy();
     expect(escritura().getByText('Faltan 10 letras por escribir.')).toBeTruthy();
     expect(listaDeLetras().value).toBe('c');
@@ -308,7 +315,8 @@ describe('RF-48: la letra dictada cambia con pulsadores presionados', () => {
     const { usuario, falso, anuncios } = await conAlgoEscrito();
     await presionar(falso, 1);
     await usuario.selectOptions(listaDeLetras(), 'c');
-    await presionar(falso, 4);
+    presionarPunto(falso, 4);
+    await pausa(100);
 
     await soltar(falso, 1, 4);
 
@@ -325,6 +333,19 @@ describe('RF-48: la letra dictada cambia con pulsadores presionados', () => {
     await soltar(falso, 1);
 
     await esperarAnuncio('Correcto: la a. Ahora escriba la be.');
+  });
+
+  it('también con varios puntos ya acumulados (F5, caso 54)', async () => {
+    const { usuario, falso } = await conAlgoEscrito();
+    await presionar(falso, 2);
+    soltarPunto(falso, 2);
+    await presionar(falso, 1);
+    await usuario.selectOptions(listaDeLetras(), 'c');
+    await usuario.selectOptions(listaDeLetras(), 'a');
+
+    await soltar(falso, 1);
+
+    await esperarAnuncio('Escribió la be. Sobra el punto 2. Intente de nuevo la a.');
   });
 
   it.each(['el teclado', 'la celda virtual'])(
@@ -387,7 +408,7 @@ describe('RF-48: entradas de pantalla y avance parcial', () => {
   it('al salir de un módulo y volver, cada fase sigue en su primera letra pendiente', async () => {
     const { usuario, falso } = await montar();
     await completarLectura(usuario);
-    escribir(falso, MASCARAS_A_J);
+    await escribir(falso, MASCARAS_A_J);
     await esperarAnuncio('Correcto: la jota. Módulo 1 aprobado. Se abrió el módulo 2, Serie 2.');
     await usuario.click(boton(/^Módulo 2/));
     await presentarLetras(usuario, 3);
@@ -406,7 +427,7 @@ describe('RF-48: entradas de pantalla y avance parcial', () => {
     );
     await presentarLetras(usuario, 7, 4);
     expect(escritura().getByText('Marcados: ninguno')).toBeTruthy();
-    escribir(falso, MASCARAS_K_T.slice(0, 2));
+    await escribir(falso, MASCARAS_K_T.slice(0, 2));
     await esperarAnuncio('Correcto: la ele. Ahora escriba la eme.');
     await usuario.click(boton(/^Módulo 1/));
     await usuario.click(boton(/^Módulo 2/));

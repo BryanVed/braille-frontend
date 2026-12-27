@@ -1,7 +1,7 @@
 // Ayudas compartidas por las pruebas de interfaz del dispositivo (RF-01, RF-02).
 import { screen } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
-import { vi } from 'vitest';
+import { afterEach, beforeEach, vi } from 'vitest';
 import { FirmwareFalso } from '@braille/device/pruebas';
 
 export const NOMBRE_BOTON_CONECTAR = 'Conectar dispositivo por USB';
@@ -10,6 +10,66 @@ export const NOMBRE_BOTON_RECONECTAR = 'Reconectar';
 export const ESPERA = { timeout: 3_000 };
 
 export type Usuario = ReturnType<typeof userEvent.setup>;
+
+/** Tiempo para cerrar una letra escrita con los botones, sin tocar el ajuste (RF-10). */
+export const CIERRE_MS = 3_000;
+
+/** Lo más que avanza de una vez: con un salto grande, dos cambios de pantalla se verían como uno. */
+const PASO_MAXIMO_MS = 20;
+let relojQuieto = false;
+
+/**
+ * Reloj simulado para las pruebas que escriben con los botones: cada letra se cierra a los 3 s. Avanza
+ * solo, como el real, y `adelantar` salta el resto. No usa `shouldAdvanceTime`, que suma un valor fijo
+ * por turno: en Windows los turnos tardan el triple y una espera de 3 s duraba 10.
+ */
+export function usarRelojSimulado() {
+  const { setInterval: cada, clearInterval: parar, performance: reloj } = globalThis;
+  let avance: ReturnType<typeof setInterval>;
+  beforeEach(() => {
+    const ahoraReal = reloj.now.bind(reloj);
+    let anterior = ahoraReal();
+    vi.useFakeTimers();
+    avance = cada(() => {
+      const ahora = ahoraReal();
+      if (vi.isFakeTimers() && !relojQuieto) {
+        vi.advanceTimersByTime(Math.min(ahora - anterior, PASO_MAXIMO_MS));
+      }
+      anterior = ahora;
+    }, 5);
+  });
+  afterEach(() => {
+    parar(avance);
+    vi.useRealTimers();
+  });
+}
+
+/** Hace algo sin que pase el tiempo: para llegar a un instante que dura muy poco. */
+export async function conElRelojQuieto(hacer: () => Promise<void>) {
+  relojQuieto = true;
+  try {
+    await hacer();
+  } finally {
+    relojQuieto = false;
+  }
+}
+
+const turnoReal = globalThis.setImmediate;
+/**
+ * Adelanta el reloj simulado y deja correr los flujos del puerto y la pantalla. Sin `act`, que junta
+ * los cambios de pantalla y esconde un anuncio que se borra y se repite.
+ */
+export async function adelantar(ms: number) {
+  const entorno = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  const anterior = entorno.IS_REACT_ACT_ENVIRONMENT;
+  entorno.IS_REACT_ACT_ENVIRONMENT = false;
+  try {
+    await vi.advanceTimersByTimeAsync(ms);
+    for (let i = 0; i < 3; i += 1) await new Promise((r) => turnoReal(r));
+  } finally {
+    entorno.IS_REACT_ACT_ENVIRONMENT = anterior;
+  }
+}
 
 /** Instala un `navigator.serial` falso y devuelve sus espías. */
 export function simularSerial(
@@ -55,10 +115,31 @@ export function registrarCadaAnuncio(region: HTMLElement): string[] {
   return textos;
 }
 
+/** Espera ese texto; con el reloj simulado, adelantándolo en vez de esperar de verdad. */
+async function esperarTexto(texto: RegExp) {
+  if (vi.isFakeTimers()) {
+    for (let i = 0; i < 60 && !screen.queryByText(texto); i += 1) await adelantar(50);
+  }
+  await screen.findByText(texto, {}, ESPERA);
+}
+
+/**
+ * Deja pasar el tiempo en que un botón se toma por apoyado desde antes de conectar (F5, P9). Solo con
+ * el reloj simulado, que es el que usan las pruebas que escriben con los botones.
+ */
+export async function pasarVentana() {
+  if (vi.isFakeTimers()) await adelantar(350);
+}
+
+/** Lo que se agrega al abrirse la escritura, para saber cómo se cierra una letra (F5, P6). */
+export const COMO_SE_CIERRA =
+  'Marque los puntos uno por uno; la letra se cierra 3 segundos después de soltar.';
+
 /** Conecta el dispositivo con un clic y espera a que quede listo. */
 export async function conectarDispositivo(usuario: Usuario) {
   await usuario.click(screen.getByRole('button', { name: NOMBRE_BOTON_CONECTAR }));
   await screen.findByText(/^Dispositivo listo\./, {}, ESPERA);
+  await pasarVentana();
 }
 
 /** Máscaras del módulo 1 escritas a mano, en orden de enseñanza (a–j). */
@@ -72,7 +153,7 @@ export async function presentarLetras(usuario: Usuario, cuantas: number, desde =
   for (let i = 0; i < cuantas; i += 1) {
     if (i > 0) await usuario.click(screen.getByRole('button', { name: 'Siguiente letra' }));
     await usuario.click(screen.getByRole('button', { name: 'Presentar la letra' }));
-    await screen.findByText(new RegExp(`^Letra ${desde + i} de \\d+\\. Toque`), {}, ESPERA);
+    await esperarTexto(new RegExp(`^Letra ${desde + i} de \\d+\\. Toque`));
   }
 }
 
@@ -95,7 +176,7 @@ export async function presentarLetrasConfirmando(
     if (n > 1) await usuario.click(screen.getByRole('button', { name: 'Siguiente letra' }));
     await usuario.click(screen.getByRole('button', { name: 'Presentar la letra' }));
     falso.emitir({ t: 'ack', id: (await esperarOrdenCell(falso, n)).id, ms: 5 });
-    await screen.findByText(new RegExp(`^Letra ${n} de \\d+\\. Toque`), {}, ESPERA);
+    await esperarTexto(new RegExp(`^Letra ${n} de \\d+\\. Toque`));
   }
 }
 

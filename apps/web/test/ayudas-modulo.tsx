@@ -4,7 +4,9 @@ import userEvent from '@testing-library/user-event';
 import { expect, vi } from 'vitest';
 import { App } from '../src/App';
 import {
+  CIERRE_MS,
   ESPERA,
+  adelantar,
   conectarDispositivo,
   emitirAcorde,
   puertoFalso,
@@ -33,9 +35,22 @@ export const boton = (nombre: string | RegExp) => screen.getByRole('button', { n
 export const escritura = () => within(screen.getByRole('region', { name: 'Escritura' }));
 export const hayAreaDeEscritura = () => screen.queryByRole('application') !== null;
 export const celdas = (falso: Falso) => falso.recibidos.filter((m) => m.t === 'cell');
-export const escribir = (falso: Falso, mascaras: readonly number[]) =>
-  mascaras.forEach((m) => emitirAcorde(falso, m));
-export const pausa = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Espera a que la letra marcada con los botones se cierre sola y su resultado llegue a la región. */
+export async function cerrarLetra() {
+  await adelantar(0); // llega lo que envió el dispositivo
+  await adelantar(CIERRE_MS + 100);
+}
+
+/** Escribe cada letra con los botones, una tras otra. Necesita `usarRelojSimulado`. */
+export async function escribir(falso: Falso, mascaras: readonly number[]) {
+  for (const mascara of mascaras) {
+    emitirAcorde(falso, mascara);
+    await cerrarLetra();
+  }
+}
+export const pausa = (ms: number): Promise<unknown> =>
+  vi.isFakeTimers() ? adelantar(ms) : new Promise((r) => setTimeout(r, ms));
 
 /** Espera a que la región en vivo diga exactamente `texto`. */
 export const esperarAnuncio = (texto: string) =>

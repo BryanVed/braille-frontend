@@ -1,4 +1,11 @@
-import { espejo, mascaraAPuntos, type Mascara, type Punto } from './celda';
+import {
+  CELDA_VACIA,
+  describirPuntos,
+  espejo,
+  mascaraAPuntos,
+  type Mascara,
+  type Punto,
+} from './celda';
 import { nombreConArticulo, signoPorMascara, type Signo } from './tabla';
 
 /**
@@ -38,6 +45,14 @@ export function evaluar(esperada: Mascara, recibida: Mascara): Evaluacion {
   return { ...base, tipo: 'mixto' };
 }
 
+/** Confirma lo que se marcó: la letra o, si no es ninguna, los puntos (RF-11). */
+function describirRecibida({ recibida, signoRecibido }: Evaluacion): string {
+  if (signoRecibido) return `Escribió ${nombreConArticulo(signoRecibido)}. `;
+  if (recibida === CELDA_VACIA) return '';
+  const puntos = describirPuntos(recibida);
+  return `Marcó ${puntos.startsWith('puntos') ? 'los' : 'el'} ${puntos}. `;
+}
+
 function lista(puntos: readonly Punto[]): string {
   if (puntos.length === 1) return `${puntos[0]}`;
   return `${puntos.slice(0, -1).join(', ')} y ${puntos.at(-1)}`;
@@ -54,8 +69,8 @@ function frasePuntos(verboSingular: string, verboPlural: string, puntos: readonl
  * Ejemplo: "Escribió la efe. Es la de, pero invertida."
  */
 export function describirEvaluacion(evaluacion: Evaluacion, esperado: Signo): string {
-  const { tipo, faltantes, sobrantes, signoRecibido } = evaluacion;
-  const escribio = signoRecibido ? `Escribió ${nombreConArticulo(signoRecibido)}. ` : '';
+  const { tipo, faltantes, sobrantes } = evaluacion;
+  const escribio = describirRecibida(evaluacion);
 
   switch (tipo) {
     case 'acierto':
