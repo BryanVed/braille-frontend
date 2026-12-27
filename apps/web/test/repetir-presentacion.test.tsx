@@ -8,13 +8,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
 import {
   ESPERA,
-  MASCARAS_A_J,
   NOMBRE_BOTON_RECONECTAR,
+  MASCARAS_A_J,
   completarLectura,
   conectarDispositivo,
+  emitirAcorde,
+  presionarPunto,
   puertoFalso,
   registrarCadaAnuncio,
   simularSerial,
+  soltarPunto,
 } from './ayudas';
 
 // Hasta terminar la lectura del módulo no hay escritura (RF-48): estas pruebas la recorren antes.
@@ -66,8 +69,8 @@ async function presentar(usuario: ReturnType<typeof userEvent.setup>, anuncios: 
 
 /** Escribe un acorde con los pulsadores del dispositivo. */
 function escribirConPulsadores(falso: Falso, puntos: number[]) {
-  puntos.forEach((p) => falso.presionarPunto(p));
-  puntos.forEach((p) => falso.soltarPunto(p));
+  puntos.forEach((p) => presionarPunto(falso, p));
+  puntos.forEach((p) => soltarPunto(falso, p));
 }
 
 describe('RF-07: repetir desde la pantalla', () => {
@@ -168,7 +171,7 @@ describe('RF-07: tecla Repetir del dispositivo', () => {
   it('tras cambiar de módulo, repite la instrucción del módulo nuevo', async () => {
     const { usuario, falso } = await montar();
     await completarLectura(usuario);
-    MASCARAS_A_J.forEach((m) => falso.emitir({ t: 'chord', m }));
+    MASCARAS_A_J.forEach((m) => emitirAcorde(falso, m));
     await screen.findByText(/Se abrió el módulo 2/, {}, ESPERA);
     await esperarCell(falso, 20); // 10 presentaciones y 10 ecos
     await usuario.click(screen.getByRole('button', { name: /^Módulo 2/ }));

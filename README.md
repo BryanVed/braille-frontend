@@ -67,7 +67,8 @@ Para un solo paquete: `pnpm --filter @braille/core test`.
    J, K, L (puntos 4, 5, 6); el acorde se confirma al soltar todas las teclas. También sirve la
    celda virtual.
 3. **Con dispositivo:** cargar el firmware (`firmware/README.md`), **cerrar el monitor serie** de
-   PlatformIO y usar "Conectar dispositivo por USB".
+   PlatformIO y usar "Conectar dispositivo por USB". Los seis botones van en pizarra (en espejo): la a
+   se marca arriba a la derecha. En "Ajustes" se cambia a directa.
 4. **Con lector de pantalla:** seguir `docs/PRUEBAS-NVDA.md`.
 
 La región de anuncios es ARIA _live_: con NVDA o JAWS activos, los mensajes se leen con la voz del

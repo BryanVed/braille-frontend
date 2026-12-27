@@ -47,11 +47,15 @@ export interface DispositivoBraille {
   mostrarCelda(mascara: Mascara): Promise<void>;
   /** Baja todos los puntos. */
   limpiar(): Promise<void>;
-  /** Acorde completo escrito por la persona (se emite al soltar todas las teclas). */
+  /**
+   * Acorde completo escrito por la persona (se emite al soltar todas las teclas). Es lo que reporta
+   * la placa: el bit de cada botón según su cableado. Qué punto marca cada uno depende de la
+   * orientación, que resuelve la interfaz (RF-13).
+   */
   onAcorde(cb: (mascara: Mascara) => void): Cancelar;
   /**
-   * Teclas de puntos del dispositivo mientras se escribe un acorde. Al terminar (con el acorde
-   * completo o al perder la conexión) se emite `SIN_ACORDE`.
+   * Teclas de puntos del dispositivo mientras se escribe un acorde, también según su cableado. Al
+   * terminar (con el acorde completo o al perder la conexión) se emite `SIN_ACORDE`.
    */
   onAcordeEnCurso(cb: (estado: AcordeEnCurso) => void): Cancelar;
   onTecla(cb: (tecla: TeclaControl) => void): Cancelar;

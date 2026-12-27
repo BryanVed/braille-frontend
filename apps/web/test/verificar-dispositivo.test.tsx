@@ -71,7 +71,9 @@ describe('RF-34: al entrar', () => {
 
     expect(screen.queryByRole('button', { name: NOMBRE_BOTON_CONECTAR })).toBeNull();
     expect(hayPractica()).toBe(false);
-    expect(screen.queryByText(/celda virtual/i)).toBeNull();
+    // «Ajustes» la nombra (RF-13), pero no está ni se ofrece como alternativa.
+    expect(screen.queryByRole('region', { name: 'Celda virtual' })).toBeNull();
+    expect(screen.getByRole('status').textContent).not.toMatch(/celda virtual/i);
   });
 
   it('con el dispositivo listo aparece la práctica y se anuncia', async () => {

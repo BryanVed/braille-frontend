@@ -9,6 +9,7 @@ import { App } from '../src/App';
 import {
   ESPERA,
   conectarDispositivo,
+  emitirAcorde,
   esperarOrdenCell,
   presentarLetrasConfirmando,
   puertoFalso,
@@ -80,7 +81,7 @@ describe('RF-02: reinicio durante una orden a la celda', () => {
   it('el eco de lo escrito tampoco anuncia una falla', async () => {
     const { falso, anuncios } = await montar({ enEscritura: true });
 
-    falso.emitir({ t: 'chord', m: 2 });
+    emitirAcorde(falso, 2);
     await screen.findByText(/Intente de nuevo/, {}, ESPERA);
     await esperarMovimiento(falso);
     falso.reiniciar();

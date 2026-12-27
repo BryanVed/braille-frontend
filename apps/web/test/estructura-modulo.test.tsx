@@ -129,7 +129,7 @@ describe('RF-48: la lectura abre la escritura', () => {
 
     const texto =
       'Letra 10 de 10. Toque la celda. Esta es la jota. Su forma: codo hacia abajo, a la derecha. ' +
-      'Se abrió la escritura. Escriba la a.';
+      'Se abrió la escritura. Los botones van en espejo, como en la pizarra. Escriba la a.';
     await esperarAnuncio(texto);
     await pausa(200);
     expect(anuncios).toEqual([texto]);
@@ -163,7 +163,8 @@ describe('RF-48: la lectura abre la escritura', () => {
     for (let i = 0; i < 5; i += 1) await usuario.click(boton(SIGUIENTE));
     await usuario.click(boton(PRESENTAR));
     await esperarAnuncio(
-      'Letra 5 de 10. Toque la celda. Esta es la e. Se abrió la escritura. Escriba la a.',
+      'Letra 5 de 10. Toque la celda. Esta es la e. Se abrió la escritura. ' +
+        'Los botones van en espejo, como en la pizarra. Escriba la a.',
     );
   });
 
@@ -270,7 +271,8 @@ describe('RF-48: escritura y aprobación', () => {
     await usuario.click(boton(SIGUIENTE));
     await usuario.click(boton(PRESENTAR));
     await esperarAnuncio(
-      'Letra 7 de 7. Toque la celda. Esta es la uve doble. Se abrió la escritura. Escriba la u.',
+      'Letra 7 de 7. Toque la celda. Esta es la uve doble. Se abrió la escritura. ' +
+        'Los botones van en espejo, como en la pizarra. Escriba la u.',
     );
 
     escribir(falso, MASCARAS_MODULO_3.slice(0, 6));

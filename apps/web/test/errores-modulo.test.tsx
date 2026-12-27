@@ -6,16 +6,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
 import {
   ESPERA,
-  MASCARAS_A_J,
   NOMBRE_BOTON_RECONECTAR,
+  MASCARAS_A_J,
   completarLectura,
   conectarDispositivo,
   esperarOrdenCell,
   presentarLetras,
   presentarLetrasConfirmando,
+  presionarPunto,
   puertoFalso,
   registrarAnuncios,
   simularSerial,
+  soltarPunto,
 } from './ayudas';
 import {
   MASCARAS_K_T,
@@ -176,20 +178,20 @@ describe('RF-48: acordes y órdenes que cruzan un cambio de fase', () => {
   it('un acorde empezado durante la lectura no cuenta al soltarlo con la escritura abierta', async () => {
     const { usuario, falso, anuncios } = await montar();
     await presentarLetras(usuario, 9);
-    falso.presionarPunto(1); // un dedo apoyado mientras se lee
+    presionarPunto(falso, 1); // un dedo apoyado mientras se lee
     await usuario.click(boton(SIGUIENTE));
     await usuario.click(boton(PRESENTAR));
     await screen.findByRole('application', {}, ESPERA);
 
-    falso.soltarPunto(1);
+    soltarPunto(falso, 1);
 
     await pausa(200);
     expect(anuncios.filter((a) => /Correcto/.test(a))).toEqual([]);
     expect(escritura().getByText('Faltan 10 letras por escribir.')).toBeTruthy();
     expect(celdas(falso)).toHaveLength(10);
 
-    falso.presionarPunto(1);
-    falso.soltarPunto(1);
+    presionarPunto(falso, 1);
+    soltarPunto(falso, 1);
     await esperarAnuncio('Correcto: la a. Ahora escriba la be.');
   });
 
@@ -199,12 +201,12 @@ describe('RF-48: acordes y órdenes que cruzan un cambio de fase', () => {
     escribir(falso, MASCARAS_A_J);
     await esperarAnuncio('Correcto: la jota. Módulo 1 aprobado. Se abrió el módulo 2, Serie 2.');
     await usuario.click(boton(/^Módulo 2/));
-    falso.presionarPunto(1);
+    presionarPunto(falso, 1);
     await usuario.click(boton(/^Módulo 1/));
     await esperarAnuncio('Módulo 1, Serie 1: de la a a la jota. Escriba la a.');
     anuncios.length = 0;
 
-    falso.soltarPunto(1);
+    soltarPunto(falso, 1);
 
     await pausa(200);
     expect(anuncios).toEqual([]);
@@ -266,11 +268,11 @@ describe('RF-48: la letra dictada cambia con pulsadores presionados', () => {
   type Falso = Awaited<ReturnType<typeof montar>>['falso'];
   /** Presiona y espera a que la app lo sepa: así el cambio de letra llega después. */
   async function presionar(falso: Falso, ...puntos: number[]) {
-    puntos.forEach((p) => falso.presionarPunto(p));
+    puntos.forEach((p) => presionarPunto(falso, p));
     await screen.findByText(/^Escribiendo con el dispositivo:/, {}, ESPERA);
   }
   async function soltar(falso: Falso, ...puntos: number[]) {
-    puntos.forEach((p) => falso.soltarPunto(p));
+    puntos.forEach((p) => soltarPunto(falso, p));
     await vi.waitFor(
       () => expect(screen.queryByText(/^Escribiendo con el dispositivo:/)).toBeNull(),
       ESPERA,
@@ -290,7 +292,9 @@ describe('RF-48: la letra dictada cambia con pulsadores presionados', () => {
 
     expect(anuncios).toEqual([]);
     expect(celdas(falso)).toHaveLength(11); // las diez presentadas y el eco del error
-    expect(escritura().getByText(/^Último acorde con el dispositivo: punto 2/)).toBeTruthy();
+    expect(
+      escritura().getByText(/^Último acorde con el dispositivo, en pizarra: punto 2/),
+    ).toBeTruthy();
     expect(escritura().getByText('Faltan 10 letras por escribir.')).toBeTruthy();
     expect(listaDeLetras().value).toBe('c');
     expect(document.activeElement).toBe(listaDeLetras());

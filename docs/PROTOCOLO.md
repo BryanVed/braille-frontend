@@ -34,6 +34,10 @@ ejecutable de su comportamiento.
 
   Ejemplo: la c (puntos 1 y 4) es 1 + 8 = **9**; la d (puntos 1, 4 y 5) es 1 + 8 + 16 = **25**.
 
+- En `press` y `chord`, el bit (i − 1) es **el botón cableado como punto i**: 1, 2 y 3 en la columna
+  izquierda, de arriba abajo, y 4, 5 y 6 en la derecha. Qué punto marca cada botón depende de la
+  orientación, pizarra (en espejo) o directa (sin espejo), y lo decide la app (RF-13, ADR-0005). El
+  firmware no conoce la orientación.
 - El firmware **no sabe qué letra es cada máscara**: solo mueve puntos y reporta pulsaciones.
   Toda la lógica Braille vive en `packages/braille-core`.
 
@@ -50,16 +54,16 @@ ejecutable de su comportamiento.
 
 ### Dispositivo → app
 
-| `t`     | Campos                      | Ejemplo                                                                            | Cuándo se envía                                                                                                       |
-| ------- | --------------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `boot`  | `fw`                        | `{"t":"boot","fw":"0.1.0"}`                                                        | Al terminar `setup()`, en cada arranque o reinicio                                                                    |
-| `info`  | `id`, `proto`, `fw`, `keys` | `{"t":"info","id":1,"proto":1,"fw":"0.1.0","keys":["space","back","repeat","ok"]}` | En respuesta a `hello`; `keys` lista las teclas de control que existen físicamente                                    |
-| `ack`   | `id`, `ms` (opcional)       | `{"t":"ack","id":7,"ms":420}`                                                      | Al terminar un `cell` o `clear`; `ms` = duración real de la actuación                                                 |
-| `chord` | `m` (1–63)                  | `{"t":"chord","m":9}`                                                              | Al soltar **todas** las teclas de puntos; `m` = puntos presionados a la vez tras la última pulsación (§ 4, Escritura) |
-| `press` | `p` (1–63), `m` (1–63)      | `{"t":"press","p":1,"m":9}`                                                        | Al cambiar las teclas de puntos presionadas, salvo al soltar la última; `p` = presionadas, `m` = acorde en curso      |
-| `key`   | `k`                         | `{"t":"key","k":"space"}`                                                          | Al soltar una tecla de control (`space`, `back`, `repeat`, `ok`)                                                      |
-| `pong`  | `id`                        | `{"t":"pong","id":9}`                                                              | En respuesta a `ping`                                                                                                 |
-| `err`   | `id` (opcional), `code`     | `{"t":"err","id":7,"code":"SERVO_TIMEOUT"}`                                        | Cuando un comando no se pudo cumplir                                                                                  |
+| `t`     | Campos                      | Ejemplo                                                                            | Cuándo se envía                                                                                                        |
+| ------- | --------------------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `boot`  | `fw`                        | `{"t":"boot","fw":"0.1.0"}`                                                        | Al terminar `setup()`, en cada arranque o reinicio                                                                     |
+| `info`  | `id`, `proto`, `fw`, `keys` | `{"t":"info","id":1,"proto":1,"fw":"0.1.0","keys":["space","back","repeat","ok"]}` | En respuesta a `hello`; `keys` lista las teclas de control que existen físicamente                                     |
+| `ack`   | `id`, `ms` (opcional)       | `{"t":"ack","id":7,"ms":420}`                                                      | Al terminar un `cell` o `clear`; `ms` = duración real de la actuación                                                  |
+| `chord` | `m` (1–63)                  | `{"t":"chord","m":9}`                                                              | Al soltar **todas** las teclas de puntos; `m` = botones presionados a la vez tras la última pulsación (§ 4, Escritura) |
+| `press` | `p` (1–63), `m` (1–63)      | `{"t":"press","p":1,"m":9}`                                                        | Al cambiar las teclas de puntos presionadas, salvo al soltar la última; `p` = presionadas, `m` = acorde en curso       |
+| `key`   | `k`                         | `{"t":"key","k":"space"}`                                                          | Al soltar una tecla de control (`space`, `back`, `repeat`, `ok`)                                                       |
+| `pong`  | `id`                        | `{"t":"pong","id":9}`                                                              | En respuesta a `ping`                                                                                                  |
+| `err`   | `id` (opcional), `code`     | `{"t":"err","id":7,"code":"SERVO_TIMEOUT"}`                                        | Cuando un comando no se pudo cumplir                                                                                   |
 
 Códigos de error definidos: `SERVO_TIMEOUT`, `BUSY` (llegó un `cell`/`clear` mientras otro estaba en
 curso), `BAD_MESSAGE` (JSON inválido o campos faltantes), `UNKNOWN_TYPE`.
@@ -97,9 +101,10 @@ anterior fallara: su `ack` llega cuando termine (§ 5, Confirmación lenta).
    para dibujar el acorde mientras se escribe.
 4. Cuando **todas** las teclas de puntos están sueltas, firmware → `chord` con ese acorde (sin
    `press` final).
-5. La app evalúa con `braille-core` y da la retroalimentación.
-6. La app envía `cell` con ese acorde para que la persona toque lo que escribió. No espera el `ack`
-   para dar la retroalimentación del paso 5.
+5. La app traduce los botones a puntos según la orientación, evalúa con `braille-core` y da la
+   retroalimentación.
+6. La app envía `cell` con esos puntos, ya traducidos, para que la persona toque lo que escribió. No
+   espera el `ack` para dar la retroalimentación del paso 5.
 
 ### Reinicio con la conexión abierta
 
@@ -169,10 +174,11 @@ primer envío (ADR-0019):
 
 ## Historial
 
-| Fecha      | Versión      | Cambio                                                                                                    |
-| ---------- | ------------ | --------------------------------------------------------------------------------------------------------- |
-| 2026-09-27 | 1 (borrador) | Primera propuesta                                                                                         |
-| 2026-09-30 | 1 (borrador) | `chord`: una tecla soltada antes de presionar otra ya no cuenta                                           |
-| 2026-10-07 | 1 (borrador) | Nuevo mensaje `press`: el acorde en curso, para dibujarlo mientras se escribe                             |
-| 2026-12-25 | 1 (borrador) | Se describe qué hace la app ante un `boot` con la conexión abierta. Los mensajes no cambian               |
-| 2026-12-25 | 1 (borrador) | Confirmación lenta: ventana de 3 s, dos envíos y qué significa `BUSY` (ADR-0019). Los mensajes no cambian |
+| Fecha      | Versión      | Cambio                                                                                                              |
+| ---------- | ------------ | ------------------------------------------------------------------------------------------------------------------- |
+| 2026-09-27 | 1 (borrador) | Primera propuesta                                                                                                   |
+| 2026-09-30 | 1 (borrador) | `chord`: una tecla soltada antes de presionar otra ya no cuenta                                                     |
+| 2026-10-07 | 1 (borrador) | Nuevo mensaje `press`: el acorde en curso, para dibujarlo mientras se escribe                                       |
+| 2026-12-25 | 1 (borrador) | Se describe qué hace la app ante un `boot` con la conexión abierta. Los mensajes no cambian                         |
+| 2026-12-25 | 1 (borrador) | Confirmación lenta: ventana de 3 s, dos envíos y qué significa `BUSY` (ADR-0019). Los mensajes no cambian           |
+| 2026-12-27 | 1 (borrador) | Se aclara que `press` y `chord` reportan botones y que la app los traduce a puntos (RF-13). Los mensajes no cambian |

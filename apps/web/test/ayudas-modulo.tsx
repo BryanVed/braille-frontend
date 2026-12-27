@@ -6,6 +6,7 @@ import { App } from '../src/App';
 import {
   ESPERA,
   conectarDispositivo,
+  emitirAcorde,
   puertoFalso,
   registrarAnuncios,
   simularSerial,
@@ -33,7 +34,7 @@ export const escritura = () => within(screen.getByRole('region', { name: 'Escrit
 export const hayAreaDeEscritura = () => screen.queryByRole('application') !== null;
 export const celdas = (falso: Falso) => falso.recibidos.filter((m) => m.t === 'cell');
 export const escribir = (falso: Falso, mascaras: readonly number[]) =>
-  mascaras.forEach((m) => falso.emitir({ t: 'chord', m }));
+  mascaras.forEach((m) => emitirAcorde(falso, m));
 export const pausa = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Espera a que la región en vivo diga exactamente `texto`. */

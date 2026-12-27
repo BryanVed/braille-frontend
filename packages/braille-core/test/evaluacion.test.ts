@@ -49,7 +49,11 @@ describe('mensajes de retroalimentación', () => {
   });
 
   it('espejo nombra la letra que escribió', () => {
-    expect(mensaje('d', s('f').mascara)).toBe('Escribió la efe. Es la de en espejo.');
+    expect(mensaje('d', s('f').mascara)).toBe('Escribió la efe. Es la de, pero invertida.');
+  });
+
+  it('espejo sin letra reconocida no inventa una', () => {
+    expect(mensaje('a', 0b001000)).toBe('Es la a, pero invertida.');
   });
 
   it('faltante', () => {
