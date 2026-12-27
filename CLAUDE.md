@@ -25,7 +25,7 @@ archivo en el mismo PR. Lo personal va en CLAUDE.local.md (no versionado). -->
 ## Etapa actual: versión de prueba
 
 - Lo que hay hoy es una **versión de prueba**: una sola pantalla (`apps/web/src/App.tsx`) con
-  lectura (levantar un signo en la celda) y presentación de letras por su forma, organizadas en zonas (Aprender, Practicar y, solo en desarrollo, Herramientas de prueba), módulos por series en los que la lectura abre la escritura y el módulo se aprueba con un acierto por letra (RF-48, progreso solo en memoria), escritura por acordes,
+  lectura (levantar un signo en la celda) y presentación de letras por su forma, organizadas en zonas (Aprender, Practicar y, solo en desarrollo, Herramientas de prueba), módulos por series en los que la lectura abre la escritura y el módulo se aprueba con un acierto por letra (RF-48, progreso solo en memoria), escritura por acordes con los botones en pizarra o directa (RF-13),
   visor de la celda y conexión al ESP32 (el simulador solo existe con `pnpm dev` y en las pruebas). No hay rutas, ni cliente de la API, ni
   registro de progreso, ni PWA todavía.
 - Los PR de esta etapa llevan la etiqueta **`prototipo`** (también en `braille-backend`); las ramas
@@ -45,7 +45,7 @@ apps/web/                 @braille/web: Vite + React; App.tsx (pantalla única),
 └── src/narracion/        guion.ts (textos), narrador.ts (qué suena y qué espera), voz.ts (speechSynthesis),
                           preferencia.ts (modo guardado en el navegador)
 packages/
-├── braille-core/         @braille/core: celda.ts, tabla.ts (45 signos), modulos.ts, progreso.ts, traduccion.ts, evaluacion.ts, presentacion.ts
+├── braille-core/         @braille/core: celda.ts, tabla.ts (45 signos), modulos.ts, progreso.ts, traduccion.ts, evaluacion.ts, orientacion.ts, presentacion.ts
 │   └── test/             Pruebas, oráculo independiente (referencia.ts) y umbral de cobertura 80 %
 ├── protocol/             @braille/protocol: mensajes.ts (Zod), codec.ts (NDJSON), constantes.ts, ejemplos.ts
 └── device/               @braille/device: puerto.ts (DispositivoBraille), simulador.ts, web-serial.ts,
@@ -73,8 +73,8 @@ Los paquetes exportan su `src/index.ts` directamente (sin paso de compilación).
   dispositivo `listo`; sin él se anuncia qué revisar y a quién pedir ayuda. El simulador solo
   existe con `pnpm dev` y en las pruebas: `App` recibe `permitirSimulador`, por defecto
   `import.meta.env.DEV`. La celda virtual y la entrada de seis teclas (F D S = puntos 1 2 3;
-  J K L = puntos 4 5 6) son entradas con el dispositivo conectado. En el build de producción el
-  simulador sigue dentro del paquete, pero la interfaz no lo alcanza.
+  J K L = puntos 4 5 6) son entradas con el dispositivo conectado, siempre sin espejo. En el build de
+  producción el simulador sigue dentro del paquete, pero la interfaz no lo alcanza.
 
 ## Comandos (PowerShell, en la raíz)
 
@@ -129,6 +129,8 @@ cambio por terminado, correr esos cinco en ese orden.
 
 ## Protocolo app ↔ ESP32
 
+- `press` y `chord` traen botones según su cableado, no puntos: `App.tsx` los traduce una sola vez con
+  `puntosDeBotones` según la orientación (RF-13). `braille-core`, el visor y el eco reciben puntos.
 - La fuente de verdad es `docs/PROTOCOLO.md` (versión 1): leerlo antes de tocar
   `packages/protocol`, `packages/device` o `firmware/`.
 - NDJSON a 115200 baudios (8N1). App → dispositivo: `hello`, `cell`, `clear`, `ping`. Dispositivo →
@@ -186,7 +188,7 @@ contrato con el dispositivo exigen un ADR para resolverse.
 | ------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
 | Gestor de paquetes  | npm (`npm run …`)                                                                | pnpm (`npm` no se usa)                                                                 |
 | Narración           | Dos modos equivalentes con un guion central (ADR-0014, RF-18)                    | Los dos modos; la elección se guarda solo en el navegador, sin perfil ni sesión guiada |
-| Escritura           | Modos formación/simultáneo y orientación pizarra/directa (sin espejo) (ADR-0005) | Solo acorde simultáneo; sin modos ni orientaciones                                     |
+| Escritura           | Modos formación/simultáneo y orientación pizarra/directa (sin espejo) (ADR-0005) | Las dos orientaciones, sin guardar (RF-13); solo acorde simultáneo, hasta RF-11        |
 | Cliente de la API   | `shared/api` con tipos de `npm run api:types`                                    | No existe                                                                              |
 | Pruebas de interfaz | Testing Library + axe; dispositivo falso en `src/test/`                          | Testing Library + axe en `apps/web/test/`; doble en `@braille/device/pruebas`          |
 | Comandos            | `test:watch`, `api:types`, `preview` en la raíz                                  | No existen en la raíz                                                                  |

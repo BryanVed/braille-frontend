@@ -6,6 +6,7 @@ import { App } from '../src/App';
 import {
   ESPERA,
   conectarDispositivo,
+  emitirAcorde,
   esperarOrdenCell,
   presentarLetrasConfirmando,
   puertoFalso,
@@ -145,7 +146,7 @@ describe('RF-04: retroalimentación al escribir', () => {
     // El `ack` del eco se envía a mano: la retroalimentación tiene que salir antes.
     const { falso, anuncios } = await montarYConectar({ responderAck: false }, usuario, true);
 
-    falso.emitir({ t: 'chord', m: 2 }); // la letra pedida es la a (punto 1): se escribe mal
+    emitirAcorde(falso, 2); // la letra pedida es la a (punto 1): se escribe mal
     await screen.findByText(/Intente de nuevo/, {}, ESPERA);
 
     const eco = await esperarOrdenCell(falso, 1);

@@ -104,3 +104,25 @@ export async function completarLectura(usuario: Usuario) {
   await presentarLetras(usuario, 10);
   await screen.findByRole('application', {}, ESPERA);
 }
+
+/**
+ * Pulsador que marca cada punto en pizarra, la orientación con que abre el sitio (RF-13). Los
+ * pulsadores se numeran por su cableado: 1, 2 y 3 en la columna izquierda, y 4, 5 y 6 en la derecha.
+ * Está escrito a mano para no comprobar la traducción con ella misma.
+ */
+const PULSADOR_EN_PIZARRA = [4, 5, 6, 1, 2, 3];
+const pulsadorDe = (punto: number) => PULSADOR_EN_PIZARRA[punto - 1]!;
+
+/** Presiona el pulsador de ese punto, con el sitio en pizarra. */
+export const presionarPunto = (falso: FirmwareFalso, punto: number) =>
+  falso.presionarPunto(pulsadorDe(punto));
+export const soltarPunto = (falso: FirmwareFalso, punto: number) =>
+  falso.soltarPunto(pulsadorDe(punto));
+
+/** Escribe de una vez los puntos de `mascara`, con el sitio en pizarra y sin `press` previo. */
+export function emitirAcorde(falso: FirmwareFalso, mascara: number) {
+  const pulsadores = [1, 2, 3, 4, 5, 6]
+    .filter((punto) => mascara & (1 << (punto - 1)))
+    .map(pulsadorDe);
+  falso.emitir({ t: 'chord', m: pulsadores.reduce((m, p) => m | (1 << (p - 1)), 0) });
+}

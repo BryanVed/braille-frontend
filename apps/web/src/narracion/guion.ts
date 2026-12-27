@@ -17,6 +17,7 @@ import {
   signoPorMascara,
   type Mascara,
   type Modulo,
+  type Orientacion,
   type Progreso,
   type Signo,
 } from '@braille/core';
@@ -53,6 +54,23 @@ export const SIN_VOZ_EN_ESPANOL =
   'Este navegador no tiene una voz en español. Puede continuar con su lector de pantalla. Para seguir, active Usar mi lector de pantalla';
 export const FALLO_LA_VOZ =
   'La voz del sitio no funcionó. Active «Usar la voz del sitio» para intentarlo otra vez, o «Usar mi lector de pantalla».';
+
+// ───────────────────────── orientación de los botones ─────────────────────────
+
+export const NOTA_ORIENTACION =
+  'Ajuste provisional: cuando haya cuentas, lo elegirá el tutor. El teclado y la celda virtual siempre van sin espejo.';
+const ORIENTACION_ELEGIDA: Record<Orientacion, string> = {
+  pizarra:
+    'Listo. Los botones van en espejo, como en la pizarra: los puntos 1, 2 y 3 se marcan con los de la derecha, y los puntos 4, 5 y 6, con los de la izquierda.',
+  directa:
+    'Listo. Los botones van sin espejo, en el mismo orden que la celda: los puntos 1, 2 y 3 se marcan con los de la izquierda, y los puntos 4, 5 y 6, con los de la derecha.',
+};
+export const orientacionElegida = (orientacion: Orientacion) => ORIENTACION_ELEGIDA[orientacion];
+/** Solo dice cuál rige: la explicación completa es del módulo 0 (RF-44). */
+const ORIENTACION_QUE_RIGE: Record<Orientacion, string> = {
+  pizarra: 'Los botones van en espejo, como en la pizarra.',
+  directa: 'Los botones están en el mismo orden que la celda.',
+};
 
 // ───────────────────────── conexión del dispositivo ─────────────────────────
 
@@ -128,19 +146,21 @@ export const NOTA_PRESENTACION =
 
 /**
  * Presentación de una letra (RF-06), con lo que cambia en el módulo: `antes` y `despues` son la
- * situación sin esa letra presentada y con ella.
+ * situación sin esa letra presentada y con ella. Al abrirse la escritura dice qué orientación de los
+ * botones rige (RF-13).
  */
 export function presentacion(
   letra: Signo,
   antes: SituacionDelEjercicio,
   despues: SituacionDelEjercicio,
+  orientacion: Orientacion,
 ): string {
   const letras = letrasDeModulo(despues.modulo);
   const posicion = letras.indexOf(letra) + 1;
   const abierta = escrituraHabilitada(despues.progreso, despues.modulo);
   let fase = '';
   if (abierta && !escrituraHabilitada(antes.progreso, antes.modulo)) {
-    fase = ` Se abrió la escritura. ${instruccion(despues)}`;
+    fase = ` Se abrió la escritura. ${ORIENTACION_QUE_RIGE[orientacion]} ${instruccion(despues)}`;
   } else if (!abierta && posicion === letras.length) {
     fase = ` ${porPresentar(despues)}`;
   }
@@ -201,8 +221,9 @@ export function acordeEnCurso({ presionados, acorde }: AcordeEnCurso, origen: Or
 
 export const marcandoEnCeldaVirtual = (mascara: Mascara) =>
   `Marcando en la celda virtual: ${describirPuntos(mascara)}.`;
-export const ultimoAcorde = (mascara: Mascara, origen: OrigenAcorde) =>
-  `Último acorde ${TEXTO_ORIGEN[origen]}: ${puntosYSigno(mascara)}`;
+/** La orientación solo se dice con los botones: el teclado y la celda virtual son siempre directos. */
+export const ultimoAcorde = (mascara: Mascara, origen: OrigenAcorde, orientacion: Orientacion) =>
+  `Último acorde ${TEXTO_ORIGEN[origen]}${origen === 'dispositivo' ? `, en ${orientacion}` : ''}: ${puntosYSigno(mascara)}`;
 
 // ───────────────────────── celda de lectura ─────────────────────────
 

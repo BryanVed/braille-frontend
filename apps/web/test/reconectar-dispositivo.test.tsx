@@ -5,11 +5,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
 import {
   ESPERA,
-  MASCARAS_A_J,
   NOMBRE_BOTON_RECONECTAR,
+  MASCARAS_A_J,
   completarLectura,
   conectarDispositivo,
+  emitirAcorde,
   presentarLetras,
+  presionarPunto,
   puertoFalso,
   registrarAnuncios,
   simularSerial,
@@ -81,7 +83,7 @@ describe('RF-02: aviso de desconexión', () => {
     render(<App />);
     await conectarDispositivo(usuario);
     await completarLectura(usuario);
-    falso.presionarPunto(1);
+    presionarPunto(falso, 1);
     await screen.findByText(/^Escribiendo con el dispositivo/);
 
     falso.desconectarCable();
@@ -99,7 +101,7 @@ describe('RF-02: reconectar', () => {
     render(<App />);
     await conectarDispositivo(usuario);
     await completarLectura(usuario);
-    MASCARAS_A_J.forEach((m) => falso.emitir({ t: 'chord', m }));
+    MASCARAS_A_J.forEach((m) => emitirAcorde(falso, m));
     await screen.findByText(/Se abrió el módulo 2/, {}, ESPERA);
     await usuario.click(screen.getByRole('button', { name: /^Módulo 2/ }));
     await presentarLetras(usuario, 10);

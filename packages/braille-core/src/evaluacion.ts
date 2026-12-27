@@ -51,7 +51,7 @@ function frasePuntos(verboSingular: string, verboPlural: string, puntos: readonl
 
 /**
  * Mensaje breve en español para la retroalimentación por voz o ARIA live.
- * Ejemplo: "Escribió la efe: es la de en espejo."
+ * Ejemplo: "Escribió la efe. Es la de, pero invertida."
  */
 export function describirEvaluacion(evaluacion: Evaluacion, esperado: Signo): string {
   const { tipo, faltantes, sobrantes, signoRecibido } = evaluacion;
@@ -60,8 +60,9 @@ export function describirEvaluacion(evaluacion: Evaluacion, esperado: Signo): st
   switch (tipo) {
     case 'acierto':
       return `Correcto: ${nombreConArticulo(esperado)}.`;
+    // «Invertida» y no «en espejo»: en pizarra se escribe en espejo a propósito (RF-13, RF-15).
     case 'espejo':
-      return `${escribio}Es ${nombreConArticulo(esperado)} en espejo.`;
+      return `${escribio}Es ${nombreConArticulo(esperado)}, pero invertida.`;
     case 'faltante':
       return `${escribio}${frasePuntos('Falta', 'Faltan', faltantes)}.`;
     case 'sobrante':

@@ -11,10 +11,13 @@ import {
   ESPERA,
   NOMBRE_BOTON_CONECTAR,
   conectarDispositivo,
+  emitirAcorde,
   presentarLetrasConfirmando,
+  presionarPunto,
   puertoFalso,
   registrarCadaAnuncio,
   simularSerial,
+  soltarPunto,
 } from './ayudas';
 import { PRESENTAR, SIGUIENTE, boton, escritura, hayAreaDeEscritura, pausa } from './ayudas-modulo';
 
@@ -306,8 +309,8 @@ describe('RF-18: un roce de los pulsadores durante la presentación', () => {
     await usuario.click(boton(PRESENTAR));
     await esperarCelda(falso, A);
 
-    falso.presionarPunto(2);
-    falso.soltarPunto(2);
+    presionarPunto(falso, 2);
+    soltarPunto(falso, 2);
     await pausa(REPOSO_MS);
     expect(anuncios).toEqual([]);
     await confirmar(falso, A);
@@ -324,11 +327,11 @@ describe('RF-18: un roce de los pulsadores durante la presentación', () => {
     const { usuario, falso, anuncios } = await montar();
     await usuario.click(boton(PRESENTAR));
     await esperarCelda(falso, A);
-    falso.presionarPunto(2);
+    presionarPunto(falso, 2);
     await confirmar(falso, A);
     await esperarAnuncios(anuncios, [LETRA_A]);
 
-    falso.soltarPunto(2);
+    soltarPunto(falso, 2);
     await pausa(REPOSO_MS);
 
     expect(anuncios).toEqual([LETRA_A]);
@@ -339,7 +342,7 @@ describe('RF-18: un roce de los pulsadores durante la presentación', () => {
     await usuario.click(boton(PRESENTAR));
     await confirmarSinQueSuene(falso, A, /^En la celda: punto 1, la a\./);
 
-    falso.emitir({ t: 'chord', m: 2 });
+    emitirAcorde(falso, 2);
     await esperarAnuncios(anuncios, [LETRA_A]);
     await pausa(REPOSO_MS);
 
@@ -351,8 +354,8 @@ describe('RF-18: un roce de los pulsadores durante la presentación', () => {
     await usuario.click(boton(PRESENTAR));
     await esperarCelda(falso, 26); // la jota, la última que se presentó
 
-    falso.presionarPunto(1); // la letra que se pide escribir es la a
-    falso.soltarPunto(1);
+    presionarPunto(falso, 1); // la letra que se pide escribir es la a
+    soltarPunto(falso, 1);
     await pausa(REPOSO_MS);
     expect(anuncios).toEqual([]);
     await confirmar(falso, 26);
@@ -369,10 +372,10 @@ describe('RF-18: un roce de los pulsadores durante la presentación', () => {
     await usuario.click(boton('Repetir instrucción'));
     await esperarAnuncios(anuncios, ['Escriba la a.']);
 
-    falso.presionarPunto(1);
+    presionarPunto(falso, 1);
     await confirmar(falso, 26); // la celda se detiene con el dedo todavía apoyado
     await pausa(50);
-    falso.soltarPunto(1);
+    soltarPunto(falso, 1);
 
     await esperarAnuncios(anuncios, ['Escriba la a.', 'Correcto: la a. Ahora escriba la be.']);
   });
@@ -381,7 +384,7 @@ describe('RF-18: un roce de los pulsadores durante la presentación', () => {
     const { usuario, falso, anuncios } = await montar({ presentadas: 10 });
     await usuario.click(boton(PRESENTAR));
     await esperarCelda(falso, 26);
-    falso.presionarPunto(1);
+    presionarPunto(falso, 1);
 
     await usuario.click(boton('2'));
     await usuario.click(boton('Enviar celda'));
@@ -389,7 +392,7 @@ describe('RF-18: un roce de los pulsadores durante la presentación', () => {
     await confirmar(falso, 26);
     await confirmar(falso, 2);
     await pausa(REPOSO_MS);
-    falso.soltarPunto(1);
+    soltarPunto(falso, 1);
     await pausa(REPOSO_MS);
 
     expect(anuncios).toHaveLength(1);
@@ -402,8 +405,8 @@ describe('RF-18: un roce de los pulsadores durante la presentación', () => {
     await confirmar(falso, A);
     await esperarAnuncios(anuncios, [LETRA_A]);
 
-    falso.presionarPunto(2);
-    falso.soltarPunto(2);
+    presionarPunto(falso, 2);
+    soltarPunto(falso, 2);
 
     await vi.waitFor(() => expect(anuncios.at(-1)).toMatch(/^Todavía no se puede escribir\./));
   });
@@ -414,8 +417,8 @@ describe('RF-18: un roce de los pulsadores durante la presentación', () => {
     falso.emitir({ t: 'err', id: await esperarCelda(falso, A), code: 'SERVO_TIMEOUT' });
     await vi.waitFor(() => expect(anuncios[0]).toMatch(/^La celda no respondió:/), ESPERA);
 
-    falso.presionarPunto(2);
-    falso.soltarPunto(2);
+    presionarPunto(falso, 2);
+    soltarPunto(falso, 2);
 
     await vi.waitFor(() => expect(anuncios.at(-1)).toMatch(/^Todavía no se puede escribir\./));
   });
@@ -463,7 +466,7 @@ describe('RF-04: una invitación a tocar vale solo con la celda quieta', () => {
     await usuario.click(boton('Mostrar en la celda'));
     await esperarCelda(falso, A);
 
-    falso.emitir({ t: 'chord', m: 2 });
+    emitirAcorde(falso, 2);
     await vi.waitFor(() => expect(anuncios[0]).toMatch(/Intente de nuevo la a\.$/), ESPERA);
     await confirmar(falso, A);
     await pausa(REPOSO_MS);
