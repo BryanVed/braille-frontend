@@ -247,6 +247,119 @@ describe('RF-48: acordes y órdenes que cruzan un cambio de fase', () => {
   });
 });
 
+describe('RF-48: la letra dictada cambia con pulsadores presionados', () => {
+  const CONSIGNA_AL_ACERTAR = 'Correcto: la ce. Ahora escriba la de.';
+  const listaDeLetras = () =>
+    screen.getByRole<HTMLSelectElement>('combobox', { name: 'Letra que se dicta' });
+
+  /** Con la escritura abierta y un error ya escrito, para ver si cambia «lo último escrito». */
+  async function conAlgoEscrito() {
+    const contexto = await montar();
+    await completarLectura(contexto.usuario);
+    escribir(contexto.falso, [2]);
+    await screen.findByText(/Intente de nuevo la a\.$/, {}, ESPERA);
+    await vi.waitFor(() => expect(contexto.falso.celda).toBe(2), ESPERA); // el eco
+    contexto.anuncios.length = 0;
+    return contexto;
+  }
+
+  type Falso = Awaited<ReturnType<typeof montar>>['falso'];
+  /** Presiona y espera a que la app lo sepa: así el cambio de letra llega después. */
+  async function presionar(falso: Falso, ...puntos: number[]) {
+    puntos.forEach((p) => falso.presionarPunto(p));
+    await screen.findByText(/^Escribiendo con el dispositivo:/, {}, ESPERA);
+  }
+  async function soltar(falso: Falso, ...puntos: number[]) {
+    puntos.forEach((p) => falso.soltarPunto(p));
+    await vi.waitFor(
+      () => expect(screen.queryByText(/^Escribiendo con el dispositivo:/)).toBeNull(),
+      ESPERA,
+    );
+    await pausa(200);
+  }
+
+  it.each([
+    ['la respuesta a la letra anterior', [1]],
+    ['la respuesta a la letra nueva', [1, 4]],
+  ])('si se elige otra letra, %s se descarta en silencio', async (_caso, puntos) => {
+    const { usuario, falso, anuncios } = await conAlgoEscrito();
+    await presionar(falso, ...puntos);
+    await usuario.selectOptions(listaDeLetras(), 'c');
+
+    await soltar(falso, ...puntos);
+
+    expect(anuncios).toEqual([]);
+    expect(celdas(falso)).toHaveLength(11); // las diez presentadas y el eco del error
+    expect(escritura().getByText(/^Último acorde con el dispositivo: punto 2/)).toBeTruthy();
+    expect(escritura().getByText('Faltan 10 letras por escribir.')).toBeTruthy();
+    expect(listaDeLetras().value).toBe('c');
+    expect(document.activeElement).toBe(listaDeLetras());
+
+    await presionar(falso, 1, 4);
+    await soltar(falso, 1, 4);
+    await esperarAnuncio(CONSIGNA_AL_ACERTAR);
+  });
+
+  it('cuenta cuándo empezó el acorde, no cuándo se presionó el último punto', async () => {
+    const { usuario, falso, anuncios } = await conAlgoEscrito();
+    await presionar(falso, 1);
+    await usuario.selectOptions(listaDeLetras(), 'c');
+    await presionar(falso, 4);
+
+    await soltar(falso, 1, 4);
+
+    expect(anuncios).toEqual([]);
+    expect(celdas(falso)).toHaveLength(11);
+  });
+
+  it('si se vuelve a la letra inicial antes de soltar, el acorde vale', async () => {
+    const { usuario, falso } = await conAlgoEscrito();
+    await presionar(falso, 1);
+    await usuario.selectOptions(listaDeLetras(), 'c');
+    await usuario.selectOptions(listaDeLetras(), 'a');
+
+    await soltar(falso, 1);
+
+    await esperarAnuncio('Correcto: la a. Ahora escriba la be.');
+  });
+
+  it.each(['el teclado', 'la celda virtual'])(
+    'si un acierto con %s pasa a la letra siguiente, también se descarta',
+    async (entrada) => {
+      const { usuario, falso, anuncios } = await conAlgoEscrito();
+      await presionar(falso, 1);
+      if (entrada === 'el teclado') {
+        screen.getByRole('application').focus();
+        await usuario.keyboard('f');
+      } else {
+        const celdaVirtual = within(screen.getByRole('region', { name: 'Celda virtual' }));
+        await usuario.click(celdaVirtual.getByRole('button', { name: '1' }));
+        await usuario.click(boton('Enviar celda'));
+      }
+      await esperarAnuncio('Correcto: la a. Ahora escriba la be.');
+
+      await soltar(falso, 1);
+
+      expect(anuncios).toEqual(['Correcto: la a. Ahora escriba la be.']);
+      expect(celdas(falso)).toHaveLength(12); // solo se agrega el eco de la entrada de pantalla
+      expect(escritura().getByText('Faltan 9 letras por escribir.')).toBeTruthy();
+    },
+  );
+
+  it('el teclado sigue valiendo para la letra nueva aunque haya un dedo apoyado', async () => {
+    const { usuario, falso, anuncios } = await conAlgoEscrito();
+    await presionar(falso, 1);
+    await usuario.selectOptions(listaDeLetras(), 'c');
+    screen.getByRole('application').focus();
+    await usuario.keyboard('{f>}{j>}{/f}{/j}');
+    await esperarAnuncio(CONSIGNA_AL_ACERTAR);
+
+    await soltar(falso, 1);
+
+    expect(anuncios).toEqual([CONSIGNA_AL_ACERTAR]);
+  });
+});
+
 describe('RF-48: entradas de pantalla y avance parcial', () => {
   it('con el simulador, el teclado y la celda virtual cuentan como aciertos', async () => {
     const usuario = userEvent.setup();

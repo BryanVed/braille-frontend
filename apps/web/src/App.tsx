@@ -464,14 +464,15 @@ function Practica({
   );
 
   /**
-   * Módulo y fase en que se empezó a presionar el acorde de los pulsadores. Si cambian antes de
-   * soltarlo (un dedo apoyado mientras se lee la última letra), ese acorde no responde a la
-   * consigna actual. `cambiosDePresentacion` dice si entretanto se presentó una letra, y
-   * `duranteLetra`, si la voz del sitio la estaba diciendo.
+   * Módulo, fase y letra dictada cuando se empezó a presionar el acorde de los pulsadores. Si al
+   * soltarlo no son los mismos (un dedo apoyado mientras se lee la última letra, o se eligió otra
+   * para dictar), ese acorde no responde a la consigna actual. `cambiosDePresentacion` dice si
+   * entretanto se presentó una letra, y `duranteLetra`, si la voz del sitio la estaba diciendo.
    */
   const inicioAcordeRef = useRef<{
     modulo: Modulo;
     escrituraAbierta: boolean;
+    objetivo: Signo;
     cambiosDePresentacion: number;
     duranteLetra: boolean;
   } | null>(null);
@@ -481,10 +482,11 @@ function Practica({
       setPulsadores(enCurso);
       const pulsando = enCurso.acorde !== 0;
       if (pulsando && !pulsandoRef.current) {
-        const { modulo: actual, progreso: avance } = ejercicioRef.current;
+        const { modulo: actual, progreso: avance, objetivo: dictada } = ejercicioRef.current;
         inicioAcordeRef.current = {
           modulo: actual,
           escrituraAbierta: escrituraHabilitada(avance, actual),
+          objetivo: dictada,
           cambiosDePresentacion: cambiosDePresentacionRef.current,
           duranteLetra: narrador.diciendoPresentacion,
         };
@@ -517,6 +519,7 @@ function Practica({
       if (inicio && (inicio.modulo !== actual.modulo || inicio.escrituraAbierta !== abierta)) {
         return;
       }
+      if (inicio && inicio.objetivo !== actual.objetivo) return;
       ultimaActividadRef.current = 'instruccion';
       // Con la lectura sin terminar no se evalúa ni se mueve la celda, que se puede estar tocando.
       if (!abierta) {

@@ -1,6 +1,6 @@
 // RF-18: la persona elige cómo quiere oír el sitio, la voz propia o su lector de pantalla, y nunca
 // suenan los dos. Los nombres E, V, P y C son los de los casos aprobados; los de `voz.test.tsx` y
-// `narrador.test.tsx` prueban lo mismo sin la interfaz. Cómo suena de verdad: N-33 a N-46.
+// `narrador.test.tsx` prueban lo mismo sin la interfaz. Cómo suena de verdad: N-33 a N-47.
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
@@ -735,6 +735,59 @@ describe('RF-18: elegir la letra que se dicta', () => {
     await vi.waitFor(() => expect(sintesis.sonando).toBe('Escriba la ce.'), ESPERA);
     falso.emitir({ t: 'chord', m: 9 });
     await vi.waitFor(() => expect(sintesis.sonando).toMatch(/^Correcto: la ce\./), ESPERA);
+  });
+
+  describe('RF-48: con pulsadores presionados', () => {
+    const EN_CURSO = /^Escribiendo con el dispositivo:/;
+    /** Con la escritura abierta en la a y el punto 1 presionado. */
+    async function conElPunto1() {
+      const todo = await practicar('voz', 10);
+      todo.falso.presionarPunto(1);
+      await screen.findByText(EN_CURSO, {}, ESPERA);
+      return todo;
+    }
+    async function soltarElPunto1(falso: FirmwareFalso) {
+      falso.soltarPunto(1);
+      await vi.waitFor(() => expect(screen.queryByText(EN_CURSO)).toBeNull(), ESPERA);
+      await pausa(REPOSO_MS);
+    }
+
+    it('si se elige otra letra, soltarlos no corta la instrucción', async () => {
+      const { usuario, falso, sintesis, anuncios } = await conElPunto1();
+      await usuario.selectOptions(listaDeLetras(), 'c');
+      await esperarDichas(sintesis, ['Escriba la ce.']);
+      await soltarElPunto1(falso);
+
+      expect(sintesis.sonando).toBe('Escriba la ce.');
+      expect(sintesis.pedidas).toEqual(['Escriba la ce.']); // tampoco queda nada esperando
+      expect(anuncios).toEqual([]);
+      expect(celdas(falso)).toEqual([]);
+
+      falso.presionarPunto(1);
+      falso.presionarPunto(4);
+      falso.soltarPunto(1);
+      falso.soltarPunto(4);
+      await vi.waitFor(() => expect(sintesis.sonando).toMatch(/^Correcto: la ce\./), ESPERA);
+    });
+
+    it('si se vuelve a la letra inicial, el acorde vale', async () => {
+      const { usuario, falso, sintesis } = await conElPunto1();
+      await usuario.selectOptions(listaDeLetras(), 'c');
+      await usuario.selectOptions(listaDeLetras(), 'a');
+      await soltarElPunto1(falso);
+      expect(sintesis.sonando).toBe(RESULTADO);
+    });
+
+    it('si se acierta con el teclado, soltarlos no corta el resultado', async () => {
+      const { falso, sintesis } = await conElPunto1();
+      const area = screen.getByRole('application');
+      fireEvent.keyDown(area, { key: 'f', code: 'KeyF' });
+      fireEvent.keyUp(area, { key: 'f', code: 'KeyF' });
+      await esperarDichas(sintesis, [RESULTADO]);
+      await soltarElPunto1(falso);
+      expect(sintesis.sonando).toBe(RESULTADO);
+      expect(sintesis.pedidas).toEqual([RESULTADO]);
+    });
   });
 
   it('vale el modo que ya usa el narrador, aunque la pantalla no se haya actualizado', async () => {
