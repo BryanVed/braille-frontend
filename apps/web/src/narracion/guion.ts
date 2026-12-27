@@ -101,11 +101,14 @@ export interface VueltaDelDispositivo {
   botonesSinSoltar?: boolean;
 }
 
+export const soloListo = (esSimulador = false) =>
+  `${esSimulador ? 'Simulador' : 'Dispositivo'} listo.`;
+
 export function dispositivoListo(
   situacion: SituacionDelEjercicio,
   { esSimulador, puntosBorrados, botonesSinSoltar }: VueltaDelDispositivo = {},
 ): string {
-  const listo = `${esSimulador ? 'Simulador' : 'Dispositivo'} listo.`;
+  const listo = soloListo(esSimulador);
   if (!escrituraHabilitada(situacion.progreso, situacion.modulo)) {
     return `${listo} ${instruccion(situacion)}`;
   }
@@ -146,20 +149,27 @@ export function instruccion(situacion: SituacionDelEjercicio): string {
     : `Módulo ${modulo.numero}, ${modulo.nombre}. ${porPresentar(situacion)}`;
 }
 
-/** Se pide escribir con botones todavía presionados que no cuentan. */
-export const soltarYEscribir = ({ objetivo }: SituacionDelEjercicio) =>
-  `Suelte todos los botones y luego escriba ${nombreConArticulo(objetivo)}.`;
+/** Se pide escribir con botones o teclas todavía presionados que no cuentan. */
+export const soltarYEscribir = (
+  { objetivo }: SituacionDelEjercicio,
+  que: 'todos los botones' | 'todas las teclas' = 'todos los botones',
+) => `Suelte ${que} y luego escriba ${nombreConArticulo(objetivo)}.`;
 
-/** "Módulo 3, Últimas letras: de la u a la zeta, más la eñe y la uve doble. Faltan 7 letras…" */
-export function entradaAlModulo(situacion: SituacionDelEjercicio): string {
-  const { modulo, progreso } = situacion;
+/** "Módulo 3, Últimas letras: de la u a la zeta, más la eñe y la uve doble." */
+export function letrasDelModulo(modulo: Modulo): string {
   const [serie = [], ...otros] = modulo.tipo === 'nucleo' ? modulo.bloques : [];
   const rango = `de ${nombreConArticulo(serie[0]!)} a ${nombreConArticulo(serie.at(-1)!)}`;
   const resto = otros.map((bloque) => `, más ${enumerar(bloque)}`).join('');
+  return `Módulo ${modulo.numero}, ${modulo.nombre}: ${rango}${resto}.`;
+}
+
+/** Las letras del módulo y lo que hay que hacer ahora. */
+export function entradaAlModulo(situacion: SituacionDelEjercicio): string {
+  const { modulo, progreso } = situacion;
   const falta = escrituraHabilitada(progreso, modulo)
     ? instruccion(situacion)
     : porPresentar(situacion);
-  return `Módulo ${modulo.numero}, ${modulo.nombre}: ${rango}${resto}. ${falta}`;
+  return `${letrasDelModulo(modulo)} ${falta}`;
 }
 
 export const moduloNoDisponible = ({ numero, nombre }: Modulo) =>
@@ -236,8 +246,45 @@ export const aciertoQueAprueba = (
   modulo: Modulo,
   siguiente: Modulo | undefined,
 ) => `${evaluacion} ${aprobacion(modulo, siguiente)}`;
-export const error = (evaluacion: string, esperado: Signo) =>
-  `${evaluacion} Intente de nuevo ${nombreConArticulo(esperado)}.`;
+
+// ───────────────────────── comparar tras un error (RF-16) ─────────────────────────
+
+const ESPERE = ' y espere a que le pida escribir';
+/** Qué hay que hacer para volver a intentar, según con qué se escribió. */
+const PRIMER_GESTO: Record<OrigenAcorde, { que: string; espera: string }> = {
+  dispositivo: { que: 'presione cualquier botón de puntos', espera: ESPERE },
+  teclado: { que: 'presione cualquier tecla de puntos', espera: ESPERE },
+  // El punto queda marcado: no hay nada que esperar.
+  'celda virtual': { que: 'marque un punto en la celda virtual', espera: '' },
+};
+
+/** `orientacion`: la de los botones ahora. En pizarra, la celda y los botones no coinciden. */
+export function invitacionAComparar(
+  letra: Signo,
+  origen: OrigenAcorde,
+  orientacion: Orientacion,
+): string {
+  const { que, espera } = PRIMER_GESTO[origen];
+  const espejo =
+    origen === 'dispositivo' && orientacion === 'pizarra'
+      ? ' En la celda está como se lee; en los botones va en espejo.'
+      : '';
+  return `Esta es ${nombreConArticulo(letra)}. Toque la celda y compare.${espejo} Para intentarlo otra vez, ${que}${espera}.`;
+}
+
+export const falloLaLetraCorrecta = (letra: Signo, origen: OrigenAcorde, motivo: string) =>
+  `La celda no pudo mostrar ${nombreConArticulo(letra)}: ${motivo} Para intentarlo otra vez, ${PRIMER_GESTO[origen].que}.`;
+
+/** Se agrega a lo que se narra en lugar de la invitación: quien no la oyó no sabría cómo seguir. */
+export function comoVolverAIntentar(letra: Signo, origen: OrigenAcorde): string {
+  const { que, espera } = PRIMER_GESTO[origen];
+  return `Para intentar otra vez ${nombreConArticulo(letra)}, ${que}${espera}.`;
+}
+
+/** `consigna`: lo que hay que hacer ahora, escribir o soltar los botones. */
+export const noBajoAlReintentar = (motivo: string, consigna: string) =>
+  `La celda no confirmó que bajó: ${motivo} Puede escribir igual. ${consigna}`;
+export const NO_CONFIRMO_QUE_BAJO = 'La celda no confirmó que bajó. Puede seguir escribiendo.';
 
 const TEXTO_ORIGEN: Record<OrigenAcorde, string> = {
   teclado: 'con el teclado',
@@ -268,7 +315,6 @@ export const ultimoAcorde = (mascara: Mascara, origen: OrigenAcorde, orientacion
 // ───────────────────────── celda de lectura ─────────────────────────
 
 export const FALLO_DE_CELDA = 'La celda no respondió';
-export const FALLO_DEL_ECO = 'No se pudo levantar en la celda lo que escribió';
 export const PUNTOS_ABAJO = 'Todos los puntos están abajo.';
 export const NOTA_PUNTOS_SUELTOS =
   'Levante un solo punto, para reconocer su posición o revisar que cada servo sube y baja.';

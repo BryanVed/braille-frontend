@@ -19,6 +19,8 @@ export interface LectorSeisTeclas {
   teclaArriba(codigo: string): boolean;
   /** Olvida lo que se escribía. Las teclas que sigan presionadas se ignoran hasta soltarlas todas. */
   descartar(): void;
+  /** true si quedan presionadas teclas que se ignoran. */
+  readonly sinSoltar: boolean;
   reiniciar(): void;
 }
 
@@ -73,6 +75,9 @@ export function crearLectorSeisTeclas(
       ignoradas = presionadas.size > 0;
       acorde = 0;
       avisar();
+    },
+    get sinSoltar() {
+      return ignoradas;
     },
     reiniciar() {
       presionadas.clear();

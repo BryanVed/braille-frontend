@@ -118,6 +118,18 @@ describe('RF-18: prioridad con la voz del sitio', () => {
 });
 
 describe('RF-18: la conexión es lo más urgente', () => {
+  it('una consigna no reemplaza a un resultado que espera: sale después de él', () => {
+    const { narrador, dichas, empezar, terminar } = montar('voz');
+    narrador.narrar('Se desconectó.', CONEXION);
+    empezar();
+    narrador.narrar('Correcto.', RESULTADO);
+    narrador.narrar('Letra 1.');
+    narrador.narrar('Escriba la be.');
+    terminar();
+    terminar();
+    expect(dichas).toEqual(['Se desconectó.', 'Correcto.', 'Escriba la be.']);
+  });
+
   it('un resultado que llega durante el aviso espera a que termine', () => {
     const { narrador, dichas, terminar } = montar('voz');
     narrador.narrar('Se desconectó.', CONEXION);

@@ -15,7 +15,7 @@ afterEach(() => {
 describe('RF-18: guion en «usted»', () => {
   it.each([
     [guion.CELDA_VIRTUAL_VACIA, 'La celda está vacía: marque al menos un punto.'],
-    [guion.FALLO_DEL_ECO, 'No se pudo levantar en la celda lo que escribió'],
+    [guion.NO_CONFIRMO_QUE_BAJO, 'La celda no confirmó que bajó. Puede seguir escribiendo.'],
     [guion.SIN_PUNTOS_ESCRITOS, 'Todavía no ha presionado ningún punto.'],
     [
       guion.acordeEnCurso({ presionados: 1, acorde: 3 }, 'teclado'),
