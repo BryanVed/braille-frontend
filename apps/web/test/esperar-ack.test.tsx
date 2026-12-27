@@ -144,20 +144,21 @@ describe('RF-04: texto de la celda', () => {
 });
 
 describe('RF-04: retroalimentación al escribir', () => {
-  it('no espera al ack de la celda y no invita a tocar', async () => {
+  it('no espera al ack de la celda; solo la invitación a comparar lo espera', async () => {
     const usuario = userEvent.setup();
-    // El `ack` del eco se envía a mano: la retroalimentación tiene que salir antes.
+    // El `ack` de la letra correcta se envía a mano: el resultado tiene que salir antes.
     const { falso, anuncios } = await montarYConectar({ responderAck: false }, usuario, true);
 
     emitirAcorde(falso, 2); // la letra pedida es la a (punto 1): se escribe mal
     await cerrarLetra();
-    await screen.findByText(/Intente de nuevo/, {}, ESPERA);
+    await screen.findByText(/^Escribió el coma\./, {}, ESPERA);
 
-    const eco = await esperarOrdenCell(falso, 1);
-    expect(eco).toMatchObject({ m: 2 });
-    falso.emitir({ t: 'ack', id: eco.id, ms: 5 });
-    await esperarMs(200);
+    const correcta = await esperarOrdenCell(falso, 1);
+    expect(correcta).toMatchObject({ m: 1 }); // la pedida, no la escrita (ADR-0019)
     expect(anuncios.filter((a) => INVITA_A_TOCAR.test(a))).toEqual([]);
+    falso.emitir({ t: 'ack', id: correcta.id, ms: 5 });
+    await screen.findByText(/^Esta es la a\. Toque la celda y compare\./, {}, ESPERA);
+    expect(anuncios.filter((a) => INVITA_A_TOCAR.test(a))).toHaveLength(1);
   });
 });
 

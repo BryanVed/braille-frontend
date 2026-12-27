@@ -2,8 +2,11 @@ import { FALLO_LA_VOZ, SIN_VOZ_EN_ESPANOL } from './guion';
 import type { ModoNarracion } from './preferencia';
 import type { FallaDeVoz, SalidaDeVoz } from './voz';
 
-/** De más a menos urgente (modelo de interacción, sección 2.5). */
-const URGENCIA = { conexion: 0, resultado: 1, consigna: 2 };
+/**
+ * De más a menos urgente (modelo de interacción, sección 2.5). Un `aviso` no lo pidió nadie: espera a
+ * todo lo demás, y una consigna lo reemplaza.
+ */
+const URGENCIA = { conexion: 0, resultado: 1, consigna: 2, aviso: 3 };
 
 export interface OpcionesMensaje {
   /** Por defecto, `consigna`. */

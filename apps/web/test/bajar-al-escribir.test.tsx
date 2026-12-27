@@ -361,6 +361,33 @@ describe('RF-16: la celda no confirma que bajó (75 y 90)', () => {
     expect(sintesis.sonando).toBe(NO_BAJO);
   });
 
+  it('tampoco corta lo que se haya pedido después; si no alcanza a sonar, espera otro resultado', async () => {
+    const { usuario, falso, sintesis } = await escribiendoConVoz();
+    cambiarOpciones(falso, { responderAck: false });
+    tocar('f');
+    await adelantar(100);
+    sintesis.terminar();
+    await usuario.click(boton('Repetir instrucción'));
+    await adelantar(100);
+    await fallar(falso);
+    await adelantar(100);
+    expect(sintesis.sonando).toBe('Escriba la be.');
+    await usuario.click(boton('Repetir instrucción'));
+    await adelantar(100);
+    sintesis.terminar();
+    await adelantar(100);
+    expect(sintesis.sonando).toBe('');
+
+    tecla('keyDown', 'f');
+    tecla('keyDown', 'd');
+    tecla('keyUp', 'f');
+    tecla('keyUp', 'd');
+    await adelantar(100);
+    sintesis.terminar();
+    await adelantar(100);
+    expect(sintesis.dichas.slice(-2)).toEqual(['Correcto: la be. Ahora escriba la ce.', NO_BAJO]);
+  });
+
   it('90: si la letra se cierra con error no se avisa, y la letra correcta sube igual', async () => {
     const { falso, anuncios } = await conLaJotaArriba();
     await pulsar(falso, 1, 2);

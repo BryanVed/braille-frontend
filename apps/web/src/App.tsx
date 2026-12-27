@@ -637,11 +637,20 @@ function Practica({
     [anunciar, descartarMarcados, nuevoPedido, ordenarCelda],
   );
 
-  /** Dice que la celda no confirmó que bajó. Sale después del resultado, sin cortarlo. */
+  /**
+   * Dice que la celda no confirmó que bajó. Sale después del resultado, sin cortar nada. Si no alcanza a
+   * oírse, espera el resultado siguiente, mientras siga siendo cierto.
+   */
   const avisarQueNoBajo = useCallback(() => {
     if (!faltaAvisarRef.current) return;
     faltaAvisarRef.current = false;
-    anunciar(guion.NO_CONFIRMO_QUE_BAJO, { sobreLaCelda: true });
+    anunciar(guion.NO_CONFIRMO_QUE_BAJO, {
+      prioridad: 'aviso',
+      sobreLaCelda: true,
+      alResolver: (sono) => {
+        faltaAvisarRef.current = !sono && celdaRef.current === 'sin confirmar';
+      },
+    });
   }, [anunciar]);
 
   /** Falló una bajada que nadie espera: se dice ahora o, si se está escribiendo, tras el resultado. */
