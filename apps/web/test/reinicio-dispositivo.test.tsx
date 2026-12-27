@@ -15,9 +15,12 @@ import {
   puertoFalso,
   registrarCadaAnuncio,
   simularSerial,
+  usarRelojSimulado,
 } from './ayudas';
+import { cerrarLetra } from './ayudas-modulo';
 
 vi.setConfig({ testTimeout: 20_000 });
+usarRelojSimulado();
 
 const INVITA_A_TOCAR = /t[oó](c|qu)/i;
 const FALLA_DE_CELDA = /no respondió|No se pudo levantar/;
@@ -82,6 +85,7 @@ describe('RF-02: reinicio durante una orden a la celda', () => {
     const { falso, anuncios } = await montar({ enEscritura: true });
 
     emitirAcorde(falso, 2);
+    await cerrarLetra();
     await screen.findByText(/Intente de nuevo/, {}, ESPERA);
     await esperarMovimiento(falso);
     falso.reiniciar();

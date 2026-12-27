@@ -139,6 +139,36 @@ describe.each(BANCOS)('contrato del dispositivo: $nombre', ({ crear }) => {
     expect(celda()).toBe(0);
   });
 
+  it('desconectar avisa una sola vez que fue voluntario, antes del estado y de rechazar la orden', async () => {
+    const { dispositivo } = crear();
+    const sucesos: string[] = [];
+    dispositivo.onInterrupcion((motivo) => sucesos.push(motivo));
+    await dispositivo.conectar();
+    dispositivo.onEstado((e) => sucesos.push(e));
+    const orden = dispositivo.mostrarCelda(9).catch(() => sucesos.push('orden rechazada'));
+    await new Promise((r) => setTimeout(r, 10));
+
+    const cierre = dispositivo.desconectar();
+    expect(sucesos.slice(0, 2)).toEqual(['moviendo', 'voluntaria']);
+    await cierre;
+    await orden;
+    await dispositivo.desconectar(); // ya estaba desconectado
+
+    expect(sucesos.filter((s) => s === 'voluntaria')).toHaveLength(1);
+    expect(sucesos).toContain('desconectado');
+  });
+
+  it('sin conexión no avisa ninguna interrupción, y se puede cancelar la suscripción', async () => {
+    const { dispositivo } = crear();
+    const motivos: string[] = [];
+    const cancelar = dispositivo.onInterrupcion((motivo) => motivos.push(motivo));
+    await dispositivo.desconectar();
+    await dispositivo.conectar();
+    cancelar();
+    await dispositivo.desconectar();
+    expect(motivos).toEqual([]);
+  });
+
   it('si se desconecta durante un movimiento, rechaza la orden y no vuelve a listo', async () => {
     const { dispositivo, estados } = crear();
     await dispositivo.conectar();

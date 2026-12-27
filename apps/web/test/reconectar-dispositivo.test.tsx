@@ -9,17 +9,19 @@ import {
   MASCARAS_A_J,
   completarLectura,
   conectarDispositivo,
-  emitirAcorde,
   presentarLetras,
   presionarPunto,
   puertoFalso,
   registrarAnuncios,
   simularSerial,
+  usarRelojSimulado,
   type Usuario,
 } from './ayudas';
+import { escribir } from './ayudas-modulo';
 
 // Hasta terminar la lectura del módulo no hay escritura (RF-48): estas pruebas la recorren antes.
 vi.setConfig({ testTimeout: 20_000 });
+usarRelojSimulado();
 
 const AVISO_DESCONEXION = /^Se desconectó el dispositivo\./;
 
@@ -84,12 +86,12 @@ describe('RF-02: aviso de desconexión', () => {
     await conectarDispositivo(usuario);
     await completarLectura(usuario);
     presionarPunto(falso, 1);
-    await screen.findByText(/^Escribiendo con el dispositivo/);
+    await screen.findByText(/^Marcados con el dispositivo/);
 
     falso.desconectarCable();
     await screen.findByText(AVISO_DESCONEXION, {}, ESPERA);
 
-    expect(screen.queryByText(/^Escribiendo con el dispositivo/)).toBeNull();
+    expect(screen.queryByText(/^Marcados con el dispositivo/)).toBeNull();
   });
 });
 
@@ -101,7 +103,7 @@ describe('RF-02: reconectar', () => {
     render(<App />);
     await conectarDispositivo(usuario);
     await completarLectura(usuario);
-    MASCARAS_A_J.forEach((m) => emitirAcorde(falso, m));
+    await escribir(falso, MASCARAS_A_J);
     await screen.findByText(/Se abrió el módulo 2/, {}, ESPERA);
     await usuario.click(screen.getByRole('button', { name: /^Módulo 2/ }));
     await presentarLetras(usuario, 10);

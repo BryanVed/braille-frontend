@@ -35,6 +35,11 @@ describe('RF-18: guion en «usted»', () => {
     ],
     [guion.notaLectura(false), 'Elija un signo y levántelo en el simulador para tocarlo.'],
     [guion.CONSIGNA_ESCRITA, 'Escriba'],
+    [guion.marcadosConElDispositivo(9), 'Marcados con el dispositivo: puntos 1 y 4.'],
+    [
+      guion.tiempoElegido(5),
+      'Listo. La letra se cierra 5 segundos después de soltar el último botón.',
+    ],
   ])('%s', (texto, esperado) => {
     expect(texto).toBe(esperado);
   });

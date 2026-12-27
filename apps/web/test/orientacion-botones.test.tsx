@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FirmwareFalso } from '@braille/device/pruebas';
 import { App } from '../src/App';
 import {
+  COMO_SE_CIERRA,
   ESPERA,
   MASCARAS_A_J,
   NOMBRE_BOTON_RECONECTAR,
@@ -17,7 +18,9 @@ import {
   presentarLetras,
   puertoFalso,
   registrarCadaAnuncio,
+  pasarVentana,
   simularSerial,
+  usarRelojSimulado,
   type Usuario,
 } from './ayudas';
 import {
@@ -25,6 +28,7 @@ import {
   SIGUIENTE,
   boton,
   celdas,
+  cerrarLetra,
   escritura,
   esperarAnuncio,
   montar,
@@ -32,6 +36,7 @@ import {
 } from './ayudas-modulo';
 
 vi.setConfig({ testTimeout: 20_000 });
+usarRelojSimulado();
 
 type Orientacion = 'pizarra' | 'directa';
 const OPCION: Record<Orientacion, string> = {
@@ -45,7 +50,7 @@ const CONFIRMACION: Record<Orientacion, string> = {
     'Listo. Los botones van sin espejo, en el mismo orden que la celda: los puntos 1, 2 y 3 se marcan con los de la izquierda, y los puntos 4, 5 y 6, con los de la derecha.',
 };
 const ORIENTACIONES = ['pizarra', 'directa'] as const;
-const EN_CURSO = /^Escribiendo con el dispositivo:/;
+const EN_CURSO = /^Marcados con el dispositivo:/;
 const REPOSO_MS = 200;
 
 afterEach(() => {
@@ -64,9 +69,11 @@ async function presionar(falso: FirmwareFalso, ...pulsadores: number[]) {
   pulsadores.forEach((p) => falso.presionarPunto(p));
   await screen.findByText(EN_CURSO, {}, ESPERA);
 }
+/** Suelta y espera a que la letra se cierre sola. */
 async function soltar(falso: FirmwareFalso, ...pulsadores: number[]) {
   pulsadores.forEach((p) => falso.soltarPunto(p));
-  await vi.waitFor(() => expect(screen.queryByText(EN_CURSO)).toBeNull(), ESPERA);
+  await cerrarLetra();
+  expect(screen.queryByText(EN_CURSO)).toBeNull();
 }
 async function pulsar(falso: FirmwareFalso, ...pulsadores: number[]) {
   await presionar(falso, ...pulsadores);
@@ -81,7 +88,7 @@ async function escribiendo(orientacion: Orientacion = 'pizarra') {
   falso.recibidos.length = 0;
   return { usuario, falso, anuncios: registrarCadaAnuncio(screen.getByRole('status')) };
 }
-const ultimo = () => screen.getByText(/^Último acorde/).textContent;
+const ultimo = () => screen.getByText(/^Últim[ao] (letra|acorde)/).textContent;
 /** Lo que la celda de lectura tuvo que levantar, en orden. */
 const levantadas = (falso: FirmwareFalso) => celdas(falso).map((c) => (c.t === 'cell' ? c.m : 0));
 
@@ -94,11 +101,11 @@ describe('RF-13: qué punto marca cada botón', () => {
     for (const [i, punto] of puntos.entries()) {
       await presionar(falso, i + 1);
       expect(screen.getByText(EN_CURSO).textContent).toBe(
-        `Escribiendo con el dispositivo: punto ${punto}.`,
+        `Marcados con el dispositivo: punto ${punto}.`,
       );
       await soltar(falso, i + 1);
       expect(ultimo()).toMatch(
-        `Último acorde con el dispositivo, en ${orientacion}: punto ${punto}`,
+        `Última letra con el dispositivo, en ${orientacion}: punto ${punto}`,
       );
       // El eco levanta el mismo punto: la traducción se aplica una sola vez.
       await vi.waitFor(() => expect(falso.celda).toBe(1 << (punto - 1)), ESPERA);
@@ -116,7 +123,7 @@ describe('RF-13: qué punto marca cada botón', () => {
     await dictar(usuario, 'e');
     await pulsar(falso, 4, 2);
     await esperarAnuncio('Correcto: la e. Ahora escriba la efe.');
-    expect(ultimo()).toBe('Último acorde con el dispositivo, en pizarra: puntos 1 y 5, la e.');
+    expect(ultimo()).toBe('Última letra con el dispositivo, en pizarra: puntos 1 y 5, la e.');
     await vi.waitFor(() => expect(levantadas(falso)).toEqual([17]), ESPERA);
   });
 
@@ -131,11 +138,8 @@ describe('RF-13: qué punto marca cada botón', () => {
     const { falso } = await escribiendo();
     await presionar(falso, 4, 2);
     falso.soltarPunto(2);
-    await screen.findByText(
-      'Escribiendo con el dispositivo: puntos 1 y 5. Ya soltó punto 5, pero sigue en el acorde.',
-      {},
-      ESPERA,
-    );
+    await pausa(REPOSO_MS);
+    await screen.findByText('Marcados con el dispositivo: puntos 1 y 5.', {}, ESPERA);
     const visor = screen.getByRole('region', { name: 'Visor de la celda' });
     const estados = [...visor.querySelectorAll('.punto')].map((p) => p.getAttribute('data-estado'));
     expect(estados).toEqual(['presionado', 'vacio', 'vacio', 'vacio', 'soltado', 'vacio']);
@@ -204,10 +208,10 @@ describe('RF-13: error en espejo', () => {
     await esperarAnuncio('Escribió la efe. Es la de, pero invertida. Intente de nuevo la de.');
   });
 
-  it('9: sin letra reconocida, no la nombra', async () => {
+  it('9: sin letra reconocida, no la nombra: dice los puntos', async () => {
     const { falso } = await escribiendo();
     await pulsar(falso, 1);
-    await esperarAnuncio('Es la a, pero invertida. Intente de nuevo la a.');
+    await esperarAnuncio('Marcó el punto 4. Es la a, pero invertida. Intente de nuevo la a.');
   });
 
   it.each(ORIENTACIONES)('11: en %s, la c y la g aciertan: son simétricas', async (o) => {
@@ -227,9 +231,11 @@ describe('RF-13: cambiar la orientación durante la práctica', () => {
     await presionar(falso, 4);
     await elegir(usuario, 'directa');
     // Lo que se ve sigue siendo lo que se empezó a escribir, no otra letra.
-    expect(screen.getByText('Escribiendo con el dispositivo: punto 1.')).toBeTruthy();
+    expect(screen.getByText('Marcados con el dispositivo: punto 1.')).toBeTruthy();
+    // Otro botón ya es de la orientación nueva: lo marcado se descarta (F5, caso 55).
     falso.presionarPunto(5);
-    await screen.findByText('Escribiendo con el dispositivo: puntos 1 y 2.', {}, ESPERA);
+    await pausa(REPOSO_MS);
+    expect(screen.queryByText(EN_CURSO)).toBeNull();
     await soltar(falso, 4, 5);
     await pausa(REPOSO_MS);
 
@@ -273,13 +279,13 @@ describe('RF-13: cambiar la orientación durante la práctica', () => {
     expect(escritura().getByText(/Faltan 10 letras por presentar\.$/)).toBeTruthy();
   });
 
-  it('16: «Último acorde» conserva la orientación y los puntos con que se escribió', async () => {
+  it('16: «Última letra» conserva la orientación y los puntos con que se escribió', async () => {
     const { usuario, falso } = await escribiendo();
     await pulsar(falso, 4);
     await elegir(usuario, 'directa');
-    expect(ultimo()).toBe('Último acorde con el dispositivo, en pizarra: punto 1, la a.');
+    expect(ultimo()).toBe('Última letra con el dispositivo, en pizarra: punto 1, la a.');
     await pulsar(falso, 1);
-    expect(ultimo()).toBe('Último acorde con el dispositivo, en directa: punto 1, la a.');
+    expect(ultimo()).toBe('Última letra con el dispositivo, en directa: punto 1, la a.');
   });
 
   it.each([
@@ -299,6 +305,7 @@ describe('RF-13: cambiar la orientación durante la práctica', () => {
       await usuario.click(boton(NOMBRE_BOTON_RECONECTAR));
       await esperarAnuncio('Dispositivo listo. Escriba la a.');
 
+      await pasarVentana();
       await pulsar(falso, a);
       await esperarAnuncio('Correcto: la a. Ahora escriba la be.');
       await vi.waitFor(() => expect(falso.celda).toBe(1), ESPERA);
@@ -307,7 +314,10 @@ describe('RF-13: cambiar la orientación durante la práctica', () => {
 
   it('17: directa sigue al pasar al módulo 2', async () => {
     const { usuario, falso } = await escribiendo('directa');
-    MASCARAS_A_J.forEach((m) => falso.emitir({ t: 'chord', m }));
+    for (const m of MASCARAS_A_J) {
+      falso.emitir({ t: 'chord', m });
+      await cerrarLetra();
+    }
     await esperarAnuncio('Correcto: la jota. Módulo 1 aprobado. Se abrió el módulo 2, Serie 2.');
     await usuario.click(boton(/^Módulo 2/));
     expect(boton(OPCION.directa).getAttribute('aria-pressed')).toBe('true');
@@ -321,10 +331,14 @@ describe('RF-13: cambiar la orientación durante la práctica', () => {
     await presionar(falso, 4);
     falso.desconectarCable();
     await vi.waitFor(() => expect(anuncios.at(-1)).toMatch(/^Se desconectó/), ESPERA);
+    falso.soltarPunto(4); // sin cable: la app no se entera
     await elegir(usuario, 'directa');
     await usuario.click(boton(NOMBRE_BOTON_RECONECTAR));
-    await esperarAnuncio('Dispositivo listo. Escriba la a.');
+    await esperarAnuncio(
+      'Dispositivo listo. Los puntos que había marcado se borraron. Escriba otra vez la a.',
+    );
     falso.emitir({ t: 'chord', m: 1 }); // sin su `press`
+    await cerrarLetra();
     await esperarAnuncio('Correcto: la a. Ahora escriba la be.');
   });
 
@@ -362,6 +376,7 @@ describe('RF-13: el control en «Ajustes»', () => {
     expect(ajustes.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
       'Cómo quiere oír el sitio',
       'Botones de escritura del dispositivo',
+      'Tiempo para cerrar la letra',
     ]);
     expect(presionados()).toEqual([
       [OPCION.pizarra, 'true'],
@@ -428,7 +443,8 @@ describe('RF-13: el control en «Ajustes»', () => {
     await usuario.click(boton(PRESENTAR));
     await esperarAnuncio(
       'Letra 10 de 10. Toque la celda. Esta es la jota. Su forma: codo hacia abajo, a la derecha. ' +
-        'Se abrió la escritura. Los botones están en el mismo orden que la celda. Escriba la a.',
+        'Se abrió la escritura. Los botones están en el mismo orden que la celda. ' +
+        `${COMO_SE_CIERRA} Escriba la a.`,
     );
   });
 });

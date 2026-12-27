@@ -17,6 +17,8 @@ export interface LectorSeisTeclas {
   /** Devuelve true si la tecla es de puntos (para que la interfaz llame a preventDefault). */
   teclaAbajo(codigo: string, repetida?: boolean): boolean;
   teclaArriba(codigo: string): boolean;
+  /** Olvida lo que se escribía. Las teclas que sigan presionadas se ignoran hasta soltarlas todas. */
+  descartar(): void;
   reiniciar(): void;
 }
 
@@ -32,6 +34,8 @@ export function crearLectorSeisTeclas(
 ): LectorSeisTeclas {
   const presionadas = new Set<string>();
   let acorde = 0;
+  /** true si las teclas presionadas se descartaron: no escriben nada hasta soltarlas todas. */
+  let ignoradas = false;
 
   function mascaraPresionada(): Mascara {
     let mascara = 0;
@@ -40,7 +44,7 @@ export function crearLectorSeisTeclas(
   }
 
   function avisar() {
-    onCambio?.({ presionados: mascaraPresionada(), acorde });
+    onCambio?.({ presionados: ignoradas ? 0 : mascaraPresionada(), acorde });
   }
 
   return {
@@ -48,7 +52,7 @@ export function crearLectorSeisTeclas(
       if (TECLA_A_PUNTO[codigo] === undefined) return false;
       if (!repetida) {
         presionadas.add(codigo);
-        acorde = mascaraPresionada();
+        if (!ignoradas) acorde = mascaraPresionada();
         avisar();
       }
       return true;
@@ -61,11 +65,18 @@ export function crearLectorSeisTeclas(
         acorde = 0;
         onAcorde(mascara);
       }
+      if (presionadas.size === 0) ignoradas = false;
       avisar();
       return true;
     },
+    descartar() {
+      ignoradas = presionadas.size > 0;
+      acorde = 0;
+      avisar();
+    },
     reiniciar() {
       presionadas.clear();
+      ignoradas = false;
       acorde = 0;
       avisar();
     },

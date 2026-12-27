@@ -5,4 +5,5 @@ export * from './progreso';
 export * from './traduccion';
 export * from './evaluacion';
 export * from './orientacion';
+export * from './letra-por-puntos';
 export * from './presentacion';

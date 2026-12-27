@@ -1,6 +1,7 @@
 // RF-02 y RNF-09: qué hace el adaptador cuando el ESP32 se reinicia (`boot`) o la conexión se cierra
 // a mitad de algo. Corre con los tiempos reales del protocolo y temporizadores falsos.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { VENTANA_BOTON_APOYADO_MS } from '@braille/protocol';
 import {
   DispositivoWebSerial,
   ErrorConexionCerrada,
@@ -54,6 +55,9 @@ async function conectar({ dispositivo, estados, falso }: Banco) {
   estados.length = 0;
   falso.recibidos.length = 0;
 }
+
+/** Deja pasar el tiempo en que un botón se toma por apoyado desde antes (F5, P9). */
+const pasarVentana = () => avanzar(VENTANA_BOTON_APOYADO_MS + 1);
 
 const ultimo = (falso: FirmwareFalso, t: 'hello' | 'ping' | 'cell') => {
   const mensaje = falso.recibidos.filter((m) => m.t === t).at(-1);
@@ -310,6 +314,7 @@ describe('escritura durante un reinicio', () => {
   it('un boot cierra el acorde en curso una sola vez', async () => {
     const banco = montar();
     await conectar(banco);
+    await pasarVentana();
     const { enCurso } = escuchar(banco);
 
     banco.falso.presionarPunto(1);
@@ -318,6 +323,263 @@ describe('escritura durante un reinicio', () => {
     await avanzar(1_000);
 
     expect(enCurso).toEqual([{ presionados: 1, acorde: 1 }, SIN_ACORDE]);
+  });
+});
+
+describe('aviso de interrupción (F5, casos 50 a 52)', () => {
+  /** Interrupciones, estados y acordes en curso, en el orden en que se avisan. */
+  function anotar({ dispositivo }: Banco) {
+    const sucesos: unknown[] = [];
+    dispositivo.onInterrupcion((motivo) => sucesos.push(motivo));
+    dispositivo.onEstado((e) => sucesos.push(e));
+    dispositivo.onAcordeEnCurso((e) => sucesos.push(e));
+    return sucesos;
+  }
+
+  it('50: al retirar el cable avisa antes de cerrar el puerto, y una sola vez', async () => {
+    const banco = montar({}, 2_000);
+    await conectar(banco);
+    await pasarVentana();
+    banco.falso.presionarPunto(1);
+    await avanzar(0);
+    const sucesos = anotar(banco);
+
+    banco.falso.desconectarCable();
+    await avanzar(10);
+    expect(sucesos).toEqual(['desconexion', SIN_ACORDE]);
+    expect(banco.dispositivo.estado).toBe('listo');
+
+    await avanzar(5_000);
+    expect(sucesos).toEqual(['desconexion', SIN_ACORDE, 'desconectado']);
+  });
+
+  it('50: un dispositivo que calla también avisa una desconexión', async () => {
+    const banco = montar({ responderPing: false });
+    await conectar(banco);
+    const sucesos = anotar(banco);
+    await avanzar(6_000);
+    expect(sucesos).toEqual(['desconexion', 'desconectado']);
+  });
+
+  it('51: un boot avisa un reinicio antes que todo lo demás', async () => {
+    const banco = montar();
+    await conectar(banco);
+    await pasarVentana();
+    banco.falso.presionarPunto(1);
+    await avanzar(0);
+    const sucesos = anotar(banco);
+    banco.falso.emitirTexto(BOOT);
+    await avanzar(0);
+    expect(sucesos).toEqual(['reinicio', SIN_ACORDE, 'conectando', 'listo']);
+  });
+
+  it('51: un segundo boot antes de volver no se avisa otra vez', async () => {
+    const banco = montar();
+    await conectar(banco);
+    const sucesos = anotar(banco);
+    banco.falso.emitirTexto(BOOT + BOOT);
+    await avanzar(1_000);
+    expect(sucesos).toEqual(['reinicio', 'conectando', 'listo']);
+  });
+
+  it('si no vuelve del reinicio, avisa también la desconexión', async () => {
+    const banco = montar({ responderHello: false });
+    await conectarAMano(banco);
+    const sucesos = anotar(banco);
+    banco.falso.emitirTexto(BOOT);
+    await avanzar(5_000);
+    expect(sucesos).toEqual(['reinicio', 'conectando', 'desconexion', 'desconectado']);
+  });
+
+  it.each([
+    ['el cable y después desconectar()', 'desconexion'],
+    ['desconectar() y después el cable', 'voluntaria'],
+  ])('con %s, manda el primer motivo', async (orden, motivo) => {
+    const banco = montar({}, 500);
+    await conectar(banco);
+    const sucesos = anotar(banco);
+    const pasos = [
+      async () => {
+        banco.falso.desconectarCable();
+        await avanzar(10);
+      },
+      async () => void banco.dispositivo.desconectar(),
+    ];
+    if (motivo === 'voluntaria') pasos.reverse();
+    for (const paso of pasos) await paso();
+    await avanzar(1_000);
+    expect(orden).toBeTruthy();
+    expect(sucesos).toEqual([motivo, 'desconectado']);
+  });
+
+  it('si la conexión no llega a establecerse no hay nada que interrumpir', async () => {
+    const banco = montar({ responderHello: false });
+    const sucesos = anotar(banco);
+    const conexion = resultado(banco.dispositivo.conectar());
+    await avanzar(0);
+    banco.falso.emitirTexto(BOOT);
+    await avanzar(5_000);
+    await conexion;
+    expect(sucesos).toEqual(['conectando', 'error']);
+  });
+});
+
+describe('botones que ya estaban presionados al quedar listo (F5, P9)', () => {
+  function escuchar({ dispositivo }: Banco) {
+    const sucesos: unknown[] = [];
+    dispositivo.onAcorde((m) => sucesos.push(m));
+    dispositivo.onAcordeEnCurso((e) => sucesos.push(e));
+    dispositivo.onBotonesSinSoltar((sinSoltar) => sucesos.push(sinSoltar));
+    dispositivo.onEstado((e) => sucesos.push(e));
+    return sucesos;
+  }
+  const press = (p: number, m = p) => `{"t":"press","p":${p},"m":${m}}\n`;
+  const chord = (m: number) => `{"t":"chord","m":${m}}\n`;
+
+  it.each(['al conectar', 'tras un boot'])(
+    '53: %s, un grupo abierto durante el saludo se ignora hasta soltarlo todo',
+    async (cuando) => {
+      const banco = montar({ responderHello: false });
+      const { falso, dispositivo } = banco;
+      let sucesos: unknown[];
+      if (cuando === 'al conectar') {
+        sucesos = escuchar(banco);
+        void dispositivo.conectar();
+      } else {
+        await conectarAMano(banco);
+        sucesos = escuchar(banco);
+        falso.emitirTexto(BOOT);
+      }
+      await avanzar(0);
+      falso.emitirTexto(press(3)); // dos botones apoyados
+      await avanzar(0);
+      responderSaludo(falso);
+      await avanzar(0);
+      expect(sucesos).toEqual(['conectando', true, 'listo']);
+
+      sucesos.length = 0;
+      falso.emitirTexto(press(2, 3)); // se suelta uno
+      await avanzar(1_000);
+      falso.emitirTexto(press(6)); // y se presiona otro
+      falso.emitirTexto(chord(6));
+      await avanzar(0);
+      expect(sucesos).toEqual([false]);
+
+      falso.emitirTexto(press(1) + chord(1));
+      await avanzar(0);
+      expect(sucesos).toEqual([false, { presionados: 1, acorde: 1 }, SIN_ACORDE, 1]);
+    },
+  );
+
+  it('un grupo que se abre y se suelta durante el saludo no deja nada ignorado', async () => {
+    const banco = montar({ responderHello: false });
+    const sucesos = escuchar(banco);
+    void banco.dispositivo.conectar();
+    await avanzar(0);
+    banco.falso.emitirTexto(press(1) + chord(1));
+    await avanzar(0);
+    responderSaludo(banco.falso);
+    await avanzar(1_000);
+    expect(sucesos).toEqual(['conectando', 'listo']);
+  });
+
+  it('lo que estaba presionado antes del boot no cuenta como apoyado después', async () => {
+    const banco = montar({ responderHello: false });
+    await conectarAMano(banco);
+    const sucesos = escuchar(banco);
+    banco.falso.emitirTexto(BOOT + press(1) + BOOT);
+    await avanzar(0);
+    responderSaludo(banco.falso);
+    await avanzar(0);
+    expect(sucesos).toEqual(['conectando', 'listo']);
+  });
+
+  it.each([
+    [300, true],
+    [301, false],
+  ])('53: un primer press a los %i ms de quedar listo, ¿se ignora? %s', async (ms, seIgnora) => {
+    const banco = montar();
+    const sucesos = escuchar(banco);
+    await conectar(banco);
+    sucesos.length = 0;
+    await avanzar(ms);
+    banco.falso.emitirTexto(press(1));
+    await avanzar(500);
+    banco.falso.emitirTexto(press(3));
+    banco.falso.emitirTexto(chord(3));
+    await avanzar(0);
+    expect(sucesos).toEqual(
+      seIgnora
+        ? [true, false]
+        : [{ presionados: 1, acorde: 1 }, { presionados: 3, acorde: 3 }, SIN_ACORDE, 3],
+    );
+  });
+
+  it('si el equipo atrasa su hora, los botones no quedan ignorados', async () => {
+    const banco = montar();
+    await conectar(banco);
+    await avanzar(1_000);
+    const sucesos = escuchar(banco);
+    vi.setSystemTime(Date.now() - 3_600_000);
+    banco.falso.emitirTexto(press(1));
+    await avanzar(0);
+    expect(sucesos).toEqual([{ presionados: 1, acorde: 1 }]);
+  });
+
+  it('la espera no empieza de nuevo cuando la celda termina de moverse', async () => {
+    const banco = montar({ retardoAckMs: 400 });
+    await conectar(banco);
+    const orden = banco.dispositivo.mostrarCelda(9);
+    await avanzar(400);
+    await orden;
+    const sucesos = escuchar(banco);
+    banco.falso.emitirTexto(press(1));
+    await avanzar(0);
+    expect(sucesos).toEqual([{ presionados: 1, acorde: 1 }]);
+  });
+
+  it('un primer chord sin press vale siempre: recupera un aviso perdido', async () => {
+    const banco = montar();
+    await conectar(banco);
+    const sucesos = escuchar(banco);
+    banco.falso.emitirTexto(chord(1));
+    await avanzar(0);
+    expect(sucesos).toEqual([1]);
+  });
+
+  it('otro boot olvida el grupo que se ignoraba', async () => {
+    const banco = montar();
+    await conectar(banco);
+    const sucesos = escuchar(banco);
+    banco.falso.emitirTexto(press(1));
+    await avanzar(0);
+    banco.falso.emitirTexto(BOOT);
+    await avanzar(1_000);
+    expect(sucesos).toEqual([true, false, 'conectando', 'listo']);
+    sucesos.length = 0;
+    banco.falso.emitirTexto(press(1));
+    await avanzar(0);
+    expect(sucesos).toEqual([{ presionados: 1, acorde: 1 }]);
+  });
+
+  it('el firmware falso informa otra vez, como la placa, los botones que siguen apoyados', async () => {
+    const banco = montar();
+    await conectar(banco);
+    await avanzar(1_000);
+    banco.falso.presionarPunto(1);
+    banco.falso.presionarPunto(2);
+    banco.falso.presionarPunto(3);
+    await avanzar(0);
+    const sucesos = escuchar(banco);
+    banco.falso.reiniciar();
+    banco.falso.soltarPunto(3); // antes de que la placa alcance a leerlo
+    await avanzar(1_000);
+    expect(sucesos).toEqual([SIN_ACORDE, 'conectando', 'listo', true]);
+    sucesos.length = 0;
+    banco.falso.soltarPunto(1);
+    banco.falso.soltarPunto(2);
+    await avanzar(0);
+    expect(sucesos).toEqual([false]);
   });
 });
 

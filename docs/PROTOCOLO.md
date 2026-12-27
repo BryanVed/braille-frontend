@@ -95,14 +95,18 @@ anterior fallara: su `ack` llega cuando termine (§ 5, Confirmación lenta).
 1. La persona presiona una o varias teclas de puntos.
 2. Cada vez que se presiona una tecla (con antirrebote de ~25 ms por tecla), el firmware toma como
    acorde las teclas que están presionadas en ese momento. Soltarlas una por una no las quita del
-   acorde; una tecla que se soltó antes de presionar otra ya no cuenta (así se corrige un error).
+   acorde; una tecla que se soltó antes de presionar otra ya no cuenta. Es la regla de `m`, no la de la
+   letra: al escribir punto por punto, la app conserva los puntos de los acordes anteriores (paso 5).
 3. Mientras quede alguna presionada, cada cambio (presionar o soltar una tecla) se reporta con
-   `press`: `p` son las teclas presionadas en ese momento y `m` el acorde en curso. La app lo usa
-   para dibujar el acorde mientras se escribe.
+   `press`: `p` son las teclas presionadas en ese momento y `m` el acorde en curso. La app marca esos
+   puntos, los dibuja y detiene la cuenta para cerrar la letra.
 4. Cuando **todas** las teclas de puntos están sueltas, firmware → `chord` con ese acorde (sin
-   `press` final).
-5. La app traduce los botones a puntos según la orientación, evalúa con `braille-core` y da la
-   retroalimentación.
+   `press` final). No es la respuesta completa: con él empieza la cuenta.
+5. La app traduce los botones a puntos según la orientación y los suma: los puntos de la letra son la
+   unión de `press.p`, `press.m` y `chord.m` (RF-11, ADR-0019). Así, un `press` perdido se recupera con
+   el `m` siguiente. Si pasa el tiempo elegido (de 1 a 30 s; 3 s al empezar, RF-10) sin otra tecla, la
+   letra se cierra, la app la evalúa con `braille-core` y da la retroalimentación. Si se pierde un
+   `chord`, la cuenta no empieza: la letra sigue abierta hasta el siguiente.
 6. La app envía `cell` con esos puntos, ya traducidos, para que la persona toque lo que escribió. No
    espera el `ack` para dar la retroalimentación del paso 5.
 
@@ -113,10 +117,22 @@ orden que tenía. La app:
 
 1. Cancela la orden en curso y las que esperan en cola. No las envía después ni anuncia una falla de
    la celda: rige el aviso de conexión. Un `ack` anterior al `boot` no confirma nada.
-2. Descarta el acorde a medias e ignora `press` y `chord` hasta volver a estar **lista**.
+2. Descarta los puntos marcados y la cuenta para cerrar la letra. No entrega `press` ni `chord` hasta
+   volver a estar **lista**, pero anota si queda alguna tecla presionada (abajo).
 3. Saluda otra vez con las reglas de la conexión, incluida la comprobación de `proto`. Si no hay
    respuesta en 3 s o la versión es otra, da el dispositivo por desconectado.
 4. Empieza de cero la cuenta de `pong` perdidos: un `ping` interrumpido por el `boot` no cuenta.
+
+**Teclas que siguen presionadas.** La placa informa como nueva, unos 25 ms después del `boot`, una tecla
+que ya estaba presionada. Para que un dedo apoyado no escriba un punto, tras una conexión o un `boot` la
+app ignora un grupo de teclas completo, hasta que se sueltan todas, en estos dos casos:
+
+- el grupo se abrió durante el saludo y sigue abierto al quedar lista; o
+- su primer `press` llega en los 300 ms siguientes a quedar lista.
+
+Un primer `chord` sin `press` sí cuenta, porque puede ser un `press` perdido. **Límite aceptado:** si se
+abre la conexión sin que la placa se reinicie y hay una tecla presionada desde antes, la placa no la
+informa hasta que se suelta, y ese `chord` cuenta.
 
 ### Latido
 
@@ -132,6 +148,7 @@ desconectado y lo anuncia. El navegador también emite el evento `disconnect` si
 | Comandos en curso                   | Uno a la vez: la app no envía otro `cell`/`clear` hasta que se confirme, falle o se cierre la ventana. El reintento de la misma orden es la única excepción |
 | Meta de tiempo por signo (RNF-04)   | ≤ 1 s desde `cell` hasta `ack`                                                                                                                              |
 | Antirrebote de pulsadores           | ~25 ms (en el firmware)                                                                                                                                     |
+| Teclas presionadas al quedar lista  | 300 ms: un grupo cuyo primer `press` llega en ese tiempo se ignora hasta soltarlo. Valor inicial, por revisar con la placa                                  |
 | Acorde vacío                        | No se envía (`m` siempre ≥ 1)                                                                                                                               |
 
 ### Confirmación lenta
@@ -174,11 +191,12 @@ primer envío (ADR-0019):
 
 ## Historial
 
-| Fecha      | Versión      | Cambio                                                                                                              |
-| ---------- | ------------ | ------------------------------------------------------------------------------------------------------------------- |
-| 2026-09-27 | 1 (borrador) | Primera propuesta                                                                                                   |
-| 2026-09-30 | 1 (borrador) | `chord`: una tecla soltada antes de presionar otra ya no cuenta                                                     |
-| 2026-10-07 | 1 (borrador) | Nuevo mensaje `press`: el acorde en curso, para dibujarlo mientras se escribe                                       |
-| 2026-12-25 | 1 (borrador) | Se describe qué hace la app ante un `boot` con la conexión abierta. Los mensajes no cambian                         |
-| 2026-12-25 | 1 (borrador) | Confirmación lenta: ventana de 3 s, dos envíos y qué significa `BUSY` (ADR-0019). Los mensajes no cambian           |
-| 2026-12-27 | 1 (borrador) | Se aclara que `press` y `chord` reportan botones y que la app los traduce a puntos (RF-13). Los mensajes no cambian |
+| Fecha      | Versión      | Cambio                                                                                                                                                                                  |
+| ---------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-09-27 | 1 (borrador) | Primera propuesta                                                                                                                                                                       |
+| 2026-09-30 | 1 (borrador) | `chord`: una tecla soltada antes de presionar otra ya no cuenta                                                                                                                         |
+| 2026-10-07 | 1 (borrador) | Nuevo mensaje `press`: el acorde en curso, para dibujarlo mientras se escribe                                                                                                           |
+| 2026-12-25 | 1 (borrador) | Se describe qué hace la app ante un `boot` con la conexión abierta. Los mensajes no cambian                                                                                             |
+| 2026-12-25 | 1 (borrador) | Confirmación lenta: ventana de 3 s, dos envíos y qué significa `BUSY` (ADR-0019). Los mensajes no cambian                                                                               |
+| 2026-12-27 | 1 (borrador) | Se aclara que `press` y `chord` reportan botones y que la app los traduce a puntos (RF-13). Los mensajes no cambian                                                                     |
+| 2026-12-27 | 1 (borrador) | Escritura punto por punto: la app suma los acordes y cierra la letra por tiempo (RF-10, RF-11), e ignora las teclas que ya estaban presionadas al quedar lista. Los mensajes no cambian |

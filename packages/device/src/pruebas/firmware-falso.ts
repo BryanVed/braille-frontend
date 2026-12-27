@@ -1,4 +1,5 @@
 import {
+  ANTIRREBOTE_MS,
   SeparadorLineas,
   TECLAS_CONTROL,
   VERSION_PROTOCOLO,
@@ -65,6 +66,8 @@ export class FirmwareFalso {
   private movimiento: ReturnType<typeof setTimeout> | null = null;
   private arrancando = false;
   private presionados = 0;
+  /** Botones que siguen apoyados tras un reinicio y que la placa todavía no lee. */
+  private porLeer = 0;
   private acorde = 0;
   private readonly separador = new SeparadorLineas();
   private readonly decodificador = new TextDecoder();
@@ -150,6 +153,7 @@ export class FirmwareFalso {
   /** Suelta el pulsador de un punto: `press` si quedan otros presionados, `chord` si no. */
   soltarPunto(punto: number): void {
     const bit = 1 << (punto - 1);
+    this.porLeer &= ~bit;
     if (!(this.presionados & bit)) return;
     this.presionados &= ~bit;
     if (this.presionados !== 0) {
@@ -169,16 +173,29 @@ export class FirmwareFalso {
     if (corte < bytes.length) this.controlador.enqueue(bytes.slice(corte));
   }
 
-  /** Simula un reinicio: olvida el movimiento en curso, baja la celda y envía el registro + `boot`. */
+  /**
+   * Simula un reinicio: olvida el movimiento en curso, baja la celda y envía el registro + `boot`. Los
+   * botones que siguen apoyados se leen como nuevos cuando pasa el antirrebote.
+   */
   reiniciar(): void {
     if (this.movimiento) clearTimeout(this.movimiento);
     this.movimiento = null;
     this.celda = 0;
     this.arrancando = false;
+    this.porLeer |= this.presionados;
     this.presionados = 0;
     this.acorde = 0;
+    if (this.porLeer !== 0) setTimeout(() => this.leerApoyados(), ANTIRREBOTE_MS);
     this.emitirTexto(`${REGISTRO_ROM.join('\r\n')}\r\n`);
     this.emitir({ t: 'boot', fw: this.o.version });
+  }
+
+  private leerApoyados(): void {
+    if (this.porLeer === 0) return;
+    this.presionados |= this.porLeer;
+    this.porLeer = 0;
+    this.acorde = this.presionados;
+    this.emitir({ t: 'press', p: this.presionados, m: this.acorde });
   }
 
   /** Simula retirar el cable USB. */

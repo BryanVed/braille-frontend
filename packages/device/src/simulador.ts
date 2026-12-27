@@ -8,6 +8,7 @@ import {
   type DispositivoBraille,
   type EstadoConexion,
   type InfoDispositivo,
+  type Interrupcion,
   type Mascara,
   type TeclaControl,
 } from './puerto';
@@ -36,6 +37,7 @@ export class SimuladorDispositivo implements DispositivoBraille {
   private readonly acordes = new Emisor<Mascara>();
   private readonly teclas = new Emisor<TeclaControl>();
   private readonly estados = new Emisor<EstadoConexion>();
+  private readonly interrupciones = new Emisor<Interrupcion>();
   private readonly celdas = new Emisor<Mascara>();
 
   constructor(private readonly opciones: OpcionesSimulador = {}) {}
@@ -57,6 +59,7 @@ export class SimuladorDispositivo implements DispositivoBraille {
   }
 
   async desconectar(): Promise<void> {
+    if (this.estadoActual !== 'desconectado') this.interrupciones.emitir('voluntaria');
     this.conexion += 1;
     this.cancelarMovimiento?.();
     this.cambiarEstado('desconectado');
@@ -87,12 +90,21 @@ export class SimuladorDispositivo implements DispositivoBraille {
     return () => undefined;
   }
 
+  /** Tampoco tiene botones que puedan quedar presionados. */
+  onBotonesSinSoltar(_cb: (sinSoltar: boolean) => void): Cancelar {
+    return () => undefined;
+  }
+
   onTecla(cb: (tecla: TeclaControl) => void): Cancelar {
     return this.teclas.suscribir(cb);
   }
 
   onEstado(cb: (estado: EstadoConexion) => void): Cancelar {
     return this.estados.suscribir(cb);
+  }
+
+  onInterrupcion(cb: (motivo: Interrupcion) => void): Cancelar {
+    return this.interrupciones.suscribir(cb);
   }
 
   /** Suscripción exclusiva del simulador: cambios de la celda mostrada. */

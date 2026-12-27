@@ -27,6 +27,12 @@ export interface AcordeEnCurso {
 /** Ninguna tecla de puntos presionada. */
 export const SIN_ACORDE: AcordeEnCurso = { presionados: 0, acorde: 0 };
 
+/**
+ * Por qué dejó de estar disponible un dispositivo que ya estaba listo: se perdió la conexión, la placa
+ * se reinició (se recupera sola) o la app pidió desconectar.
+ */
+export type Interrupcion = 'desconexion' | 'reinicio' | 'voluntaria';
+
 /** Función que cancela una suscripción. */
 export type Cancelar = () => void;
 
@@ -58,8 +64,20 @@ export interface DispositivoBraille {
    * terminar (con el acorde completo o al perder la conexión) se emite `SIN_ACORDE`.
    */
   onAcordeEnCurso(cb: (estado: AcordeEnCurso) => void): Cancelar;
+  /**
+   * true cuando se empieza a ignorar un grupo de botones que ya estaba presionado al quedar listo; false
+   * cuando se sueltan todos. Lo que se escriba con ese grupo no se entrega. Si ya se sabía al quedar
+   * listo, avisa antes que `onEstado`.
+   */
+  onBotonesSinSoltar(cb: (sinSoltar: boolean) => void): Cancelar;
   onTecla(cb: (tecla: TeclaControl) => void): Cancelar;
   onEstado(cb: (estado: EstadoConexion) => void): Cancelar;
+  /**
+   * Avisa en el acto que algo interrumpió al dispositivo, una vez y antes que cualquier otro aviso. El
+   * estado `desconectado` llega después, cuando el puerto terminó de cerrarse: solo entonces se puede
+   * volver a conectar.
+   */
+  onInterrupcion(cb: (motivo: Interrupcion) => void): Cancelar;
   readonly estado: EstadoConexion;
 }
 

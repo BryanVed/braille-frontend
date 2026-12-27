@@ -7,6 +7,7 @@
  * Los textos están escritos para ser escuchados por una persona ciega.
  */
 import {
+  SEGUNDOS_DE_CIERRE,
   describirPresentacion,
   describirPuntos,
   escrituraHabilitada,
@@ -72,6 +73,15 @@ const ORIENTACION_QUE_RIGE: Record<Orientacion, string> = {
   directa: 'Los botones están en el mismo orden que la celda.',
 };
 
+// ───────────────────────── tiempo para cerrar la letra ─────────────────────────
+
+export const enSegundos = (n: number) => (n === 1 ? '1 segundo' : `${n} segundos`);
+export const NOTA_TIEMPO_DE_CIERRE = `Ajuste provisional: vuelve a ${enSegundos(SEGUNDOS_DE_CIERRE.inicial)} al recargar la página. Rige desde la siguiente letra y solo para los botones del dispositivo.`;
+export const tiempoElegido = (segundos: number) =>
+  `Listo. La letra se cierra ${enSegundos(segundos)} después de soltar el último botón.`;
+export const notaDeLosBotones = (segundos: number) =>
+  `Con los botones, marque los puntos uno por uno. La letra se cierra ${enSegundos(segundos)} después de soltar el último.`;
+
 // ───────────────────────── conexión del dispositivo ─────────────────────────
 
 export const SIN_DISPOSITIVO =
@@ -82,8 +92,28 @@ export const DESCONEXION =
   'Se desconectó el dispositivo. Revise el cable y active «Reconectar». Su ejercicio sigue donde lo dejó.';
 export const ACTUALIZACION = 'El dispositivo necesita una actualización. Pida ayuda a su tutor.';
 
-export const dispositivoListo = (situacion: SituacionDelEjercicio, esSimulador = false) =>
-  `${esSimulador ? 'Simulador' : 'Dispositivo'} listo. ${instruccion(situacion)}`;
+/** Lo que pasó mientras el dispositivo no estaba, y que cambia lo que hay que hacer ahora. */
+export interface VueltaDelDispositivo {
+  esSimulador?: boolean;
+  /** Había puntos marcados con los botones, y se borraron. */
+  puntosBorrados?: boolean;
+  /** Quedan botones presionados desde antes: se ignoran hasta soltarlos todos. */
+  botonesSinSoltar?: boolean;
+}
+
+export function dispositivoListo(
+  situacion: SituacionDelEjercicio,
+  { esSimulador, puntosBorrados, botonesSinSoltar }: VueltaDelDispositivo = {},
+): string {
+  const listo = `${esSimulador ? 'Simulador' : 'Dispositivo'} listo.`;
+  if (!escrituraHabilitada(situacion.progreso, situacion.modulo)) {
+    return `${listo} ${instruccion(situacion)}`;
+  }
+  const borrados = puntosBorrados ? ' Los puntos que había marcado se borraron.' : '';
+  if (botonesSinSoltar) return `${listo}${borrados} ${soltarYEscribir(situacion)}`;
+  if (borrados === '') return `${listo} ${instruccion(situacion)}`;
+  return `${listo}${borrados} Escriba otra vez ${nombreConArticulo(situacion.objetivo)}.`;
+}
 export const noSePudoConectar = (motivo: string) => `No se pudo conectar: ${motivo}`;
 export const noSeAbrioPuerto = (motivo: string) => `No se abrió ningún puerto: ${motivo}`;
 
@@ -116,6 +146,10 @@ export function instruccion(situacion: SituacionDelEjercicio): string {
     : `Módulo ${modulo.numero}, ${modulo.nombre}. ${porPresentar(situacion)}`;
 }
 
+/** Se pide escribir con botones todavía presionados que no cuentan. */
+export const soltarYEscribir = ({ objetivo }: SituacionDelEjercicio) =>
+  `Suelte todos los botones y luego escriba ${nombreConArticulo(objetivo)}.`;
+
 /** "Módulo 3, Últimas letras: de la u a la zeta, más la eñe y la uve doble. Faltan 7 letras…" */
 export function entradaAlModulo(situacion: SituacionDelEjercicio): string {
   const { modulo, progreso } = situacion;
@@ -147,20 +181,22 @@ export const NOTA_PRESENTACION =
 /**
  * Presentación de una letra (RF-06), con lo que cambia en el módulo: `antes` y `despues` son la
  * situación sin esa letra presentada y con ella. Al abrirse la escritura dice qué orientación de los
- * botones rige (RF-13).
+ * botones rige (RF-13) y cómo se cierra cada letra: sin esa frase, quien no ve la pantalla no sabe que
+ * debe esperar (RF-11).
  */
 export function presentacion(
   letra: Signo,
   antes: SituacionDelEjercicio,
   despues: SituacionDelEjercicio,
-  orientacion: Orientacion,
+  { orientacion, segundos }: { orientacion: Orientacion; segundos: number },
 ): string {
   const letras = letrasDeModulo(despues.modulo);
   const posicion = letras.indexOf(letra) + 1;
   const abierta = escrituraHabilitada(despues.progreso, despues.modulo);
   let fase = '';
   if (abierta && !escrituraHabilitada(antes.progreso, antes.modulo)) {
-    fase = ` Se abrió la escritura. ${ORIENTACION_QUE_RIGE[orientacion]} ${instruccion(despues)}`;
+    const cierre = `Marque los puntos uno por uno; la letra se cierra ${enSegundos(segundos)} después de soltar.`;
+    fase = ` Se abrió la escritura. ${ORIENTACION_QUE_RIGE[orientacion]} ${cierre} ${instruccion(despues)}`;
   } else if (!abierta && posicion === letras.length) {
     fase = ` ${porPresentar(despues)}`;
   }
@@ -219,11 +255,15 @@ export function acordeEnCurso({ presionados, acorde }: AcordeEnCurso, origen: Or
   );
 }
 
+export const marcadosConElDispositivo = (mascara: Mascara) =>
+  `Marcados con el dispositivo: ${describirPuntos(mascara)}.`;
 export const marcandoEnCeldaVirtual = (mascara: Mascara) =>
   `Marcando en la celda virtual: ${describirPuntos(mascara)}.`;
 /** La orientación solo se dice con los botones: el teclado y la celda virtual son siempre directos. */
 export const ultimoAcorde = (mascara: Mascara, origen: OrigenAcorde, orientacion: Orientacion) =>
-  `Último acorde ${TEXTO_ORIGEN[origen]}${origen === 'dispositivo' ? `, en ${orientacion}` : ''}: ${puntosYSigno(mascara)}`;
+  (origen === 'dispositivo'
+    ? `Última letra ${TEXTO_ORIGEN[origen]}, en ${orientacion}`
+    : `Último acorde ${TEXTO_ORIGEN[origen]}`) + `: ${puntosYSigno(mascara)}`;
 
 // ───────────────────────── celda de lectura ─────────────────────────
 

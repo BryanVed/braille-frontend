@@ -9,6 +9,8 @@ import type { FirmwareFalso } from '@braille/device/pruebas';
 import { App } from '../src/App';
 import {
   ESPERA,
+  adelantar,
+  conElRelojQuieto,
   NOMBRE_BOTON_CONECTAR,
   conectarDispositivo,
   emitirAcorde,
@@ -18,10 +20,20 @@ import {
   registrarCadaAnuncio,
   simularSerial,
   soltarPunto,
+  usarRelojSimulado,
 } from './ayudas';
-import { PRESENTAR, SIGUIENTE, boton, escritura, hayAreaDeEscritura, pausa } from './ayudas-modulo';
+import {
+  PRESENTAR,
+  SIGUIENTE,
+  boton,
+  cerrarLetra,
+  escritura,
+  hayAreaDeEscritura,
+  pausa,
+} from './ayudas-modulo';
 
 vi.setConfig({ testTimeout: 20_000 });
+usarRelojSimulado();
 
 const A = 1; // punto 1
 const B = 3; // puntos 1 y 2
@@ -69,8 +81,12 @@ async function confirmar(falso: FirmwareFalso, mascara: number) {
 
 /** Confirma y vuelve apenas la app sabe que la celda quedó quieta: la narración aún no suena. */
 async function confirmarSinQueSuene(falso: FirmwareFalso, mascara: number, celda: RegExp) {
-  await confirmar(falso, mascara);
-  await vi.waitFor(() => screen.getByText(celda), { timeout: 1_000, interval: 2 });
+  const id = await esperarCelda(falso, mascara);
+  await conElRelojQuieto(async () => {
+    falso.emitir({ t: 'ack', id, ms: 5 });
+    await adelantar(0);
+    screen.getByText(celda);
+  });
 }
 
 const esperarAnuncios = (anuncios: string[], esperados: string[]) =>
@@ -359,6 +375,7 @@ describe('RF-18: un roce de los pulsadores durante la presentación', () => {
     await pausa(REPOSO_MS);
     expect(anuncios).toEqual([]);
     await confirmar(falso, 26);
+    await cerrarLetra(); // tampoco después
 
     await vi.waitFor(() => expect(anuncios[0]).toMatch(/^Letra 10 de 10\. Toque/), ESPERA);
     expect(mascaras(falso)).toEqual([26]);
@@ -376,6 +393,7 @@ describe('RF-18: un roce de los pulsadores durante la presentación', () => {
     await confirmar(falso, 26); // la celda se detiene con el dedo todavía apoyado
     await pausa(50);
     soltarPunto(falso, 1);
+    await cerrarLetra();
 
     await esperarAnuncios(anuncios, ['Escriba la a.', 'Correcto: la a. Ahora escriba la be.']);
   });
@@ -393,7 +411,7 @@ describe('RF-18: un roce de los pulsadores durante la presentación', () => {
     await confirmar(falso, 2);
     await pausa(REPOSO_MS);
     soltarPunto(falso, 1);
-    await pausa(REPOSO_MS);
+    await cerrarLetra();
 
     expect(anuncios).toHaveLength(1);
     expect(escritura().getByText('Faltan 10 letras por escribir.')).toBeTruthy();
@@ -463,10 +481,13 @@ describe('RF-04: una invitación a tocar vale solo con la celda quieta', () => {
 
   it('un error de escritura mientras se muestra la letra calla la invitación: el eco la mueve', async () => {
     const { usuario, falso, anuncios } = await montar({ presentadas: 10 });
+    // La letra se tiene que cerrar antes de que la orden sin confirmar se dé por fallida.
+    await usuario.selectOptions(screen.getByLabelText(/^Segundos después/), '1');
     await usuario.click(boton('Mostrar en la celda'));
     await esperarCelda(falso, A);
 
     emitirAcorde(falso, 2);
+    await pausa(1_100);
     await vi.waitFor(() => expect(anuncios[0]).toMatch(/Intente de nuevo la a\.$/), ESPERA);
     await confirmar(falso, A);
     await pausa(REPOSO_MS);
