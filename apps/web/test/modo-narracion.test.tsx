@@ -1,6 +1,6 @@
 // RF-18: la persona elige cómo quiere oír el sitio, la voz propia o su lector de pantalla, y nunca
 // suenan los dos. Los nombres E, V, P y C son los de los casos aprobados; los de `voz.test.tsx` y
-// `narrador.test.tsx` prueban lo mismo sin la interfaz. Cómo suena de verdad: N-33 a N-44.
+// `narrador.test.tsx` prueban lo mismo sin la interfaz. Cómo suena de verdad: N-33 a N-46.
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
@@ -128,6 +128,7 @@ async function confirmar(falso: FirmwareFalso) {
   falso.emitir({ t: 'ack', id, ms: 5 });
 }
 const celdas = (falso: FirmwareFalso) => falso.recibidos.filter((m) => m.t === 'cell');
+const listaDeLetras = () => screen.getByRole('combobox', { name: 'Letra que se dicta' });
 const guardado = () => localStorage.getItem(CLAVE);
 const pregunta = () => screen.queryByRole('region', { name: 'Cómo quiere oír el sitio' });
 
@@ -438,24 +439,30 @@ describe('RF-18: practicar con la voz del sitio', () => {
     await vi.waitFor(() => expect(sintesis.sonando).toBe('Escriba la a.'), ESPERA);
   });
 
-  it('elegir otra letra calla la que se mostró para escribirla', async () => {
+  it('elegir otra letra calla la que se mostró para escribirla y dice la instrucción', async () => {
     const { usuario, falso, sintesis } = await practicar('voz', 10);
     await usuario.click(boton('Mostrar en la celda'));
     await confirmar(falso);
     await vi.waitFor(() => expect(sintesis.sonando).toMatch(/^La a: .*escríbala\.$/), ESPERA);
-    await usuario.selectOptions(screen.getByRole('combobox', { name: 'Letra que se dicta' }), 'c');
-    expect(sintesis.sonando).toBe('');
+    const mostrada = sintesis.sonando;
+    await usuario.selectOptions(listaDeLetras(), 'c');
+    expect(sintesis.sonando).not.toBe(mostrada);
+    await esperarDichas(sintesis, [mostrada, 'Escriba la ce.']);
   });
 
-  it('elegir otra letra para dictar retira la instrucción que esperaba', async () => {
+  it('elegir otra letra para dictar cambia la instrucción que esperaba', async () => {
     const { usuario, falso, sintesis } = await practicar('voz', 10);
     falso.emitir({ t: 'chord', m: 1 });
     await esperarDichas(sintesis, ['Correcto: la a. Ahora escriba la be.']);
     await usuario.click(boton('Repetir instrucción'));
-    await usuario.selectOptions(screen.getByRole('combobox', { name: 'Letra que se dicta' }), 'c');
+    await usuario.selectOptions(listaDeLetras(), 'c');
+    await pausa(REPOSO_MS);
+    expect(sintesis.dichas).toHaveLength(1); // el resultado termina antes
+    sintesis.terminar();
+    await vi.waitFor(() => expect(sintesis.sonando).toBe('Escriba la ce.'), ESPERA);
     sintesis.terminar();
     await pausa(REPOSO_MS);
-    expect(sintesis.dichas).toHaveLength(1);
+    expect(sintesis.dichas).toEqual(['Correcto: la a. Ahora escriba la be.', 'Escriba la ce.']);
     await usuario.click(boton('Repetir instrucción'));
     await vi.waitFor(() => expect(sintesis.sonando).toBe('Escriba la ce.'), ESPERA);
   });
@@ -605,6 +612,177 @@ describe('RF-18: con la voz, un roce de los pulsadores no corta la letra que sue
     fireEvent.keyDown(area, { key: 'f', code: 'KeyF' });
     fireEvent.keyUp(area, { key: 'f', code: 'KeyF' });
     await vi.waitFor(() => expect(sintesis.sonando).toMatch(/^Correcto: la a\./), ESPERA);
+  });
+});
+
+describe('RF-18: elegir la letra que se dicta', () => {
+  const RESULTADO = 'Correcto: la a. Ahora escriba la be.';
+  const JOTA = /^Letra 10 de 10\. Toque la celda\. Esta es la jota\./;
+
+  it('con la voz dice la instrucción, la deja escrita y no mueve el foco', async () => {
+    const { usuario, sintesis, anuncios } = await practicar('voz', 10);
+    await usuario.selectOptions(listaDeLetras(), 'c');
+
+    await esperarDichas(sintesis, ['Escriba la ce.']);
+    expect(screen.getByText('Escriba la ce.')).toBeTruthy();
+    expect(document.activeElement).toBe(listaDeLetras());
+    await pausa(REPOSO_MS); // la región escribe con retardo
+    expect(anuncios).toEqual([]);
+  });
+
+  it('al recorrer la lista, cada letra corta a la anterior y la última suena completa', async () => {
+    const { usuario, sintesis } = await practicar('voz', 10);
+    await usuario.click(boton('Repetir instrucción'));
+    await esperarDichas(sintesis, ['Escriba la a.']);
+    await usuario.selectOptions(listaDeLetras(), 'b');
+    await esperarDichas(sintesis, ['Escriba la a.', 'Escriba la be.']);
+    // Más rápido de lo que la voz alcanza a empezar: solo suena la última.
+    fireEvent.change(listaDeLetras(), { target: { value: 'c' } });
+    fireEvent.change(listaDeLetras(), { target: { value: 'd' } });
+    fireEvent.change(listaDeLetras(), { target: { value: 'e' } });
+
+    await esperarDichas(sintesis, ['Escriba la a.', 'Escriba la be.', 'Escriba la e.']);
+    await pausa(REPOSO_MS);
+    expect(sintesis.sonando).toBe('Escriba la e.'); // nada la corta
+    sintesis.terminar();
+    await pausa(REPOSO_MS);
+    expect(sintesis.dichas).toHaveLength(3);
+  });
+
+  it('un resultado termina antes, y después suena solo la última letra elegida', async () => {
+    const { usuario, falso, sintesis } = await practicar('voz', 10);
+    falso.emitir({ t: 'chord', m: 1 });
+    await esperarDichas(sintesis, [RESULTADO]);
+    await usuario.selectOptions(listaDeLetras(), 'c');
+    await usuario.selectOptions(listaDeLetras(), 'd');
+    await pausa(REPOSO_MS);
+    expect(sintesis.sonando).toBe(RESULTADO);
+
+    sintesis.terminar();
+    await esperarDichas(sintesis, [RESULTADO, 'Escriba la de.']);
+    sintesis.terminar();
+    await pausa(REPOSO_MS);
+    expect(sintesis.dichas).toHaveLength(2);
+  });
+
+  it.each(['voz', 'lector'] as const)(
+    'en modo %s, la tecla y el botón de repetir dicen la instrucción de la letra elegida',
+    async (modo) => {
+      const { usuario, falso, sintesis, anuncios } = await practicar(modo, 10);
+      await usuario.selectOptions(listaDeLetras(), 'c');
+      if (modo === 'voz') await sonar(sintesis, 'Escriba la ce.');
+      falso.emitir({ t: 'key', k: 'repeat' });
+
+      if (modo === 'voz') await esperarDichas(sintesis, ['Escriba la ce.', 'Escriba la ce.']);
+      else await vi.waitFor(() => expect(anuncios).toEqual(['Escriba la ce.']), ESPERA);
+      expect(celdas(falso)).toEqual([]); // no vuelve a presentar la última letra
+      expect(document.activeElement).toBe(listaDeLetras());
+
+      const salida = modo === 'voz' ? sintesis.dichas : anuncios;
+      const antes = salida.length;
+      await usuario.click(boton('Repetir instrucción'));
+      await vi.waitFor(() => expect(salida).toHaveLength(antes + 1), ESPERA);
+      expect(salida.at(-1)).toBe('Escriba la ce.');
+    },
+  );
+
+  it.each([
+    ['una letra que se presenta', PRESENTAR],
+    ['la letra que se muestra para escribirla', 'Mostrar en la celda'],
+  ])('%s no pisa la instrucción cuando la celda confirma', async (_caso, nombre) => {
+    const { usuario, falso, sintesis } = await practicar('voz', 10);
+    await usuario.click(boton(nombre));
+    await vi.waitFor(() => expect(celdas(falso)).toHaveLength(1), ESPERA);
+    await usuario.selectOptions(listaDeLetras(), 'c');
+    await usuario.selectOptions(listaDeLetras(), 'a'); // la misma del principio también es nueva
+    await vi.waitFor(() => expect(sintesis.sonando).toBe('Escriba la a.'), ESPERA);
+    await confirmar(falso);
+    await pausa(REPOSO_MS);
+
+    expect(sintesis.sonando).toBe('Escriba la a.');
+    sintesis.terminar();
+    await pausa(REPOSO_MS);
+    expect(sintesis.dichas.at(-1)).toBe('Escriba la a.');
+
+    // La presentación no queda a medias: se puede pedir otra vez.
+    await usuario.click(boton(PRESENTAR));
+    await confirmar(falso);
+    await vi.waitFor(() => expect(sintesis.sonando).toMatch(JOTA), ESPERA);
+  });
+
+  it('una letra presentada que espera a que termine el resultado ya no suena', async () => {
+    const { usuario, falso, sintesis } = await practicar('voz', 10);
+    falso.emitir({ t: 'chord', m: 1 });
+    await confirmar(falso); // el eco
+    await usuario.click(boton(PRESENTAR));
+    await confirmar(falso);
+    await pausa(REPOSO_MS);
+    expect(sintesis.sonando).toBe(RESULTADO);
+    await usuario.selectOptions(listaDeLetras(), 'c');
+    sintesis.terminar();
+    await esperarDichas(sintesis, [RESULTADO, 'Escriba la ce.']);
+    sintesis.terminar();
+    await pausa(REPOSO_MS);
+    expect(sintesis.dichas).toHaveLength(2);
+  });
+
+  it('corta una letra presentada que suena, y los pulsadores vuelven a valer', async () => {
+    const { usuario, falso, sintesis } = await practicar('voz', 10);
+    await usuario.click(boton(PRESENTAR));
+    await confirmar(falso);
+    await vi.waitFor(() => expect(sintesis.sonando).toMatch(JOTA), ESPERA);
+    await usuario.selectOptions(listaDeLetras(), 'c');
+    await vi.waitFor(() => expect(sintesis.sonando).toBe('Escriba la ce.'), ESPERA);
+    falso.emitir({ t: 'chord', m: 9 });
+    await vi.waitFor(() => expect(sintesis.sonando).toMatch(/^Correcto: la ce\./), ESPERA);
+  });
+
+  it('vale el modo que ya usa el narrador, aunque la pantalla no se haya actualizado', async () => {
+    const { usuario, sintesis } = await practicar('lector', 10);
+    const voces = sintesis.getVoices;
+    sintesis.getVoices = () => [];
+    await usuario.click(boton(USAR_VOZ));
+    sintesis.getVoices = voces;
+    sintesis.llegarVoces([voz('es-MX')]);
+    for (let n = 0; n < 50 && sintesis.pedidas.length === 0; n += 1) await Promise.resolve();
+    expect(sintesis.pedidas).toEqual([VOZ_ACTIVA]);
+    expect(boton(USAR_VOZ).getAttribute('aria-pressed')).toBe('false'); // todavía no
+    fireEvent.change(listaDeLetras(), { target: { value: 'c' } });
+
+    await sonar(sintesis, VOZ_ACTIVA);
+    await esperarDichas(sintesis, [VOZ_ACTIVA, 'Escriba la ce.']);
+  });
+
+  it('con el lector no se escribe nada nuevo y se retira la instrucción que esperaba', async () => {
+    const { usuario, sintesis, anuncios } = await practicar('lector', 10);
+    await usuario.selectOptions(listaDeLetras(), 'c');
+    await pausa(REPOSO_MS);
+    expect(anuncios).toEqual([]);
+
+    await usuario.selectOptions(listaDeLetras(), 'a');
+    // Con el teclado se evalúa en el acto: lo que sigue ocurre antes de que salga el resultado.
+    const area = screen.getByRole('application');
+    fireEvent.keyDown(area, { key: 'f', code: 'KeyF' });
+    fireEvent.keyUp(area, { key: 'f', code: 'KeyF' });
+    fireEvent.click(boton('Repetir instrucción')); // espera al resultado
+    fireEvent.change(listaDeLetras(), { target: { value: 'd' } });
+    await pausa(1_000);
+    expect(anuncios).toEqual([RESULTADO]);
+    expect(sintesis.pedidas).toEqual([]);
+  });
+
+  it('con el lector, la letra que se está presentando se anuncia igual que antes', async () => {
+    const { usuario, falso, anuncios } = await practicar('lector', 10);
+    await usuario.click(boton(PRESENTAR));
+    await vi.waitFor(() => expect(celdas(falso)).toHaveLength(1), ESPERA);
+    await usuario.selectOptions(listaDeLetras(), 'c');
+    await confirmar(falso);
+    await esperarAnuncio(anuncios, JOTA);
+    // Lo que ya está en la región sigue ahí: con el lector, elegir otra letra no lo borra.
+    await usuario.selectOptions(listaDeLetras(), 'd');
+    await pausa(REPOSO_MS);
+    expect(anuncios).toHaveLength(1);
+    expect(screen.getByRole('status').textContent).toMatch(JOTA);
   });
 });
 

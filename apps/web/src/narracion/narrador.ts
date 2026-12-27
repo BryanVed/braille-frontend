@@ -76,12 +76,17 @@ export class Narrador {
     private modo: ModoNarracion | null,
   ) {}
 
+  /** El modo con que saldrá el próximo mensaje: cambia antes que la pantalla. */
+  get usaVoz(): boolean {
+    return this.modo === 'voz';
+  }
+
   /**
    * true mientras la voz del sitio dice una letra presentada; deja de serlo al terminar, cortarse o
    * fallar. Con el lector de pantalla siempre es false: no se sabe cuándo termina.
    */
   get diciendoPresentacion(): boolean {
-    return this.modo === 'voz' && this.actual?.esPresentacion === true;
+    return this.usaVoz && this.actual?.esPresentacion === true;
   }
 
   narrar(texto: string, opciones: OpcionesMensaje = {}): void {

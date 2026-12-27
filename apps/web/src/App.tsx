@@ -745,13 +745,18 @@ function Practica({
   }
 
   /**
-   * Fija la letra del módulo que se va a escribir. No anuncia nada: el cuadro combinado ya dice la
-   * letra al cambiarla, y así recorrerlo con las flechas no llena la región live.
+   * Fija la letra del módulo que se va a escribir. Con la voz del sitio dice la nueva instrucción,
+   * que es lo último que se pidió (RF-18). Con el lector de pantalla no anuncia nada: el cuadro
+   * combinado ya dice la letra al cambiarla, y así recorrerlo con las flechas no llena la región live.
    */
   function dictarLetra(id: string) {
+    actualizarEjercicio({ objetivo: signoPorId(id)! });
+    if (narrador.usaVoz) {
+      repetirInstruccion();
+      return;
+    }
     ultimaActividadRef.current = 'instruccion';
     narrador.retirarConsigna();
-    actualizarEjercicio({ objetivo: signoPorId(id)! });
   }
 
   /**
