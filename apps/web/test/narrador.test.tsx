@@ -442,3 +442,111 @@ describe('RF-18: la voz falla', () => {
     expect(region[0]).toMatch(/^Este navegador no tiene una voz en español\./);
   });
 });
+
+describe('RF-36: el resultado espera a su tono dentro del narrador (P17)', () => {
+  const CON_TONO = { ...RESULTADO, esperaMs: 250 };
+
+  it('115: con la voz sale 250 ms después, y no antes', () => {
+    const { narrador, dichas } = montar('voz');
+    const alResolver = vi.fn();
+    narrador.narrar('Correcto.', { ...CON_TONO, alResolver });
+    vi.advanceTimersByTime(249);
+    expect(dichas).toEqual([]);
+    expect(alResolver).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(dichas).toEqual(['Correcto.']);
+  });
+
+  it('115: con el lector, la región se vacía de una vez y el texto llega a los 250 ms', () => {
+    const { narrador, region, escrito } = montar('lector');
+    const alResolver = vi.fn();
+    narrador.narrar('Escriba la a.');
+    vi.advanceTimersByTime(100);
+    narrador.narrar('Correcto.', { ...CON_TONO, alResolver });
+    expect(escrito().region).toBe('');
+    vi.advanceTimersByTime(249);
+    expect(region).toEqual(['Escriba la a.']);
+    expect(alResolver).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(region).toEqual(['Escriba la a.', 'Correcto.']);
+    expect(alResolver).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it('115: lo que sonaba se calla cuando suena el tono, no cuando sale el texto', () => {
+    const { narrador, callada, empezar } = montar('voz');
+    narrador.narrar('Escriba la a.');
+    empezar();
+    narrador.narrar('Correcto.', CON_TONO);
+    expect(callada()).toBe(true);
+  });
+
+  it.each(['voz', 'lector'] as const)(
+    '159: con el modo %s, lo menos urgente que llega durante la espera sale después',
+    (modo) => {
+      const { narrador, dichas, region, terminar } = montar(modo);
+      const alInvitar = vi.fn();
+      narrador.narrar('Escribió la be.', CON_TONO);
+      vi.advanceTimersByTime(100);
+      narrador.narrar('Toque la celda.', { sobreLaCelda: true, alResolver: alInvitar });
+      narrador.narrar('La celda no bajó.', { prioridad: 'aviso' });
+      vi.advanceTimersByTime(150);
+      const sonaron = modo === 'voz' ? dichas : region;
+      expect(sonaron).toEqual(['Escribió la be.']);
+      expect(alInvitar).not.toHaveBeenCalled();
+      if (modo === 'voz') terminar();
+      else vi.advanceTimersByTime(600);
+      expect(sonaron).toEqual(['Escribió la be.', 'Toque la celda.']);
+    },
+  );
+
+  it.each(['callar', 'un aviso de conexión', 'otro resultado', 'un cambio de modo'])(
+    '161 y 164: %s cancela la espera, y el resultado no sale después',
+    (causa) => {
+      for (const modo of ['voz', 'lector'] as const) {
+        const { narrador, dichas, region } = montar(modo);
+        const alResolver = vi.fn();
+        narrador.narrar('Correcto.', { ...CON_TONO, alResolver });
+        vi.advanceTimersByTime(200);
+        if (causa === 'callar') narrador.callar();
+        else if (causa === 'un aviso de conexión') narrador.narrar('Se desconectó.', CONEXION);
+        else if (causa === 'otro resultado') narrador.narrar('Otro.', CON_TONO);
+        else narrador.cambiarModo(modo === 'voz' ? 'lector' : 'voz');
+        expect(alResolver).toHaveBeenCalledExactlyOnceWith(false);
+        vi.advanceTimersByTime(2_000);
+        expect([...dichas, ...region]).not.toContain('Correcto.');
+      }
+    },
+  );
+
+  it('162: elegir otra letra no lo descarta, y lo que se pide después sale después', () => {
+    const { narrador, dichas, terminar } = montar('voz');
+    narrador.narrar('Correcto: la a.', CON_TONO);
+    vi.advanceTimersByTime(100);
+    narrador.retirarConsigna();
+    narrador.retirarInvitacion();
+    narrador.narrar('Escriba la ce.', { sobreElObjetivo: true });
+    vi.advanceTimersByTime(150);
+    terminar();
+    expect(dichas).toEqual(['Correcto: la a.', 'Escriba la ce.']);
+  });
+
+  it('si tuvo que esperar a un mensaje más urgente, el tono ya pasó: sale enseguida', () => {
+    const { narrador, dichas, terminar } = montar('voz');
+    narrador.narrar('Se desconectó.', CONEXION);
+    narrador.narrar('Correcto.', CON_TONO);
+    vi.advanceTimersByTime(1_000);
+    terminar();
+    expect(dichas).toEqual(['Se desconectó.', 'Correcto.']);
+  });
+
+  it('una invitación a tocar que se retira durante la espera se borra de la pantalla', () => {
+    const { narrador, terminar, escrito } = montar('voz');
+    narrador.narrar('Toque la celda.', { sobreLaCelda: true });
+    terminar();
+    narrador.narrar('Correcto.', CON_TONO);
+    narrador.retirarInvitacion();
+    expect(escrito().texto).toBe('');
+    vi.advanceTimersByTime(250);
+    expect(escrito().texto).toBe('Correcto.');
+  });
+});

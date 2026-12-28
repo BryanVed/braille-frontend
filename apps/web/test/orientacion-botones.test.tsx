@@ -382,6 +382,7 @@ describe('RF-13: el control en «Ajustes»', () => {
       'Cómo quiere oír el sitio',
       'Botones de escritura del dispositivo',
       'Tiempo para cerrar la letra',
+      'Qué se oye al escribir',
     ]);
     expect(presionados()).toEqual([
       [OPCION.pizarra, 'true'],

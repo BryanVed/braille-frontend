@@ -4,7 +4,7 @@
  * series: lectura, luego escritura y aprobación (RF-48). El diseño visual llega después de la sesión de ideación; aquí solo
  * importan la semántica y la accesibilidad.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   LETRA_SIN_EMPEZAR,
   MODULOS,
@@ -28,6 +28,7 @@ import {
   pendientesDeEscribir,
   pendientesDePresentar,
   presionarBotones,
+  puntosPulsados,
   registrarAcierto,
   registrarPresentacion,
   reiniciarCuenta,
@@ -63,6 +64,7 @@ import {
 } from '@braille/device';
 import { ElegirNarracion } from './ElegirNarracion';
 import { ElegirOrientacion } from './ElegirOrientacion';
+import { ElegirSonidos } from './ElegirSonidos';
 import { ElegirTiempoDeCierre } from './ElegirTiempoDeCierre';
 import { ListaModulos } from './ListaModulos';
 import * as guion from './narracion/guion';
@@ -71,6 +73,7 @@ import { Narrador, type Escrito, type OpcionesMensaje } from './narracion/narrad
 import { guardarPreferencia, leerPreferencia, type ModoNarracion } from './narracion/preferencia';
 import { VozDelNavegador } from './narracion/voz';
 import { PresentacionLetras } from './PresentacionLetras';
+import { ESPERA_DEL_TONO_MS, Sonidos } from './sonido/sonidos';
 
 /**
  * Módulos que ya se pueden practicar. El 0 no tiene contenido hasta RF-44: se ofrece como «todavía
@@ -177,6 +180,8 @@ function siguienteObjetivo(modulo: Modulo, progreso: Progreso, actual: Signo): S
 }
 
 const bit = (punto: number) => 1 << (punto - 1);
+/** Una tecla o un punto virtual: siempre es un punto nuevo (RF-36). */
+const PUNTO_NUEVO = { nuevos: 1, repetidos: 0 };
 
 type EstadoPunto = 'presionado' | 'soltado' | 'escrito' | 'vacio';
 
@@ -361,6 +366,8 @@ interface Comparacion {
   yaEscribe: boolean;
   /** Lo que no llegó a oírse sin que se pidiera otra cosa: se repite al cambiar de modo. */
   porDecir: string | null;
+  /** Confirmación de un ajuste que se cambió antes de la invitación: sale justo antes de ella. */
+  confirmacion: string | null;
   /** Celda virtual que se envió: se evalúa cuando la celda termine de bajar. */
   envio: Mascara | null;
   /** Ya se volvió a levantar tras una interrupción: no se hace dos veces, para no entrar en un ciclo. */
@@ -370,6 +377,7 @@ interface Comparacion {
 interface PropsPractica {
   permitirSimulador: boolean;
   narrador: Narrador;
+  sonidos: Sonidos;
   modoNarracion: ModoNarracion;
   /** `prioridad`: la de la confirmación del modo. */
   onElegirNarracion: (
@@ -384,6 +392,7 @@ interface PropsPractica {
 function Practica({
   permitirSimulador,
   narrador,
+  sonidos,
   modoNarracion,
   onElegirNarracion,
   enfocarAlEntrar,
@@ -411,6 +420,9 @@ function Practica({
   /** Tiempo para cerrar la letra (RF-10). */
   const [segundos, setSegundos] = useState<number>(SEGUNDOS_DE_CIERRE.inicial);
   const segundosRef = useRef(segundos);
+  /** Clics y tonos (RF-36). */
+  const [conSonidos, setConSonidos] = useState(true);
+  const hayAudio = useSyncExternalStore(sonidos.suscribir, () => sonidos.disponible);
   /** La práctica (Lectura y Escritura) solo existe con el dispositivo listo (RF-34). */
   const [practicaDisponible, setPracticaDisponible] = useState(false);
   /** Donde se retoma el ejercicio tras reconectar: el área de escritura o, en lectura, el botón. */
@@ -471,6 +483,7 @@ function Practica({
         fase: 'lista',
         yaEscribe: false,
         porDecir: null,
+        confirmacion: null,
         envio: null,
       });
     }
@@ -702,9 +715,21 @@ function Practica({
   const anunciarComparacion = useCallback(
     (comparacion: Comparacion, texto: string, opciones: OpcionesMensaje = {}) => {
       const pedido = pedidoRef.current;
+      const { confirmacion } = comparacion;
       comparacion.fase = 'invitando';
+      comparacion.porDecir = null; // ya se está diciendo
+      if (confirmacion !== null) {
+        anunciar(confirmacion, {
+          sobreElObjetivo: true,
+          alResolver: (sono) => {
+            if (sono) comparacion.confirmacion = null;
+          },
+        });
+      }
       anunciar(texto, {
         ...opciones,
+        // Un aviso espera a la confirmación en vez de reemplazarla.
+        ...(confirmacion !== null && { prioridad: 'aviso' }),
         sobreElObjetivo: true,
         alResolver: (sono) => {
           if (pedido !== pedidoRef.current) return;
@@ -757,7 +782,13 @@ function Practica({
       const esperado = actual.objetivo;
       const evaluacion = evaluar(esperado.mascara, mascara);
       const mensaje = describirEvaluacion(evaluacion, esperado);
-      if (evaluacion.tipo === 'acierto') {
+      const acerto = evaluacion.tipo === 'acierto';
+      // El tono suena ya; solo el texto lo espera (P17 de F6).
+      const resultado: OpcionesMensaje = {
+        prioridad: 'resultado',
+        ...(sonidos.tono(acerto ? 'acierto' : 'otra vez') && { esperaMs: ESPERA_DEL_TONO_MS }),
+      };
+      if (acerto) {
         const conAcierto = registrarAcierto(actual.progreso, actual.modulo, esperado);
         const siguiente = siguienteObjetivo(actual.modulo, conAcierto, esperado);
         const seAprobo =
@@ -768,20 +799,21 @@ function Practica({
           seAprobo
             ? guion.aciertoQueAprueba(mensaje, actual.modulo, moduloSiguiente(actual.modulo))
             : guion.acierto(mensaje, siguiente),
-          { prioridad: 'resultado' },
+          resultado,
         );
         // Con un acierto la celda no se mueve (ADR-0019).
         avisarQueNoBajo();
         return;
       }
       // El resultado no espera a los servos (RNF-02).
-      anunciar(mensaje, { prioridad: 'resultado' });
+      anunciar(mensaje, resultado);
       comparacionRef.current = {
         letra: esperado,
         origen,
         fase: 'invitando',
         yaEscribe: false,
         porDecir: null,
+        confirmacion: null,
         envio: null,
         restaurada: false,
       };
@@ -795,6 +827,7 @@ function Practica({
       dispositivo,
       mostrarLaCorrecta,
       nuevoPedido,
+      sonidos,
     ],
   );
 
@@ -925,10 +958,22 @@ function Practica({
       if (enCurso.acorde === 0) return;
       cerrarSiVencio(); // el temporizador pudo atrasarse
       const comparacion = comparacionQueTermina();
-      marcarConBotones(presionarBotones(letraRef.current, enCurso, momentoDeEscritura()));
+      const antes = letraRef.current;
+      const nueva = presionarBotones(antes, enCurso, momentoDeEscritura());
+      const { progreso: avance, modulo: actual } = ejercicioRef.current;
+      // Si suena, el botón contó. Con la escritura cerrada se marca, pero al soltar se rechaza.
+      if (escrituraHabilitada(avance, actual)) sonidos.clic(puntosPulsados(antes, nueva));
+      marcarConBotones(nueva);
       if (comparacion) volverAIntentar(comparacion);
     },
-    [cerrarSiVencio, comparacionQueTermina, marcarConBotones, momentoDeEscritura, volverAIntentar],
+    [
+      cerrarSiVencio,
+      comparacionQueTermina,
+      marcarConBotones,
+      momentoDeEscritura,
+      sonidos,
+      volverAIntentar,
+    ],
   );
 
   /** Se soltaron todos los botones. Empieza la cuenta: la letra todavía no se evalúa. */
@@ -1014,16 +1059,44 @@ function Practica({
     anunciarSinMover(guion.tiempoElegido(nuevos));
   }
 
+  /**
+   * Confirma un ajuste que no cambia lo que se pide. Si la invitación a comparar todavía no se oye, no se
+   * la salta: sale después de la confirmación.
+   */
+  function confirmarAjuste(texto: string) {
+    const comparacion = comparacionRef.current;
+    if (comparacion?.fase !== 'invitando') {
+      anunciarSinMover(texto);
+      return;
+    }
+    comparacion.confirmacion = texto;
+    narrador.retirarConsigna(); // si la invitación ya esperaba, sale otra vez con la confirmación
+    if (comparacion.porDecir === null) return; // la letra todavía sube
+    anunciarComparacion(comparacion, comparacion.porDecir, { sobreLaCelda: true });
+  }
+
+  /** Rige de inmediato. Con el lector no se anuncia nada: ya dice cómo quedó la casilla. */
+  function elegirSonidos(activados: boolean) {
+    if (sonidos.disponible) {
+      sonidos.activar(activados);
+      setConSonidos(activados);
+    }
+    if (!narrador.usaVoz) return;
+    confirmarAjuste(
+      sonidos.disponible ? guion.sonidosElegidos(activados) : guion.sinAudio(modoNarracion),
+    );
+  }
+
   /** Lo que cambiar de modo calló de la comparación se dice una vez, por el modo nuevo (RF-16). */
   async function elegirNarracion(modo: ModoNarracion) {
     // Lo que se diga cuando la celda termine de bajar, aunque sea un resultado, espera a la confirmación.
     const bajando = comparacionRef.current?.fase === 'bajando';
     await onElegirNarracion(modo, bajando ? 'conexion' : 'resultado');
     const comparacion = comparacionRef.current;
+    // Con el lector no se confirma: ya dice cómo quedó cada control.
+    if (comparacion && modo === 'lector') comparacion.confirmacion = null;
     if (!comparacion?.porDecir) return;
-    const texto = comparacion.porDecir;
-    comparacion.porDecir = null;
-    anunciarComparacion(comparacion, texto, { sobreLaCelda: true });
+    anunciarComparacion(comparacion, comparacion.porDecir, { sobreLaCelda: true });
   }
 
   /** Se reemplaza en cada render: así la tecla Repetir presenta la letra actual, no una vieja. */
@@ -1104,7 +1177,7 @@ function Practica({
       const comparacion = comparacionRef.current;
       if (comparacion?.restaurada || comparacion?.fase === 'bajando') comparacionRef.current = null;
       // La invitación que se calló ya no vale: al volver se levanta otra vez la letra.
-      else if (comparacion) comparacion.porDecir = null;
+      else if (comparacion) Object.assign(comparacion, { porDecir: null, confirmacion: null });
       faltaAvisarRef.current = false;
       // Al reiniciarse, la placa baja la celda. Si solo se perdió la conexión, lo que estaba arriba, o no
       // terminó de bajar, puede seguir arriba.
@@ -1226,18 +1299,22 @@ function Practica({
     },
     [bajarAlEscribir, descartarMarcados, evaluarRespuesta],
   );
-  /** Se presionó una tecla de puntos. Durante la comparación no escribe: empieza el nuevo intento. */
-  const alPresionarTecla = useCallback(() => {
-    cerrarSiVencio();
-    descartarMarcados();
-    const comparacion = comparacionRef.current;
-    if (!comparacion) {
-      bajarAlEscribir();
-      return;
-    }
-    lectorRef.current?.descartar();
-    if (comparacion.fase === 'lista') volverAIntentar(comparacion);
-  }, [bajarAlEscribir, cerrarSiVencio, descartarMarcados, volverAIntentar]);
+  /** Cambiaron las teclas de puntos presionadas; `esNueva`: se presionó otra. Durante la comparación no escribe: empieza el nuevo intento. */
+  const alPresionarTecla = useCallback(
+    (esNueva: boolean) => {
+      cerrarSiVencio();
+      descartarMarcados();
+      const comparacion = comparacionRef.current;
+      if (!comparacion) {
+        if (esNueva && !interrumpidoRef.current) sonidos.clic(PUNTO_NUEVO);
+        bajarAlEscribir();
+        return;
+      }
+      lectorRef.current?.descartar();
+      if (comparacion.fase === 'lista') volverAIntentar(comparacion);
+    },
+    [bajarAlEscribir, cerrarSiVencio, descartarMarcados, sonidos, volverAIntentar],
+  );
   const escribirRef = useRef(escribir);
   const alPresionarTeclaRef = useRef(alPresionarTecla);
   useEffect(() => {
@@ -1249,9 +1326,10 @@ function Practica({
     lectorRef.current ??= crearLectorSeisTeclas(
       (m) => escribirRef.current(m, 'teclado'),
       (enCurso) => {
+        const esNueva = (enCurso.presionados & ~tecladoRef.current.presionados) !== 0;
         tecladoRef.current = enCurso;
         setTeclado(enCurso);
-        if (enCurso.acorde !== 0) alPresionarTeclaRef.current();
+        if (enCurso.acorde !== 0) alPresionarTeclaRef.current(esNueva);
       },
     );
     return lectorRef.current;
@@ -1461,6 +1539,7 @@ function Practica({
     const seMarca = nueva > celdaVirtualRef.current;
     actualizarCeldaVirtual(nueva);
     if (!seMarca) return;
+    sonidos.clic(PUNTO_NUEVO);
     const comparacion = comparacionRef.current;
     if (!comparacion) bajarAlEscribir();
     else if (comparacion.fase === 'lista') volverAIntentar(comparacion, true);
@@ -1528,6 +1607,12 @@ function Practica({
         <ElegirNarracion modo={modoNarracion} idTitulo="t-narracion" onElegir={elegirNarracion} />
         <ElegirOrientacion orientacion={orientacion} onElegir={elegirOrientacion} />
         <ElegirTiempoDeCierre segundos={segundos} onElegir={elegirSegundos} />
+        <ElegirSonidos
+          activados={conSonidos}
+          disponible={hayAudio}
+          modoNarracion={modoNarracion}
+          onElegir={elegirSonidos}
+        />
       </section>
 
       {practicaDisponible && (
@@ -1715,6 +1800,7 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
   const [escrito, setEscrito] = useState<Escrito>({ region: '', texto: '' });
   const [voz] = useState(() => new VozDelNavegador());
   const [narrador] = useState(() => new Narrador(voz, setEscrito, modo));
+  const [sonidos] = useState(() => new Sonidos());
   /** La última elección: la voz puede tardar en estar lista y entretanto elegirse el lector. */
   const eleccionRef = useRef(0);
 
@@ -1725,6 +1811,15 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
     }, RETARDO_AVISO_INICIAL_MS);
     return () => window.clearTimeout(temporizador);
   }, [modoInicial, narrador]);
+
+  // El navegador solo deja sonar después de un clic o una tecla, y puede detener el audio más tarde. Va en
+  // la fase de captura para estar listo antes de lo que ese clic haga. NVDA puede mandar solo el `click`.
+  useEffect(() => {
+    const preparar = () => sonidos.preparar();
+    const gestos = ['pointerdown', 'keydown', 'click'] as const;
+    gestos.forEach((gesto) => window.addEventListener(gesto, preparar, true));
+    return () => gestos.forEach((gesto) => window.removeEventListener(gesto, preparar, true));
+  }, [sonidos]);
 
   // Al cerrar o recargar no queda nada sonando ni por anunciar: el navegador podría terminar de
   // decirlo con la página ya cerrada.
@@ -1790,6 +1885,7 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
         <Practica
           permitirSimulador={permitirSimulador}
           narrador={narrador}
+          sonidos={sonidos}
           modoNarracion={modo}
           onElegirNarracion={elegirNarracion}
           enfocarAlEntrar={modoInicial === null}

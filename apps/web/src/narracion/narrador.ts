@@ -17,6 +17,11 @@ export interface OpcionesMensaje {
   sobreElObjetivo?: boolean;
   /** Presenta una letra: ver `diciendoPresentacion`. */
   esPresentacion?: boolean;
+  /**
+   * Milisegundos que tarda en salir, contados desde que se narra: el resultado espera a su tono (RF-36).
+   * Entretanto ya ocupa su lugar: lo menos urgente espera, y lo que hoy lo descarta cancela la espera.
+   */
+  esperaMs?: number;
   /** Lo que queda escrito si la voz falla antes de empezar; por defecto, el mismo texto. */
   siNoSuena?: string;
   /**
@@ -35,6 +40,8 @@ export interface Escrito {
 
 interface Mensaje extends OpcionesMensaje {
   texto: string;
+  /** Antes de esta hora no sale, según `performance.now()`. */
+  saleDesde: number;
 }
 
 const urgencia = ({ prioridad = 'consigna' }: Mensaje) => URGENCIA[prioridad];
@@ -94,7 +101,8 @@ export class Narrador {
   }
 
   narrar(texto: string, opciones: OpcionesMensaje = {}): void {
-    const mensaje: Mensaje = { ...opciones, texto };
+    const saleDesde = performance.now() + (opciones.esperaMs ?? 0);
+    const mensaje: Mensaje = { ...opciones, texto, saleDesde };
     if (this.actual && urgencia(mensaje) > urgencia(this.actual)) {
       this.quitarDeEspera((otro) => urgencia(otro) >= urgencia(mensaje));
       this.enEspera.push(mensaje);
@@ -151,12 +159,14 @@ export class Narrador {
 
   private emitir(mensaje: Mensaje): void {
     this.actual = mensaje;
-    this.escritoSobreLaCelda = false;
-    if (this.modo === 'voz') this.decir(mensaje);
-    else this.anunciar(mensaje);
+    const espera = mensaje.saleDesde - performance.now();
+    if (this.modo !== 'voz') this.anunciar(mensaje, Math.max(espera, RETARDO_REGION_MS));
+    else if (espera <= 0) this.decir(mensaje);
+    else this.temporizador = window.setTimeout(() => this.decir(mensaje), espera);
   }
 
-  private anunciar(mensaje: Mensaje): void {
+  private anunciar(mensaje: Mensaje, espera: number): void {
+    this.escritoSobreLaCelda = false;
     this.escribir({ region: '' });
     this.temporizador = window.setTimeout(() => {
       this.escribir({ region: mensaje.texto });
@@ -165,7 +175,7 @@ export class Narrador {
         this.temporizador = window.setTimeout(() => this.seguir(), PAUSA_EN_REGION_MS);
       } else this.actual = null;
       resolver(mensaje, true);
-    }, RETARDO_REGION_MS);
+    }, espera);
   }
 
   private decir(mensaje: Mensaje): void {
