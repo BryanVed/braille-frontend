@@ -604,6 +604,44 @@ describe('RF-50: el número de cada punto, con la voz del sitio', () => {
     expect(dichas).toEqual(['Uno', 'Cinco. El cuatro ya está marcado']);
   });
 
+  it('100: si se repite cuando su frase todavía no empieza a sonar, solo que ya está marcado', () => {
+    const { narrador, dichas, empezar, terminar } = montar('voz');
+    marcar(narrador, [1, 4]);
+    marcar(narrador, [], [4]); // la voz tarda en empezar: se pide otra vez
+    marcar(narrador, [], [4]); // otra pulsación: espera a que termine esta frase
+    expect(dichas).toEqual(['Uno y cuatro', 'Uno. El cuatro ya está marcado']);
+    empezar();
+    marcar(narrador, [5]);
+    marcar(narrador, [], [5]);
+    terminar();
+    expect(dichas.slice(2)).toEqual(['El cuatro y el cinco ya están marcados']);
+  });
+
+  it('97 y 100: si ya empezó a sonar, el repetido se dice después', () => {
+    const { narrador, dichas, empezar, terminar } = montar('voz');
+    marcar(narrador, [4]);
+    empezar();
+    marcar(narrador, [], [4]);
+    expect(dichas).toEqual(['Cuatro']);
+    terminar();
+    expect(dichas).toEqual(['Cuatro', 'El cuatro ya está marcado']);
+  });
+
+  it('97 y 99: aunque esperen más de 2 s, los repetidos se siguen diciendo como repetidos', () => {
+    const { narrador, dichas, terminar } = montar('voz');
+    narrador.narrar('Mensaje.');
+    marcar(narrador, [], [4]);
+    vi.advanceTimersByTime(2_500);
+    terminar();
+    expect(dichas.at(-1)).toBe('El cuatro ya está marcado');
+    terminar();
+    narrador.narrar('Mensaje.');
+    marcar(narrador, [1, 5], [4]);
+    vi.advanceTimersByTime(2_500);
+    terminar();
+    expect(dichas.at(-1)).toBe('Puntos marcados: uno y cinco. El cuatro ya está marcado');
+  });
+
   it.each(['conexion', 'resultado', 'consigna', 'aviso'] as const)(
     '123, 124 y 127: no corta un mensaje de prioridad %s; sale después',
     (prioridad) => {
@@ -814,7 +852,16 @@ describe('RF-50: el número de cada punto, con el lector de pantalla', () => {
     expect(region.slice(3)).toEqual(['Escriba la be.', 'Punto marcado: tres']);
   });
 
-  it('127: el aviso va antes que los números, y ninguno se repite ni se pierde', () => {
+  it('127: el aviso que esperaba va antes que los números', () => {
+    const { narrador, region } = montar('lector');
+    marcar(narrador, [1]);
+    narrador.narrar('La celda no confirmó.', { prioridad: 'aviso' });
+    marcar(narrador, [2]);
+    vi.advanceTimersByTime(3_000);
+    expect(region).toEqual(['Uno', 'La celda no confirmó.', 'Dos']);
+  });
+
+  it('126: si una consigna reemplaza al aviso, ningún número se repite ni se pierde', () => {
     const { narrador, region } = montar('lector');
     marcar(narrador, [1]);
     narrador.narrar('La celda no confirmó.', { prioridad: 'aviso' });
@@ -823,6 +870,27 @@ describe('RF-50: el número de cada punto, con el lector de pantalla', () => {
     narrador.narrar('Escriba la be.');
     vi.advanceTimersByTime(3_000);
     expect(region).toEqual(['Uno', 'Escriba la be.', 'Dos']);
+  });
+
+  it('100: si se repite antes de que su número llegue a la región, solo que ya está marcado', () => {
+    const { narrador, region } = montar('lector');
+    marcar(narrador, [4]);
+    vi.advanceTimersByTime(30);
+    marcar(narrador, [], [4]);
+    vi.advanceTimersByTime(3_000);
+    expect(region).toEqual(['El cuatro ya está marcado']);
+  });
+
+  it('131 y 135: al cambiar de letra, una frase larga no atrasa el número de la nueva', () => {
+    const { narrador, region } = montar('lector');
+    marcar(narrador, [], [1, 4]); // la pausa sería de 2,5 s
+    vi.advanceTimersByTime(100);
+    narrador.olvidarPuntos();
+    marcar(narrador, [2]);
+    vi.advanceTimersByTime(490);
+    expect(region).toHaveLength(1);
+    vi.advanceTimersByTime(80);
+    expect(region).toEqual(['El uno y el cuatro ya están marcados', 'Dos']);
   });
 
   it('134: el mismo número se vuelve a anunciar: la región se vacía antes', () => {

@@ -7,6 +7,7 @@ import type { FirmwareFalso } from '@braille/device/pruebas';
 import {
   CIERRE_MS,
   MASCARAS_A_J,
+  NOMBRE_BOTON_RECONECTAR,
   adelantar,
   emitirAcorde,
   registrarCadaAnuncio,
@@ -54,8 +55,8 @@ const casillaDeSonidos = () =>
   screen.getByRole<HTMLInputElement>('checkbox', { name: 'Reproducir clics y tonos' });
 
 /** Con la voz del sitio: cada número es una frase más, que termina cuando la prueba lo ordena. */
-async function conVoz() {
-  const todo = await escribiendoConVoz();
+async function conVoz(...opciones: Parameters<typeof escribiendoConVoz>) {
+  const todo = await escribiendoConVoz(...opciones);
   todo.sintesis.numerosAparte = false;
   return todo;
 }
@@ -151,6 +152,21 @@ describe('RF-50: se dice el número del punto que marca cada botón', () => {
     expect(sintesis.dichas.filter(esNumero)).toEqual([]);
     await pulsar(falso, 1);
     expect(sintesis.sonando).toBe('Uno');
+  });
+
+  it('107: un botón apoyado desde antes de un reinicio no se dice, ni al soltarlo', async () => {
+    const { falso, region } = await conLector();
+    falso.presionarPunto(4);
+    await pasar(1_000);
+    falso.reiniciar();
+    await pasar(1_500);
+    region.length = 0;
+    falso.soltarPunto(4);
+    await pasar(1_000);
+    expect(region).toEqual([]);
+    await pulsar(falso, 1);
+    await pasar(200);
+    expect(region).toEqual(['Uno']);
   });
 
   it('108: en la comparación no se dice ninguno', async () => {
@@ -272,6 +288,24 @@ describe('RF-50: el número y los demás mensajes', () => {
     expect(region.slice(2)).toEqual(['Correcto: la ge. Ahora escriba la hache.']);
   });
 
+  it('132: con el lector, los que no alcanzaron a escribirse se descartan', async () => {
+    const { usuario, falso, region } = await conLector();
+    await elegirTiempo(usuario, 1);
+    await dictar(usuario, 'c');
+    await pulsar(falso, 1);
+    await pasar(800);
+    await pulsar(falso, 1); // una frase larga: la región queda ocupada más de 1 s
+    await pasar(100);
+    await pulsar(falso, 4);
+    await esperarElCierre();
+    await pasar(3_000);
+    expect(region).toEqual([
+      'Uno',
+      'El uno ya está marcado',
+      'Correcto: la ce. Ahora escriba la de.',
+    ]);
+  });
+
   it('134: dos letras seguidas con el mismo punto lo dicen las dos veces', async () => {
     const { falso, region } = await conLector();
     for (const puntos of [[1], [1, 2]]) {
@@ -314,6 +348,25 @@ describe('RF-50: lo que descarta los números', () => {
     expect([...sintesis.dichas, ...region].filter(esNumero)).toEqual(['Uno']);
   });
 
+  it('137: el clic de la tecla que toma el control sí suena', async () => {
+    const { falso } = await conVoz();
+    await pulsar(falso, 2);
+    await adelantar(100);
+    audio.notas.length = 0;
+    tecla('keyDown', 'f');
+    expect(audio.sonidos).toEqual(['clic']);
+  });
+
+  it('136: una herramienta de prueba', async () => {
+    const { usuario, falso, sintesis } = await conVoz({}, true);
+    await pulsar(falso, 1, 2);
+    expect(sintesis.sonando).toBe('Uno');
+    await usuario.click(boton('Bajar todos los puntos'));
+    sintesis.terminaSola = true;
+    await pasar(3_000);
+    expect(sintesis.dichas).toEqual(['Uno', 'Todos los puntos están abajo.']);
+  });
+
   it('135: cambiar de módulo', async () => {
     const { usuario, falso, sintesis } = await conVoz();
     await sinContar(sintesis, () => escribir(falso, MASCARAS_A_J));
@@ -336,14 +389,17 @@ describe('RF-50: lo que descarta los números', () => {
 
   it('140: un `press` y un `boot` juntos: el número no sigue sonando', async () => {
     const { falso, sintesis } = await conVoz();
-    falso.presionarPunto(4);
-    falso.reiniciar();
+    cambiarOpciones(falso, { fragmentar: false });
+    falso.emitirTexto(
+      `${JSON.stringify({ t: 'press', p: 8, m: 8 })}\n${JSON.stringify({ t: 'boot', fw: '0.2.2' })}\n`,
+    );
     await adelantar(100);
-    expect(sintesis.sonando).not.toBe('Uno');
+    expect(esNumero(sintesis.sonando)).toBe(false);
+    const antes = sintesis.dichas.length;
     sintesis.terminaSola = true;
     await pasar(3_000);
-    expect(sintesis.dichas.at(-1)).not.toBe('Uno');
-    expect(sintesis.dichas.join(' ')).not.toContain('marcados:');
+    expect(sintesis.dichas.slice(antes).filter(esNumero)).toEqual([]);
+    expect(sintesis.dichas.join(' ')).toContain('Los puntos que había marcado se borraron.');
   });
 
   it('138: tras cambiar de modo, el siguiente sale por el modo nuevo', async () => {
@@ -436,24 +492,51 @@ describe('RF-50: la casilla del número en «Ajustes»', () => {
     expect(sintesis.sonando).toMatch(/^Esta es la a\. Toque la celda y compare\./);
   });
 
-  it('154: se conserva al cambiar de modo, de módulo y al reiniciarse la placa; no se guarda', async () => {
+  it('153: con la letra lista para otro intento, la confirmación dice cómo seguir', async () => {
+    const { usuario, falso, sintesis } = await conVoz();
+    sintesis.terminaSola = true;
+    emitirAcorde(falso, 3);
+    await adelantar(100);
+    await esperarElCierre();
+    await pasar(2_000);
+    expect(sintesis.dichas.join(' ')).toContain('Toque la celda y compare.');
+    sintesis.dichas.length = 0;
+    await usuario.click(casillaDelNumero());
+    await pasar(500);
+    expect(sintesis.dichas.join(' ')).toMatch(
+      /^Listo\. Ya no se dirá el número de cada punto\. Para intentar otra vez la a, presione/,
+    );
+  });
+
+  it('154: las dos se conservan al reiniciar, cambiar de módulo, reconectar y cambiar de modo; no se guardan', async () => {
     const guardar = vi.spyOn(Storage.prototype, 'setItem');
     const { usuario, falso } = await escribiendo();
     guardar.mockClear();
+    const estan = () => [casillaDelNumero().checked, casillaDeSonidos().checked];
     await usuario.click(casillaDelNumero());
+    await usuario.click(casillaDeSonidos());
     expect(guardar).not.toHaveBeenCalled();
     falso.reiniciar();
     await pasar(2_000);
+    expect(estan()).toEqual([false, false]);
+    await escribir(falso, MASCARAS_A_J);
     await usuario.click(boton(/^Módulo 2/));
+    expect(boton(/^Módulo 2/).getAttribute('aria-current')).not.toBeNull();
+    expect(estan()).toEqual([false, false]);
+    falso.desconectarCable();
+    await pasar(500);
+    await usuario.click(boton(NOMBRE_BOTON_RECONECTAR));
+    await pasar(1_500);
+    expect(screen.getByRole('heading', { name: 'Practicar: escritura' })).toBeTruthy();
+    expect(estan()).toEqual([false, false]);
     instalarSintesis();
     await usuario.click(boton('Usar la voz del sitio'));
     await pasar(500);
-    expect(casillaDelNumero().checked).toBe(false);
-    expect(casillaDeSonidos().checked).toBe(true);
+    expect(estan()).toEqual([false, false]);
     localStorage.setItem('braille.narracion', 'lector');
     cleanup();
     await montar();
-    expect(casillaDelNumero().checked).toBe(true);
+    expect(estan()).toEqual([true, true]);
   });
 
   it('144: sin audio, solo la casilla de los sonidos explica el motivo', async () => {

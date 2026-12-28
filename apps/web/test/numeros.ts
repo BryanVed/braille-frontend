@@ -3,12 +3,15 @@
 // comprueban en `narrador.test.tsx` y `numeros-practica.test.tsx`.
 const NUMERO = '(uno|dos|tres|cuatro|cinco|seis)';
 const lista = (parte: string) => `${parte}(, ${parte})*( y ${parte})?`;
-const NUEVOS = lista(NUMERO);
-const REPETIDOS = `${lista(`el ${NUMERO}`)} ya está(n marcados| marcado)`;
+const VARIOS = (parte: string) => `${parte}(, ${parte})* y ${parte}`;
+const NUEVOS = `(${lista(NUMERO)}|Punto marcado: ${NUMERO}|Puntos marcados: ${VARIOS(NUMERO)})`;
+const EL = `el ${NUMERO}`;
+const REPETIDOS = `(${EL} ya está marcado|${VARIOS(EL)} ya están marcados)`;
 
-const TEXTO = new RegExp(
-  `^(${NUEVOS}|(${NUEVOS}\\. )?${REPETIDOS}|Puntos? marcados?: ${NUEVOS})$`,
-  'i',
-);
+const TEXTO = new RegExp(`^(${NUEVOS}|(${NUEVOS}\\. )?${REPETIDOS})$`, 'i');
 
-export const esNumero = (texto: string) => TEXTO.test(texto);
+/** Exacto: ni una concordancia mala ni un punto dos veces pasan por un número. */
+export function esNumero(texto: string): boolean {
+  const puntos = texto.toLowerCase().match(new RegExp(NUMERO, 'g')) ?? [];
+  return TEXTO.test(texto) && new Set(puntos).size === puntos.length;
+}

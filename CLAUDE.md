@@ -121,8 +121,9 @@ cambio por terminado, correr esos cinco en ese orden.
 - Meta WCAG 2.2 AA; la Resolución 1519 de 2020 exige como mínimo WCAG 2.1 AA.
 - **Una sola voz a la vez (ADR-0014):** la persona elige entre dos modos equivalentes, lector de
   pantalla (región `role="status"` `aria-live="polite"` de la app) y voz del sitio
-  (`speechSynthesis`), y nunca suenan los dos. Todo lo que se narra pasa por `narrador.narrar()`, que
-  decide la salida y el orden (conexión, resultado, consigna, número, aviso): no escribir en la región ni usar
+  (`speechSynthesis`), y nunca suenan los dos. Todo lo que se narra pasa por el narrador (`narrar`, y
+  `decirPuntos` para el número de un punto), que decide la salida y el orden (conexión, resultado, consigna, aviso
+  y, cuando no espera nada más, los números): no escribir en la región ni usar
   `speechSynthesis` desde otro lugar. Con la voz, el texto se ve escrito fuera de la región; por la
   región solo sale entonces el aviso de que la voz no sirve.
 - **Límite de la voz del sitio:** no dice qué control tiene el foco; quien no ve y no usa lector de

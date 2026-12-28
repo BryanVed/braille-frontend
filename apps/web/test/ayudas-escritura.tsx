@@ -16,8 +16,8 @@ import { SintesisFalsa, instalarSintesis } from './sintesis-falsa';
 export const MARCADOS = /^Marcados con el dispositivo:/;
 
 /** Con la escritura abierta y la a dictada. Los avisos se cuentan desde aquí. */
-export async function escribiendo(opciones: Parameters<typeof montar>[0] = {}) {
-  const todo = await montar(opciones);
+export async function escribiendo(...opciones: Parameters<typeof montar>) {
+  const todo = await montar(...opciones);
   await completarLectura(todo.usuario);
   await adelantar(100);
   todo.falso.recibidos.length = 0;
@@ -81,12 +81,12 @@ export async function fallar(falso: FirmwareFalso) {
  * Con la voz del sitio, la escritura abierta y la a dictada. Cada frase termina sola hasta aquí; desde
  * aquí, cuando la prueba lo ordena.
  */
-export async function escribiendoConVoz(opciones: Parameters<typeof montar>[0] = {}) {
+export async function escribiendoConVoz(...opciones: Parameters<typeof montar>) {
   localStorage.setItem('braille.narracion', 'voz');
   const sintesis = new SintesisFalsa();
   sintesis.terminaSola = true;
   instalarSintesis(sintesis);
-  const todo = await escribiendo(opciones);
+  const todo = await escribiendo(...opciones);
   await adelantar(300);
   sintesis.terminaSola = false;
   sintesis.dichas.length = 0;

@@ -63,6 +63,10 @@ describe('RF-18: guion en «usted»', () => {
 
   it('RF-50: los que esperaron se resumen', () => {
     expect(guion.puntosMarcados([1, 4])).toBe('Puntos marcados: uno y cuatro');
+    expect(guion.numerosQueEsperaron([1, 5], [4])).toBe(
+      'Puntos marcados: uno y cinco. El cuatro ya está marcado',
+    );
+    expect(guion.numerosQueEsperaron([], [4])).toBe('El cuatro ya está marcado');
     expect(guion.puntosMarcados([3])).toBe('Punto marcado: tres');
   });
 

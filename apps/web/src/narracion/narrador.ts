@@ -1,5 +1,11 @@
 import { mascaraAPuntos, type Pulsacion, type Punto } from '@braille/core';
-import { FALLO_LA_VOZ, SIN_VOZ_EN_ESPANOL, numerosDePuntos, puntosMarcados } from './guion';
+import {
+  FALLO_LA_VOZ,
+  SIN_VOZ_EN_ESPANOL,
+  numerosDePuntos,
+  numerosQueEsperaron,
+  puntosMarcados,
+} from './guion';
 import type { ModoNarracion } from './preferencia';
 import type { FallaDeVoz, SalidaDeVoz } from './voz';
 
@@ -42,16 +48,8 @@ export interface Escrito {
 /** Los puntos de una frase, en el orden en que se marcaron; true si el punto ya estaba marcado. */
 type PuntosPorDecir = ReadonlyMap<Punto, boolean>;
 
-interface Mensaje extends OpcionesMensaje {
-  texto: string;
-  /** Antes de esta hora no sale, según `performance.now()`. */
-  saleDesde: number;
-  /** Solo en un número: los puntos que dice, mientras no se sepa que el lector ya los tomó. */
-  puntos?: PuntosPorDecir | undefined;
-}
-
 /** Números que esperan su turno (RF-50). Van aparte de la cola: así no desplazan a otro mensaje. */
-interface NumerosEnEspera {
+interface Numeros {
   puntos: PuntosPorDecir;
   /** Cuándo empezó a esperar el primero. */
   desde: number;
@@ -59,8 +57,18 @@ interface NumerosEnEspera {
   cortados: boolean;
 }
 
-const urgencia = ({ prioridad = 'consigna', puntos }: Mensaje) =>
-  URGENCIA[puntos ? 'numero' : prioridad];
+interface Mensaje extends OpcionesMensaje {
+  texto: string;
+  /** Antes de esta hora no sale, según `performance.now()`. */
+  saleDesde: number;
+  /** Solo si dice números. Con el lector, hasta que llegan a la región: después ya no se recuperan. */
+  numeros?: Numeros | undefined;
+  /** Solo con la voz del sitio: ya empezó a sonar. */
+  empezo?: boolean;
+}
+
+const urgencia = ({ prioridad = 'consigna', numeros }: Mensaje) =>
+  URGENCIA[numeros ? 'numero' : prioridad];
 
 /** Un mensaje que ya sonó, o que ya no va a sonar, no vuelve a avisar. */
 function resolver(mensaje: Mensaje | null, sono: boolean): void {
@@ -98,7 +106,7 @@ export class Narrador {
   private actual: Mensaje | null = null;
   /** Los que siguen, del más al menos urgente. */
   private enEspera: Mensaje[] = [];
-  private numeros: NumerosEnEspera | null = null;
+  private numeros: Numeros | null = null;
   /** Con el lector de pantalla, desde cuándo se puede escribir un número en la región. */
   private regionLibreDesde = 0;
   private temporizador: number | undefined;
@@ -139,7 +147,7 @@ export class Narrador {
       this.enEspera.push(mensaje);
       return;
     }
-    if (urgencia(mensaje) > URGENCIA.resultado) this.recuperarNumeros();
+    if (urgencia(mensaje) > URGENCIA.resultado) this.recuperarNumeros(true);
     this.descartar();
     this.emitir(mensaje);
   }
@@ -147,6 +155,12 @@ export class Narrador {
   /** Se pulsaron estos puntos con los botones: dice sus números apenas se pueda (RF-50). */
   decirPuntos({ nuevos, repetidos }: Pulsacion): void {
     if ((nuevos | repetidos) === 0) return;
+    const { actual } = this;
+    // Se repite un punto cuyo número va a salir y todavía no se oye: sale solo que ya estaba marcado.
+    const sobra =
+      !actual?.empezo &&
+      mascaraAPuntos(repetidos).some((p) => actual?.numeros?.puntos.get(p) === false);
+    if (sobra) this.recuperarNumeros(false);
     const { puntos, desde, cortados } = this.numeros ?? {
       puntos: new Map<Punto, boolean>(),
       desde: performance.now(),
@@ -156,13 +170,21 @@ export class Narrador {
     mascaraAPuntos(nuevos).forEach((p) => juntos.set(p, false));
     mascaraAPuntos(repetidos).forEach((p) => juntos.set(p, true));
     this.numeros = { puntos: juntos, desde, cortados };
-    this.seguirConLosNumeros();
+    if (!sobra) {
+      this.seguirConLosNumeros();
+      return;
+    }
+    window.clearTimeout(this.temporizador);
+    this.voz.callar();
+    this.seguir();
   }
 
   /** Los puntos marcados dejaron de valer: calla el número que suena y descarta los que esperan. */
   olvidarPuntos(): void {
     this.numeros = null;
-    if (!this.actual?.puntos) return;
+    // El siguiente es de otra letra: no espera a que se lea una frase larga de esta.
+    this.regionLibreDesde = Math.min(this.regionLibreDesde, performance.now() + PAUSA_EN_REGION_MS);
+    if (!this.actual?.numeros) return;
     this.actual = null;
     this.voz.callar();
     this.seguirEnseguida();
@@ -233,11 +255,11 @@ export class Narrador {
     this.temporizador = window.setTimeout(() => {
       this.escribir({ region: mensaje.texto });
       this.escritoSobreLaCelda = mensaje.sobreLaCelda ?? false;
-      const pausa = mensaje.puntos
+      const pausa = mensaje.numeros
         ? Math.max(LECTURA_MINIMA_MS, LECTURA_POR_LETRA_MS * mensaje.texto.length)
         : PAUSA_EN_REGION_MS;
       this.regionLibreDesde = performance.now() + pausa;
-      mensaje.puntos = undefined; // ya los tomó el lector: no se repiten ni se pueden callar
+      mensaje.numeros = undefined; // ya los tomó el lector: no se repiten ni se pueden callar
       if (this.enEspera.length > 0) {
         this.temporizador = window.setTimeout(() => this.seguir(), PAUSA_EN_REGION_MS);
       } else this.seguir();
@@ -247,14 +269,13 @@ export class Narrador {
 
   private decir(mensaje: Mensaje): void {
     // Un número no reemplaza lo escrito: con baja visión, ahí se lee la consigna o el resultado.
-    if (!mensaje.puntos) {
+    if (!mensaje.numeros) {
       this.escribir({ texto: mensaje.texto });
       this.escritoSobreLaCelda = mensaje.sobreLaCelda ?? false;
     }
-    let empezo = false;
     this.voz.decir(mensaje.texto, {
       alEmpezar: () => {
-        empezo = true;
+        mensaje.empezo = true;
         if (this.avisoLaFalla) {
           this.avisoLaFalla = false;
           window.clearTimeout(this.temporizadorDeAviso);
@@ -264,7 +285,8 @@ export class Narrador {
       },
       alTerminar: () => this.seguir(),
       alFallar: (motivo) => {
-        if (!empezo && mensaje.siNoSuena !== undefined) this.escribir({ texto: mensaje.siNoSuena });
+        if (!mensaje.empezo && mensaje.siNoSuena !== undefined)
+          this.escribir({ texto: mensaje.siNoSuena });
         resolver(mensaje, false);
         this.avisarFalla(motivo);
         this.seguir();
@@ -303,28 +325,29 @@ export class Narrador {
 
   private emitirNumeros(): void {
     if (!this.numeros) return;
-    const { puntos, desde, cortados } = this.numeros;
+    const { numeros } = this;
+    const { puntos, desde, cortados } = numeros;
     this.numeros = null;
     const ahora = performance.now();
     const todos = [...puntos.keys()];
-    const texto =
-      cortados || ahora - desde > ESPERA_DE_NUMEROS_MS
-        ? puntosMarcados(todos)
-        : numerosDePuntos(
-            todos.filter((p) => !puntos.get(p)),
-            todos.filter((p) => puntos.get(p)),
-          );
-    this.emitir({ texto, puntos, saleDesde: ahora });
+    const nuevos = todos.filter((p) => !puntos.get(p));
+    const repetidos = todos.filter((p) => puntos.get(p));
+    let texto = puntosMarcados(todos);
+    if (!cortados) {
+      const decir = ahora - desde > ESPERA_DE_NUMEROS_MS ? numerosQueEsperaron : numerosDePuntos;
+      texto = decir(nuevos, repetidos);
+    }
+    this.emitir({ texto, numeros, saleDesde: ahora });
   }
 
-  /** Una consigna va a cortar el número: todos los de esa frase vuelven a esperar. */
-  private recuperarNumeros(): void {
-    const cortados = this.actual?.puntos;
-    if (!cortados) return;
+  /** Se va a callar la frase actual: si dice números, todos vuelven a esperar. */
+  private recuperarNumeros(cortados: boolean): void {
+    const frase = this.actual?.numeros;
+    if (!frase) return;
     this.numeros = {
-      puntos: new Map([...cortados, ...(this.numeros?.puntos ?? [])]),
-      desde: this.numeros?.desde ?? performance.now(),
-      cortados: true,
+      puntos: new Map([...frase.puntos, ...(this.numeros?.puntos ?? [])]),
+      desde: frase.desde,
+      cortados: cortados || frase.cortados,
     };
   }
 

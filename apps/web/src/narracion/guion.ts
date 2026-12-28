@@ -94,10 +94,8 @@ const listar = (partes: readonly string[]) =>
     : `${partes.slice(0, -1).join(', ')} y ${partes[partes.length - 1]}`;
 const enPalabras = (puntos: readonly Punto[]) => puntos.map((p) => NUMEROS[p]);
 
-/** Los puntos que se acaban de marcar y los que se pulsaron otra vez, en el orden en que llegan. */
-export function numerosDePuntos(nuevos: readonly Punto[], repetidos: readonly Punto[]): string {
-  const frases: string[] = [];
-  if (nuevos.length > 0) frases.push(mayuscula(listar(enPalabras(nuevos))));
+function decirNumeros(nuevos: string, repetidos: readonly Punto[]): string {
+  const frases = nuevos === '' ? [] : [nuevos];
   if (repetidos.length > 0) {
     const cuales = mayuscula(listar(enPalabras(repetidos).map((n) => `el ${n}`)));
     frases.push(`${cuales} ${repetidos.length === 1 ? 'ya está marcado' : 'ya están marcados'}`);
@@ -105,9 +103,17 @@ export function numerosDePuntos(nuevos: readonly Punto[], repetidos: readonly Pu
   return frases.join('. ');
 }
 
-/** Los que esperaron, o los que cortó una consigna: un número suelto ya no se entendería. */
+/** Los puntos que se acaban de marcar y los que se pulsaron otra vez, en el orden en que llegan. */
+export const numerosDePuntos = (nuevos: readonly Punto[], repetidos: readonly Punto[]) =>
+  decirNumeros(mayuscula(listar(enPalabras(nuevos))), repetidos);
+
+/** Los que cortó una consigna: no se sabe cuáles se oyeron. */
 export const puntosMarcados = (puntos: readonly Punto[]) =>
   `${puntos.length === 1 ? 'Punto marcado' : 'Puntos marcados'}: ${listar(enPalabras(puntos))}`;
+
+/** Tras una espera larga, un número suelto ya no se entendería. Los repetidos se entienden solos. */
+export const numerosQueEsperaron = (nuevos: readonly Punto[], repetidos: readonly Punto[]) =>
+  decirNumeros(nuevos.length > 0 ? puntosMarcados(nuevos) : '', repetidos);
 
 // ───────────────────────── qué se oye al escribir ─────────────────────────
 
