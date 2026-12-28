@@ -23,6 +23,7 @@ import {
   dictar,
   enviarVirtual,
   escribiendo,
+  pasar,
   presionar,
   pulsar,
   soltar,
@@ -451,7 +452,7 @@ describe('RF-11: repetir con la letra a medias', () => {
     else await presionar(falso, 1);
     await adelantar(0);
     falso.emitir({ t: 'key', k: 'repeat' });
-    await adelantar(10_000);
+    await pasar(10_000); // en pasos: después de la consigna sale el número del punto
     expect(anuncios).toEqual(['Escriba la a.']);
   });
 });
