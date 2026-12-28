@@ -600,7 +600,8 @@ function Practica({
           if (!sigueVigente() || !sinInterrupcion()) return false;
         }
         numero = enviadasRef.current += 1;
-        celdaRef.current = mascara === 0 ? 'bajando' : 'arriba';
+        // Mientras el dispositivo vuelve, la orden se rechaza sin enviarse: la celda no cambia.
+        if (!interrumpidoRef.current) celdaRef.current = mascara === 0 ? 'bajando' : 'arriba';
         faltaAvisarRef.current = false; // lo de la orden anterior ya no importa
         await (mascara === 0 ? dispositivo.limpiar() : dispositivo.mostrarCelda(mascara));
         return true;
@@ -646,6 +647,8 @@ function Practica({
   /** Falló una bajada que nadie espera: se dice ahora o, si se está escribiendo, tras el resultado. */
   const fallarEnSilencio = useCallback(() => {
     if (celdaRef.current !== 'sin confirmar') return; // después se pidió mover la celda
+    // Va a subir una letra para tocarla, o sigue la comparación y el nuevo intento la bajará.
+    if (levantandoRef.current !== null || comparacionRef.current !== null) return;
     faltaAvisarRef.current = true;
     const escribiendo =
       letraRef.current.marcados !== 0 ||
@@ -674,9 +677,7 @@ function Practica({
         alQuedarQuieta: () => vigente() && alQuedarQuieta(),
         alFallar: (motivo) => {
           if (vigente()) alFallar(motivo);
-          // Se pidió otra cosa: si no confirmó que bajó, se avisa sin interrumpir. Si es levantar una
-          // letra para tocarla, ya no importa.
-          else if (levantandoRef.current === null) fallarEnSilencio();
+          else fallarEnSilencio(); // se pidió otra cosa
         },
         ...(omitirSiVieja && { sigueVigente: vigente }),
       });
@@ -832,21 +833,34 @@ function Practica({
           faltaAvisarRef.current = motivo !== null;
           evaluarRespuesta(comparacion.envio, 'celda virtual', 'directa');
           const soltar = pedirSoltar();
-          if (comparacionRef.current === null && soltar !== null) pedir(soltar); // acertó
+          if (comparacionRef.current === null && soltar !== null) {
+            pedir(soltar); // acertó
+            avisarQueNoBajo(); // sale después: lo que se acaba de pedir lo quitó de la espera
+          }
         } else if (comparacion.yaEscribe) {
-          if (motivo !== null) fallarEnSilencio();
           const soltar = pedirSoltar();
           if (soltar !== null) pedir(soltar);
+          if (motivo !== null) fallarEnSilencio();
         } else {
           const consigna = consignaDeEscritura();
           pedir(motivo === null ? consigna : guion.noBajoAlReintentar(motivo, consigna));
         }
       };
+      narrador.retirarConsigna(); // ya no hace falta decir cómo volver a intentar
       void moverCelda(0, () => terminar(null), { alFallar: terminar });
       comparacion.fase = 'bajando';
       comparacion.yaEscribe = yaEscribe;
     },
-    [anunciar, consignaDeEscritura, evaluarRespuesta, fallarEnSilencio, moverCelda, pedirSoltar],
+    [
+      anunciar,
+      avisarQueNoBajo,
+      consignaDeEscritura,
+      evaluarRespuesta,
+      fallarEnSilencio,
+      moverCelda,
+      narrador,
+      pedirSoltar,
+    ],
   );
 
   /** Cierra la letra si ya se cumplió su hora límite; si el temporizador se adelantó, espera el resto. */
@@ -1015,6 +1029,7 @@ function Practica({
 
   /** Tecla Repetir del dispositivo: repite lo último, la presentación o la instrucción (RF-07). */
   const repetirUltimo = useCallback(() => {
+    if (interrumpidoRef.current) return; // lo explica el aviso de conexión
     // Mientras la celda baja para un nuevo intento, es la misma espera, aunque se cambiara de letra.
     if (comparacionRef.current?.fase === 'bajando') return;
     if (ultimaActividadRef.current === 'presentacion') void presentarLetraRef.current();
@@ -1128,7 +1143,6 @@ function Practica({
           setCeldaLevantada(0);
         } else if (nuevo === 'listo' && reiniciado) {
           reiniciado = false;
-          celdaRef.current = 'abajo'; // lo que se pidió mientras volvía no se envió
           anunciarListo();
         }
         anterior = nuevo;

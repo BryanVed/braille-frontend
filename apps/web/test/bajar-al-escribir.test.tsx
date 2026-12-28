@@ -2,6 +2,7 @@
 // Los números son los de los casos aprobados de F5.
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { FirmwareFalso } from '@braille/device/pruebas';
 import {
   NOMBRE_BOTON_RECONECTAR,
   adelantar,
@@ -14,6 +15,7 @@ import {
   cambiarOpciones,
   confirmar,
   dictar,
+  elegirTiempo,
   escribiendo,
   escribiendoConVoz,
   fallar,
@@ -75,16 +77,17 @@ describe('RF-16: la celda baja al empezar a escribir', () => {
   it('72: mientras baja, los demás puntos cuentan y el resultado no la espera', async () => {
     const { usuario, falso, anuncios } = await conLaJotaArriba();
     await dictar(usuario, 'b');
+    await elegirTiempo(usuario, 2);
     await conElRelojQuieto(async () => {
       await pulsar(falso, 1);
       await pulsar(falso, 2);
       expect(ordenes(falso)).toEqual([0]);
       await pasar(1_400);
       falso.emitir({ t: 'err', id: falso.recibidos[0]!.id, code: 'BUSY' }); // la app reintenta
-      await pasar(1_550);
+      await pasar(550);
       expect(anuncios).toEqual([]);
+      await pasar(150); // la bajada todavía no confirma ni falla
     });
-    await adelantar(200);
     expect(anuncios[0]).toMatch(/^Correcto: la be\./);
     expect(ordenes(falso).every((m) => m === 0)).toBe(true);
   });
@@ -429,6 +432,18 @@ describe('RF-16: la celda no confirma que bajó (75 y 90)', () => {
     expect(anuncios).toEqual([ACIERTO, NO_BAJO]);
   });
 
+  it('tampoco si ya se pidió presentar una letra', async () => {
+    const { usuario, falso, anuncios } = await conLaJotaArriba();
+    await pulsar(falso, 1);
+    await usuario.click(boton(PRESENTAR));
+    await fallar(falso);
+    await pasar(1_000);
+    expect(anuncios).toEqual([]);
+    await confirmar(falso);
+    await pasar(1_000);
+    expect(anuncios).toEqual([expect.stringMatching(/^Letra 10 de 10\./)]);
+  });
+
   it('90: tampoco si la falla llega con la letra correcta ya pedida', async () => {
     const { falso, anuncios } = await conLaJotaArriba();
     tocar('d');
@@ -487,20 +502,43 @@ describe('RF-16: la placa se reinicia o se desconecta (76, 77 y 87)', () => {
     },
   );
 
-  it('87: tampoco si se desconecta antes de terminar de volver: la placa ya la bajó', async () => {
-    const { usuario, falso } = await conLaJotaArriba();
-    cambiarOpciones(falso, { responderHello: false });
-    falso.reiniciar();
-    await adelantar(100);
+  it.each([
+    ['', () => undefined],
+    [' y se pulsa Repetir', (f: FirmwareFalso) => f.emitir({ t: 'key', k: 'repeat' })],
+    [' y se pide una letra', () => fireEvent.click(boton(MOSTRAR))],
+  ] as const)(
+    '87: tampoco si se desconecta antes de terminar de volver%s: la placa ya la bajó',
+    async (_que, pedir) => {
+      const { usuario, falso } = await conLaJotaArriba();
+      cambiarOpciones(falso, { responderHello: false });
+      falso.reiniciar();
+      await adelantar(100);
+      pedir(falso);
+      await adelantar(100);
+      falso.desconectarCable();
+      await pasar(500);
+      cambiarOpciones(falso, { responderHello: true });
+      falso.recibidos.length = 0;
+      await usuario.click(boton(NOMBRE_BOTON_RECONECTAR));
+      await pasar(500);
+      await pasarVentana();
+      await pulsar(falso, 1);
+      expect(marcados()).toBe('Marcados con el dispositivo: punto 1.');
+      expect(ordenes(falso)).toEqual([]);
+    },
+  );
+
+  it('Repetir mientras se reconecta no hace nada: lo explica el aviso de conexión', async () => {
+    const { usuario, falso, anuncios } = await conLaJotaArriba();
     falso.desconectarCable();
     await pasar(500);
-    cambiarOpciones(falso, { responderHello: true });
+    cambiarOpciones(falso, { responderHello: false });
     falso.recibidos.length = 0;
     await usuario.click(boton(NOMBRE_BOTON_RECONECTAR));
-    await pasar(500);
-    await pasarVentana();
-    await pulsar(falso, 1);
-    expect(marcados()).toBe('Marcados con el dispositivo: punto 1.');
+    await pasar(100);
+    falso.emitir({ t: 'key', k: 'repeat' });
+    await pasar(300);
+    expect(anuncios.filter((a) => a.startsWith('La celda no respondió'))).toEqual([]);
     expect(ordenes(falso)).toEqual([]);
   });
 

@@ -526,6 +526,24 @@ describe('RF-16: botones o teclas apoyados al evaluar lo enviado (48h)', () => {
     expect(anuncios.slice(2)).toEqual([ACIERTO, soltarlos]);
   });
 
+  it.each(['enviada', 'sin enviar'])(
+    'si además la celda no baja, se dicen las dos cosas una vez: %s',
+    async (como) => {
+      const { usuario, falso, anuncios } = await comparando();
+      await usuario.click(virtual().getByRole('button', { name: '1' }));
+      if (como === 'enviada') await usuario.click(boton('Enviar celda'));
+      else await usuario.click(virtual().getByRole('button', { name: '1' })); // la desmarca
+      await presionar(falso, 3);
+      await fallar(falso);
+      await pasar(2_500);
+      expect(anuncios.slice(2)).toEqual(
+        como === 'enviada'
+          ? [ACIERTO, 'Suelte todos los botones y luego escriba la be.', NO_BAJO]
+          : [SOLTAR, NO_BAJO],
+      );
+    },
+  );
+
   it('con un error no: todavía no se pide escribir', async () => {
     const { usuario, falso, anuncios } = await comparando();
     await enviarVirtual(usuario, 1, 2);
@@ -753,6 +771,8 @@ describe('RF-16: siempre hay salida mientras la celda baja (48a)', () => {
     await adelantar(100);
     await pulsar(falso, 1);
     await dictar(usuario, 'c');
+    await pasar(300); // la voz hace una pausa después de cortarse
+    expect(sintesis.sonando).toBe('Escriba la ce.');
     await pulsar(falso, 1, 4);
     await fallar(falso);
     sintesis.terminaSola = true;
@@ -771,6 +791,16 @@ describe('RF-16: siempre hay salida mientras la celda baja (48a)', () => {
     await confirmar(falso); // la letra presentada
     await pasar(500);
     expect(anuncios.slice(2)).toEqual([expect.stringMatching(/^Letra 10 de 10\./)]);
+  });
+
+  it('75: si la comparación sigue, la bajada que falla no dice que se puede escribir', async () => {
+    const { usuario, falso, anuncios } = await comparando();
+    await pulsar(falso, 1);
+    await usuario.click(boton(PRESENTAR)); // espera a que la bajada responda
+    await usuario.click(boton('Directa, sin espejo')); // y esto la cancela
+    await fallar(falso);
+    await pasar(1_500);
+    expect(anuncios.slice(2)).toEqual([expect.stringMatching(/^Listo\..* espere a que le pida/)]);
   });
 
   it('un boot: se pide escribir y no se vuelve a levantar la respuesta', async () => {
@@ -987,6 +1017,21 @@ describe('RF-16: cambios y pedidos durante la comparación', () => {
     expect(anuncios.at(-1)).toBe(`La celda está vacía: marque al menos un punto. ${OTRA_VEZ}`);
   });
 
+  it('48h: si se empieza a escribir antes de oírlo, ya no dice cómo volver a intentar', async () => {
+    const { usuario, falso, sintesis } = await equivocarse(await escribiendoConVoz());
+    await confirmar(falso);
+    await usuario.click(boton('Enviar celda')); // vacía: el aviso espera a que termine el resultado
+    await usuario.click(virtual().getByRole('button', { name: '1' }));
+    await confirmar(falso);
+    sintesis.terminaSola = true;
+    sintesis.terminar();
+    await pasar(1_000);
+    expect(sintesis.dichas).toEqual([ERROR]);
+    await usuario.click(boton('Enviar celda'));
+    await pasar(1_000);
+    expect(sintesis.dichas.at(-1)).toBe(ACIERTO);
+  });
+
   it.each([
     [
       'el teclado',
@@ -1018,6 +1063,10 @@ describe('RF-16: cambios y pedidos durante la comparación', () => {
     await pasar(500);
     expect(anuncios.at(-1)).toMatch(/^La celda no respondió/);
     expect(anuncios.at(-1)!.endsWith(OTRA_VEZ)).toBe(true);
+    await pulsar(falso, 1);
+    await confirmar(falso);
+    await pasar(500);
+    expect(anuncios.at(-1)).toBe('Escriba la a.');
   });
 
   it.each([/^Módulo 2/, PRESENTAR])(
@@ -1090,6 +1139,21 @@ describe('RF-16: narración', () => {
   it('66: con el lector, si la celda confirma de inmediato salen los dos, en orden', async () => {
     const { falso, anuncios } = await equivocarse(await escribiendo());
     await confirmar(falso);
+    await pasar(1_000);
+    expect(anuncios).toEqual([ERROR, INVITACION]);
+  });
+
+  it('66: también si confirma antes de que el resultado llegue a la región', async () => {
+    const { falso, anuncios } = await escribiendo();
+    await pulsar(falso, 1, 2);
+    await adelantar(200);
+    falso.recibidos.length = 0;
+    cambiarOpciones(falso, { responderAck: false });
+    await conElRelojQuieto(async () => {
+      while (ordenes(falso).length === 0) await adelantar(10);
+      await confirmar(falso);
+      expect(anuncios).toEqual([]);
+    });
     await pasar(1_000);
     expect(anuncios).toEqual([ERROR, INVITACION]);
   });

@@ -27,6 +27,7 @@ export function usarRelojSimulado() {
   const { setInterval: cada, clearInterval: parar, performance: reloj } = globalThis;
   let avance: ReturnType<typeof setInterval>;
   beforeEach(() => {
+    relojQuieto = false;
     const ahoraReal = reloj.now.bind(reloj);
     let anterior = ahoraReal();
     vi.useFakeTimers();
