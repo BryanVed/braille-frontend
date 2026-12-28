@@ -256,6 +256,7 @@ describe('RF-10: el tiempo para cerrar', () => {
       'Cómo quiere oír el sitio',
       'Botones de escritura del dispositivo',
       'Tiempo para cerrar la letra',
+      'Qué se oye al escribir',
     ]);
     const lista = listaDeTiempo();
     expect(lista.value).toBe('3');

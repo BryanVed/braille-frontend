@@ -25,7 +25,7 @@ archivo en el mismo PR. Lo personal va en CLAUDE.local.md (no versionado). -->
 ## Etapa actual: versión de prueba
 
 - Lo que hay hoy es una **versión de prueba**: una sola pantalla (`apps/web/src/App.tsx`) con
-  lectura (levantar un signo en la celda) y presentación de letras por su forma, organizadas en zonas (Aprender, Practicar y, solo en desarrollo, Herramientas de prueba), módulos por series en los que la lectura abre la escritura y el módulo se aprueba con un acierto por letra (RF-48, progreso solo en memoria), escritura con los botones punto por punto, en pizarra o directa (RF-13), que cierra la letra sola tras unos segundos (RF-10, RF-11), la letra correcta en la celda tras un error (RF-16),
+  lectura (levantar un signo en la celda) y presentación de letras por su forma, organizadas en zonas (Aprender, Practicar y, solo en desarrollo, Herramientas de prueba), módulos por series en los que la lectura abre la escritura y el módulo se aprueba con un acierto por letra (RF-48, progreso solo en memoria), escritura con los botones punto por punto, en pizarra o directa (RF-13), que cierra la letra sola tras unos segundos (RF-10, RF-11), la letra correcta en la celda tras un error (RF-16), un clic por pulsación y un tono por resultado (RF-36, sin el número del punto todavía: RF-50),
   visor de la celda y conexión al ESP32 (el simulador solo existe con `pnpm dev` y en las pruebas). No hay rutas, ni cliente de la API, ni
   registro de progreso, ni PWA todavía.
 - Los PR de esta etapa llevan la etiqueta **`prototipo`** (también en `braille-backend`); las ramas
@@ -42,6 +42,7 @@ Arduino, ArduinoJson 7 y ESP32Servo 3.
 
 ```text
 apps/web/                 @braille/web: Vite + React; App.tsx (pantalla única), estilos.css, main.tsx
+├── src/sonido/           sonidos.ts: clics y tonos con Web Audio; único que usa el audio (RF-36)
 └── src/narracion/        guion.ts (textos), narrador.ts (qué suena y qué espera), voz.ts (speechSynthesis),
                           preferencia.ts (modo guardado en el navegador)
 packages/
@@ -77,6 +78,9 @@ Los paquetes exportan su `src/index.ts` directamente (sin paso de compilación).
   baja y no marca. Después de una presentación o de «Mostrar en la celda», el primero la baja en silencio y
   sí marca. Todo pedido que calle la invitación debe dejar la fase en `lista` (lo hace `nuevoPedido`); lo
   que no mueve la celda se anuncia con `anunciarSinMover`.
+- **Clics y tonos (RF-36, ADR-0025):** si suena un clic, el botón contó: mirar antes todo lo que lo ignora.
+  Qué se pulsó lo dice `puntosPulsados` (`braille-core`). El texto del resultado espera al tono con
+  `esperaMs`, una opción del narrador: no usar otro temporizador. Sin audio no hay espera.
 - **Sin red en el ciclo de práctica:** respuesta → evaluación → retroalimentación ocurre en el
   navegador. El backend solo recibirá el progreso ya registrado.
 - **Sin dispositivo no hay práctica (ADR-0012, RF-34):** Lectura y Escritura solo existen con el
@@ -119,8 +123,8 @@ cambio por terminado, correr esos cinco en ese orden.
   pertenecen a la navegación rápida de NVDA y JAWS. El bloque `eslint-disable` de `jsx-a11y`
   alrededor de esa área es intencional: no quitarlo ni ampliarlo.
 - Celda virtual: cada punto es un botón conmutador (`aria-pressed`) llamado "Punto 1"…"Punto 6".
-- Nada solo visual: acierto y error se comunican con relieve, sonido y texto (el sonido aún no
-  está implementado: hoy hay texto anunciado y, tras un error, la letra correcta en la celda). Textos en español
+- Nada solo visual: acierto y error se comunican con relieve, sonido y texto (tono, texto
+  anunciado y, tras un error, la letra correcta en la celda). Textos en español
   claro y de «usted», escritos para ser escuchados y reunidos en `apps/web/src/narracion/guion.ts`; traducir los errores del navegador antes de anunciarlos.
 - Contraste ≥ 4,5:1 en texto y ≥ 3:1 en componentes; controles ≥ 24 × 24 px (meta 44 × 44); respetar
   `prefers-reduced-motion`, `prefers-contrast` y `forced-colors`. No relajar reglas de `jsx-a11y`.

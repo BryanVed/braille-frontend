@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FirmwareFalso } from '@braille/device/pruebas';
 import {
   CIERRE_MS,
+  MASCARAS_A_J,
   adelantar,
   conElRelojQuieto,
   emitirAcorde,
@@ -28,9 +29,9 @@ import {
   soltar,
   tecla,
 } from './ayudas-escritura';
-import { MASCARAS_A_J } from './ayudas';
 import { PRESENTAR, boton, cerrarLetra, montar } from './ayudas-modulo';
-import { AudioFalso, instalarAudio } from './audio-falso';
+import type { AudioFalso} from './audio-falso';
+import { instalarAudio } from './audio-falso';
 
 vi.setConfig({ testTimeout: 30_000 });
 usarRelojSimulado();
@@ -324,19 +325,23 @@ describe('RF-36: qué pasa dentro de los 250 ms del tono (P17)', () => {
   it.each(['voz', 'lector'] as const)(
     '159: con %s, un ack antes del texto no adelanta la invitación',
     async (modo) => {
-      const todo = modo === 'voz' ? await escribiendoConVoz() : await escribiendo();
-      const { falso, anuncios } = todo;
+      const conVoz = modo === 'voz' ? await escribiendoConVoz() : null;
+      const { falso, anuncios } = conVoz ?? (await escribiendo());
       cambiarOpciones(falso, { responderAck: false });
       await llegarAlCierre(falso, 1, 2);
       await adelantar(50);
       await confirmar(falso);
       await adelantar(100);
-      const dichas = 'sintesis' in todo ? todo.sintesis.dichas : anuncios;
+      const dichas = conVoz?.sintesis.dichas ?? anuncios;
       expect(dichas).toEqual([]);
       await pulsar(falso, 1); // la invitación no se oye: se ignora
-      if ('sintesis' in todo) todo.sintesis.terminaSola = true;
+      if (conVoz) conVoz.sintesis.terminaSola = true;
       await pasar(1_500);
-      expect(dichas).toEqual([ERROR, expect.stringMatching(INVITACION)]);
+      // La voz dice los textos largos en varias frases.
+      const [resultado, ...invitacion] = dichas;
+      expect(resultado).toBe(ERROR);
+      expect(invitacion.join(' ')).toMatch(INVITACION);
+      expect(invitacion.join(' ').match(/Toque la celda/g)).toHaveLength(1);
       expect(audio.sonidos).toEqual(['otra vez']);
     },
   );
@@ -462,7 +467,10 @@ describe('RF-36: la casilla de los sonidos en «Ajustes»', () => {
     expect(sintesis.sonando).toMatch(INVITACION);
     await usuario.click(casilla());
     await adelantar(400);
-    expect(sintesis.sonando).toMatch(/sigue igual\. Para intentar otra vez la a, presione/);
+    expect(sintesis.sonando).toBe(DESACTIVADOS);
+    sintesis.terminar();
+    await adelantar(400);
+    expect(sintesis.sonando).toMatch(/^Para intentar otra vez la a, presione/);
   });
 
   it.each(['la celda sube', 'suena el resultado'])(
