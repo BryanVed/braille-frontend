@@ -1,7 +1,7 @@
 // RF-18 y RF-04: si la persona pide algo mientras la celda se mueve, vale lo último que pidió. La
 // letra que no se alcanzó a narrar no cuenta como presentada, repetir la misma orden suena una sola
 // vez y un roce de los pulsadores durante una presentación no es un pedido. Los nombres U son los de
-// los casos aprobados; U12 (el eco siempre se envía) está en `repetir-presentacion.test.tsx`.
+// los casos aprobados.
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -22,6 +22,7 @@ import {
   soltarPunto,
   usarRelojSimulado,
 } from './ayudas';
+import { tecla } from './ayudas-escritura';
 import {
   PRESENTAR,
   SIGUIENTE,
@@ -406,14 +407,16 @@ describe('RF-18: un roce de los pulsadores durante la presentación', () => {
 
     await usuario.click(boton('2'));
     await usuario.click(boton('Enviar celda'));
-    await vi.waitFor(() => expect(anuncios.at(-1)).toMatch(/Intente de nuevo la a\.$/), ESPERA);
+    await vi.waitFor(() => expect(anuncios.at(-1)).toMatch(/^Escribió el coma\./), ESPERA);
     await confirmar(falso, 26);
-    await confirmar(falso, 2);
+    await adelantar(0);
+    falso.emitir({ t: 'ack', id: falso.recibidos.findLast((m) => m.t === 'clear')!.id, ms: 5 });
+    await confirmar(falso, A); // la letra correcta (RF-16)
     await pausa(REPOSO_MS);
     soltarPunto(falso, 1);
     await cerrarLetra();
 
-    expect(anuncios).toHaveLength(1);
+    expect(anuncios).toHaveLength(2); // el error y la invitación a comparar
     expect(escritura().getByText('Faltan 10 letras por escribir.')).toBeTruthy();
   });
 
@@ -479,16 +482,15 @@ describe('RF-04: una invitación a tocar vale solo con la celda quieta', () => {
     expect(escritura().getByText(FALTAN_10)).toBeTruthy();
   });
 
-  it('un error de escritura mientras se muestra la letra calla la invitación: el eco la mueve', async () => {
+  it('un error de escritura mientras se muestra la letra calla la invitación: la celda se mueve', async () => {
     const { usuario, falso, anuncios } = await montar({ presentadas: 10 });
-    // La letra se tiene que cerrar antes de que la orden sin confirmar se dé por fallida.
-    await usuario.selectOptions(screen.getByLabelText(/^Segundos después/), '1');
     await usuario.click(boton('Mostrar en la celda'));
     await esperarCelda(falso, A);
 
-    emitirAcorde(falso, 2);
-    await pausa(1_100);
-    await vi.waitFor(() => expect(anuncios[0]).toMatch(/Intente de nuevo la a\.$/), ESPERA);
+    // Con el teclado: mientras la letra sube, los botones se ignoran (F5, caso 86).
+    tecla('keyDown', 'd');
+    tecla('keyUp', 'd');
+    await vi.waitFor(() => expect(anuncios[0]).toMatch(/^Escribió el coma\./), ESPERA);
     await confirmar(falso, A);
     await pausa(REPOSO_MS);
 

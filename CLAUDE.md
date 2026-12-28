@@ -25,7 +25,7 @@ archivo en el mismo PR. Lo personal va en CLAUDE.local.md (no versionado). -->
 ## Etapa actual: versión de prueba
 
 - Lo que hay hoy es una **versión de prueba**: una sola pantalla (`apps/web/src/App.tsx`) con
-  lectura (levantar un signo en la celda) y presentación de letras por su forma, organizadas en zonas (Aprender, Practicar y, solo en desarrollo, Herramientas de prueba), módulos por series en los que la lectura abre la escritura y el módulo se aprueba con un acierto por letra (RF-48, progreso solo en memoria), escritura con los botones punto por punto, en pizarra o directa (RF-13), que cierra la letra sola tras unos segundos (RF-10, RF-11),
+  lectura (levantar un signo en la celda) y presentación de letras por su forma, organizadas en zonas (Aprender, Practicar y, solo en desarrollo, Herramientas de prueba), módulos por series en los que la lectura abre la escritura y el módulo se aprueba con un acierto por letra (RF-48, progreso solo en memoria), escritura con los botones punto por punto, en pizarra o directa (RF-13), que cierra la letra sola tras unos segundos (RF-10, RF-11), la letra correcta en la celda tras un error (RF-16),
   visor de la celda y conexión al ESP32 (el simulador solo existe con `pnpm dev` y en las pruebas). No hay rutas, ni cliente de la API, ni
   registro de progreso, ni PWA todavía.
 - Los PR de esta etapa llevan la etiqueta **`prototipo`** (también en `braille-backend`); las ramas
@@ -72,6 +72,11 @@ Los paquetes exportan su `src/index.ts` directamente (sin paso de compilación).
   temporizador, y manda la hora límite, no el temporizador. Un `chord` no es una respuesta: solo empieza
   la cuenta. El teclado y la celda virtual responden de una vez. Las pruebas que escriben con los botones
   usan `usarRelojSimulado` y `cerrarLetra` (`apps/web/test/`).
+- **Qué muestra la celda al escribir (RF-16, ADR-0019):** nunca lo escrito. Tras un acierto no se mueve.
+  Tras un error levanta la letra pedida (`Comparacion` en `App.tsx`): el siguiente botón o tecla solo la
+  baja y no marca. Después de una presentación o de «Mostrar en la celda», el primero la baja en silencio y
+  sí marca. Todo pedido que calle la invitación debe dejar la fase en `lista` (lo hace `nuevoPedido`); lo
+  que no mueve la celda se anuncia con `anunciarSinMover`.
 - **Sin red en el ciclo de práctica:** respuesta → evaluación → retroalimentación ocurre en el
   navegador. El backend solo recibirá el progreso ya registrado.
 - **Sin dispositivo no hay práctica (ADR-0012, RF-34):** Lectura y Escritura solo existen con el
@@ -105,7 +110,7 @@ cambio por terminado, correr esos cinco en ese orden.
 - **Una sola voz a la vez (ADR-0014):** la persona elige entre dos modos equivalentes, lector de
   pantalla (región `role="status"` `aria-live="polite"` de la app) y voz del sitio
   (`speechSynthesis`), y nunca suenan los dos. Todo lo que se narra pasa por `narrador.narrar()`, que
-  decide la salida y el orden (conexión, resultado, consigna): no escribir en la región ni usar
+  decide la salida y el orden (conexión, resultado, consigna, aviso): no escribir en la región ni usar
   `speechSynthesis` desde otro lugar. Con la voz, el texto se ve escrito fuera de la región; por la
   región solo sale entonces el aviso de que la voz no sirve.
 - **Límite de la voz del sitio:** no dice qué control tiene el foco; quien no ve y no usa lector de
@@ -115,7 +120,7 @@ cambio por terminado, correr esos cinco en ese orden.
   alrededor de esa área es intencional: no quitarlo ni ampliarlo.
 - Celda virtual: cada punto es un botón conmutador (`aria-pressed`) llamado "Punto 1"…"Punto 6".
 - Nada solo visual: acierto y error se comunican con relieve, sonido y texto (el sonido aún no
-  está implementado: hoy hay texto anunciado y eco en la celda). Textos en español
+  está implementado: hoy hay texto anunciado y, tras un error, la letra correcta en la celda). Textos en español
   claro y de «usted», escritos para ser escuchados y reunidos en `apps/web/src/narracion/guion.ts`; traducir los errores del navegador antes de anunciarlos.
 - Contraste ≥ 4,5:1 en texto y ≥ 3:1 en componentes; controles ≥ 24 × 24 px (meta 44 × 44); respetar
   `prefers-reduced-motion`, `prefers-contrast` y `forced-colors`. No relajar reglas de `jsx-a11y`.
@@ -136,7 +141,7 @@ cambio por terminado, correr esos cinco en ese orden.
 
 - `press` y `chord` traen botones según su cableado, no puntos: `letra-por-puntos.ts`
   (`braille-core`) los traduce una sola vez con `puntosDeBotones` según la orientación (RF-13). `App.tsx`
-  le pasa los botones sin traducir; la evaluación, el visor y el eco reciben puntos.
+  le pasa los botones sin traducir; la evaluación y el visor reciben puntos.
 - La fuente de verdad es `docs/PROTOCOLO.md` (versión 1): leerlo antes de tocar
   `packages/protocol`, `packages/device` o `firmware/`.
 - NDJSON a 115200 baudios (8N1). App → dispositivo: `hello`, `cell`, `clear`, `ping`. Dispositivo →

@@ -62,6 +62,9 @@ async function elegir(usuario: Usuario, orientacion: Orientacion) {
   await usuario.click(boton(OPCION[orientacion]));
   await esperarAnuncio(CONFIRMACION[orientacion]);
 }
+/** El resultado de un error sale primero; después llega la invitación a comparar (RF-16). */
+const esperarQueDijo = (anuncios: string[], texto: string) =>
+  vi.waitFor(() => expect(anuncios).toContain(texto), ESPERA);
 const dictar = (usuario: Usuario, letra: string) =>
   usuario.selectOptions(screen.getByLabelText('Letra que se dicta'), letra);
 
@@ -97,8 +100,11 @@ describe('RF-13: qué punto marca cada botón', () => {
     ['pizarra', [4, 5, 6, 1, 2, 3]],
     ['directa', [1, 2, 3, 4, 5, 6]],
   ] as const)('1: en %s, los pulsadores 1 a 6 marcan %j', async (orientacion, puntos) => {
-    const { falso } = await escribiendo(orientacion);
+    const { usuario, falso } = await escribiendo(orientacion);
     for (const [i, punto] of puntos.entries()) {
+      // Otra letra termina la comparación del error anterior (RF-16), y se vuelve a pedir la a.
+      await dictar(usuario, 'c');
+      await dictar(usuario, 'a');
       await presionar(falso, i + 1);
       expect(screen.getByText(EN_CURSO).textContent).toBe(
         `Marcados con el dispositivo: punto ${punto}.`,
@@ -107,8 +113,8 @@ describe('RF-13: qué punto marca cada botón', () => {
       expect(ultimo()).toMatch(
         `Última letra con el dispositivo, en ${orientacion}: punto ${punto}`,
       );
-      // El eco levanta el mismo punto: la traducción se aplica una sola vez.
-      await vi.waitFor(() => expect(falso.celda).toBe(1 << (punto - 1)), ESPERA);
+      // Sube la letra pedida, no lo escrito; con el acierto no sube nada (ADR-0019).
+      await vi.waitFor(() => expect(falso.celda).toBe(punto === 1 ? 0 : 1), ESPERA);
     }
   });
 
@@ -118,20 +124,20 @@ describe('RF-13: qué punto marca cada botón', () => {
     await esperarAnuncio('Correcto: la a. Ahora escriba la be.');
   });
 
-  it('3 y 23: en pizarra, la e se evalúa, se levanta y queda escrita con sus puntos', async () => {
+  it('3 y 23: en pizarra, la e se evalúa y queda escrita con sus puntos', async () => {
     const { usuario, falso } = await escribiendo();
     await dictar(usuario, 'e');
     await pulsar(falso, 4, 2);
     await esperarAnuncio('Correcto: la e. Ahora escriba la efe.');
     expect(ultimo()).toBe('Última letra con el dispositivo, en pizarra: puntos 1 y 5, la e.');
-    await vi.waitFor(() => expect(levantadas(falso)).toEqual([17]), ESPERA);
+    expect(levantadas(falso)).toEqual([]); // tras un acierto la celda no se mueve
   });
 
   it('4: lo que falta se dice por el número del punto, no del botón', async () => {
-    const { usuario, falso } = await escribiendo();
+    const { usuario, falso, anuncios } = await escribiendo();
     await dictar(usuario, 'e');
     await pulsar(falso, 4);
-    await esperarAnuncio('Escribió la a. Falta el punto 5. Intente de nuevo la e.');
+    await esperarQueDijo(anuncios, 'Escribió la a. Falta el punto 5.');
   });
 
   it('5: el visor dibuja y dice los puntos traducidos, también los que ya se soltaron', async () => {
@@ -202,16 +208,16 @@ describe('RF-13: error en espejo', () => {
     ['pizarra', 'como se lee', [1, 4, 5]],
     ['directa', 'como en la pizarra', [4, 1, 2]],
   ] as const)('9 y 10: en %s, la d marcada %s queda invertida', async (o, _como, pulsadores) => {
-    const { usuario, falso } = await escribiendo(o);
+    const { usuario, falso, anuncios } = await escribiendo(o);
     await dictar(usuario, 'd');
     await pulsar(falso, ...pulsadores);
-    await esperarAnuncio('Escribió la efe. Es la de, pero invertida. Intente de nuevo la de.');
+    await esperarQueDijo(anuncios, 'Escribió la efe. Es la de, pero invertida.');
   });
 
   it('9: sin letra reconocida, no la nombra: dice los puntos', async () => {
-    const { falso } = await escribiendo();
+    const { falso, anuncios } = await escribiendo();
     await pulsar(falso, 1);
-    await esperarAnuncio('Marcó el punto 4. Es la a, pero invertida. Intente de nuevo la a.');
+    await esperarQueDijo(anuncios, 'Marcó el punto 4. Es la a, pero invertida.');
   });
 
   it.each(ORIENTACIONES)('11: en %s, la c y la g aciertan: son simétricas', async (o) => {
@@ -308,7 +314,6 @@ describe('RF-13: cambiar la orientación durante la práctica', () => {
       await pasarVentana();
       await pulsar(falso, a);
       await esperarAnuncio('Correcto: la a. Ahora escriba la be.');
-      await vi.waitFor(() => expect(falso.celda).toBe(1), ESPERA);
     },
   );
 

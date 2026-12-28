@@ -137,13 +137,12 @@ describe('RF-07: tecla Repetir del dispositivo', () => {
     await completarLectura(usuario);
     await escribirConPulsadores(falso, [1]); // la a: acierto
     await screen.findByText(/Ahora escriba la be\.$/, {}, ESPERA);
-    await esperarCell(falso, 11); // el eco de lo escrito
 
     pulsarRepetir(falso);
 
     await screen.findByText('Escriba la be.', {}, ESPERA);
     await new Promise((r) => setTimeout(r, 100));
-    expect(mascaras(falso)).toEqual([...MASCARAS_A_J, 1]);
+    expect(mascaras(falso)).toEqual(MASCARAS_A_J);
   });
 
   it('sin haber presentado nada, repite qué falta y no mueve la celda (RF-48)', async () => {
@@ -176,14 +175,13 @@ describe('RF-07: tecla Repetir del dispositivo', () => {
     await completarLectura(usuario);
     await escribir(falso, MASCARAS_A_J);
     await screen.findByText(/Se abrió el módulo 2/, {}, ESPERA);
-    await esperarCell(falso, 20); // 10 presentaciones y 10 ecos
     await usuario.click(screen.getByRole('button', { name: /^Módulo 2/ }));
     await screen.findByText(/^Módulo 2, Serie 2: /, {}, ESPERA);
 
     pulsarRepetir(falso);
 
     await screen.findByText('Módulo 2, Serie 2. Faltan 10 letras por presentar.', {}, ESPERA);
-    expect(mascaras(falso)).toHaveLength(20);
+    expect(mascaras(falso)).toHaveLength(10); // las presentaciones: tras un acierto no se mueve
   });
 });
 

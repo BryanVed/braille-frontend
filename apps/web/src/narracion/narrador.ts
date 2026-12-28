@@ -2,8 +2,11 @@ import { FALLO_LA_VOZ, SIN_VOZ_EN_ESPANOL } from './guion';
 import type { ModoNarracion } from './preferencia';
 import type { FallaDeVoz, SalidaDeVoz } from './voz';
 
-/** De más a menos urgente (modelo de interacción, sección 2.5). */
-const URGENCIA = { conexion: 0, resultado: 1, consigna: 2 };
+/**
+ * De más a menos urgente (modelo de interacción, sección 2.5). Un `aviso` no lo pidió nadie: espera a
+ * todo lo demás, y una consigna lo reemplaza.
+ */
+const URGENCIA = { conexion: 0, resultado: 1, consigna: 2, aviso: 3 };
 
 export interface OpcionesMensaje {
   /** Por defecto, `consigna`. */
@@ -53,14 +56,15 @@ const PAUSA_EN_REGION_MS = 500;
  * Única puerta de lo que el sitio narra (RF-18): cada mensaje sale por la región live o por la voz
  * del sitio, nunca por las dos.
  *
- * Un mensaje más urgente, o igual, descarta los anteriores; uno menos urgente espera, y solo espera
- * el último. Con el lector de pantalla el sitio no puede callarlo ni saber cuándo terminó: allí el
+ * Un mensaje más urgente, o igual, descarta los anteriores; uno menos urgente espera, y de cada
+ * urgencia solo espera el último. Con el lector de pantalla el sitio no puede callarlo ni saber cuándo terminó: allí el
  * orden solo rige lo que todavía no llegó a la región.
  */
 export class Narrador {
   /** El que está saliendo: por llegar a la región, o sonando. */
   private actual: Mensaje | null = null;
-  private enEspera: Mensaje | null = null;
+  /** Los que siguen, del más al menos urgente. */
+  private enEspera: Mensaje[] = [];
   private temporizador: number | undefined;
   private temporizadorDeAviso: number | undefined;
   private escrito: Escrito = { region: '', texto: '' };
@@ -92,9 +96,8 @@ export class Narrador {
   narrar(texto: string, opciones: OpcionesMensaje = {}): void {
     const mensaje: Mensaje = { ...opciones, texto };
     if (this.actual && urgencia(mensaje) > urgencia(this.actual)) {
-      const reemplazado = this.enEspera;
-      this.enEspera = mensaje;
-      resolver(reemplazado, false);
+      this.quitarDeEspera((otro) => urgencia(otro) >= urgencia(mensaje));
+      this.enEspera.push(mensaje);
       return;
     }
     this.descartar();
@@ -103,22 +106,14 @@ export class Narrador {
 
   /** La celda se va a mover: calla, descarta o borra lo que invita a tocarla (RF-04). */
   retirarInvitacion(): void {
-    if (this.enEspera?.sobreLaCelda) {
-      const retirado = this.enEspera;
-      this.enEspera = null;
-      resolver(retirado, false);
-    }
+    this.quitarDeEspera((mensaje) => mensaje.sobreLaCelda === true);
     if (this.actual?.sobreLaCelda) this.descartar();
     this.borrarInvitacion();
   }
 
   /** Se eligió otra letra para dictar: calla o descarta la instrucción de la anterior. */
   retirarConsigna(): void {
-    if (this.enEspera?.sobreElObjetivo) {
-      const retirada = this.enEspera;
-      this.enEspera = null;
-      resolver(retirada, false);
-    }
+    this.quitarDeEspera((mensaje) => mensaje.sobreElObjetivo === true);
     if (this.actual?.sobreElObjetivo) {
       this.descartar();
       this.escribir({ texto: '' });
@@ -166,7 +161,7 @@ export class Narrador {
     this.temporizador = window.setTimeout(() => {
       this.escribir({ region: mensaje.texto });
       this.escritoSobreLaCelda = mensaje.sobreLaCelda ?? false;
-      if (this.enEspera) {
+      if (this.enEspera.length > 0) {
         this.temporizador = window.setTimeout(() => this.seguir(), PAUSA_EN_REGION_MS);
       } else this.actual = null;
       resolver(mensaje, true);
@@ -205,16 +200,21 @@ export class Narrador {
 
   /** Terminó el actual: sale el que esperaba. */
   private seguir(): void {
-    const siguiente = this.enEspera;
     this.actual = null;
-    this.enEspera = null;
+    const siguiente = this.enEspera.shift();
     if (siguiente) this.emitir(siguiente);
   }
 
+  private quitarDeEspera(sobra: (mensaje: Mensaje) => boolean): void {
+    const quitados = this.enEspera.filter(sobra);
+    this.enEspera = this.enEspera.filter((mensaje) => !sobra(mensaje));
+    quitados.forEach((mensaje) => resolver(mensaje, false));
+  }
+
   private descartar(): void {
-    const descartados = [this.actual, this.enEspera];
+    const descartados = [this.actual, ...this.enEspera];
     this.actual = null;
-    this.enEspera = null;
+    this.enEspera = [];
     window.clearTimeout(this.temporizador);
     this.voz.callar();
     descartados.forEach((mensaje) => resolver(mensaje, false));

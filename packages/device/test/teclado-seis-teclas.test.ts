@@ -48,3 +48,13 @@ describe('descartar lo que se escribe con las teclas', () => {
     expect(acordes).toEqual([2]);
   });
 });
+
+it('dice si quedan teclas descartadas sin soltar', () => {
+  const { lector } = montar();
+  lector.teclaAbajo('KeyF');
+  expect(lector.sinSoltar).toBe(false);
+  lector.descartar();
+  expect(lector.sinSoltar).toBe(true);
+  lector.teclaArriba('KeyF');
+  expect(lector.sinSoltar).toBe(false);
+});

@@ -107,8 +107,13 @@ anterior fallara: su `ack` llega cuando termine (§ 5, Confirmación lenta).
    el `m` siguiente. Si pasa el tiempo elegido (de 1 a 30 s; 3 s al empezar, RF-10) sin otra tecla, la
    letra se cierra, la app la evalúa con `braille-core` y da la retroalimentación. Si se pierde un
    `chord`, la cuenta no empieza: la letra sigue abierta hasta el siguiente.
-6. La app envía `cell` con esos puntos, ya traducidos, para que la persona toque lo que escribió. No
-   espera el `ack` para dar la retroalimentación del paso 5.
+6. Con un acierto la app no envía nada: la celda no se mueve. Con un error envía `cell` con la letra
+   **pedida**, nunca con lo escrito, para que la persona la toque y la compare (RF-16, ADR-0019). No
+   espera el `ack` para dar la retroalimentación del paso 5, pero sí para invitar a tocar la celda.
+7. Después de esa invitación, la primera tecla de puntos no escribe: la app envía `clear` y vuelve a
+   aceptar la escritura cuando llega el `ack` o cuando la orden falla.
+8. Si la celda muestra una letra que se presentó o se pidió ver, la app envía `clear` con la primera
+   tecla de puntos de la respuesta, que sí cuenta. No espera el `ack` para seguir ni para evaluar.
 
 ### Reinicio con la conexión abierta
 
@@ -122,6 +127,8 @@ orden que tenía. La app:
 3. Saluda otra vez con las reglas de la conexión, incluida la comprobación de `proto`. Si no hay
    respuesta en 3 s o la versión es otra, da el dispositivo por desconectado.
 4. Empieza de cero la cuenta de `pong` perdidos: un `ping` interrumpido por el `boot` no cuenta.
+5. Si se estaba comparando la letra correcta tras un error, la envía otra vez con `cell`, una sola vez por
+   comparación: si levantar la letra reinicia la placa, el ciclo se corta.
 
 **Teclas que siguen presionadas.** La placa informa como nueva, unos 25 ms después del `boot`, una tecla
 que ya estaba presionada. Para que un dedo apoyado no escriba un punto, tras una conexión o un `boot` la
@@ -200,3 +207,4 @@ primer envío (ADR-0019):
 | 2026-12-25 | 1 (borrador) | Confirmación lenta: ventana de 3 s, dos envíos y qué significa `BUSY` (ADR-0019). Los mensajes no cambian                                                                               |
 | 2026-12-27 | 1 (borrador) | Se aclara que `press` y `chord` reportan botones y que la app los traduce a puntos (RF-13). Los mensajes no cambian                                                                     |
 | 2026-12-27 | 1 (borrador) | Escritura punto por punto: la app suma los acordes y cierra la letra por tiempo (RF-10, RF-11), e ignora las teclas que ya estaban presionadas al quedar lista. Los mensajes no cambian |
+| 2026-12-27 | 1 (borrador) | Tras un error la app levanta la letra correcta y no lo escrito, y baja la celda al empezar a escribir (RF-16). Los mensajes no cambian                                                  |

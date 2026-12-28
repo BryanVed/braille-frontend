@@ -23,7 +23,7 @@ vi.setConfig({ testTimeout: 20_000 });
 usarRelojSimulado();
 
 const INVITA_A_TOCAR = /t[oó](c|qu)/i;
-const FALLA_DE_CELDA = /no respondió|No se pudo levantar/;
+const FALLA_DE_CELDA = /no respondió|no pudo mostrar|no confirmó/;
 const AVISO_LECTURA = 'Dispositivo listo. Módulo 1, Serie 1. Faltan 10 letras por presentar.';
 const BOOT = '{"t":"boot","fw":"0.0.0-falso"}\n';
 
@@ -81,19 +81,22 @@ describe('RF-02: reinicio durante una orden a la celda', () => {
     expect(anuncios.filter((a) => FALLA_DE_CELDA.test(a) || INVITA_A_TOCAR.test(a))).toEqual([]);
   });
 
-  it('el eco de lo escrito tampoco anuncia una falla', async () => {
+  it('la letra correcta tras un error tampoco anuncia una falla, y se levanta otra vez', async () => {
     const { falso, anuncios } = await montar({ enEscritura: true });
 
     emitirAcorde(falso, 2);
     await cerrarLetra();
-    await screen.findByText(/Intente de nuevo/, {}, ESPERA);
+    await screen.findByText(/^Escribió el coma\./, {}, ESPERA);
     await esperarMovimiento(falso);
+    falso.recibidos.length = 0;
     falso.reiniciar();
-    await esperarAviso(anuncios, 'Dispositivo listo. Escriba la a.');
+    await esperarAviso(anuncios, 'Dispositivo listo.');
     await esperarMs(200);
 
     expect(anuncios).toHaveLength(2);
     expect(anuncios.filter((a) => FALLA_DE_CELDA.test(a) || INVITA_A_TOCAR.test(a))).toEqual([]);
+    falso.emitir({ t: 'ack', id: (await esperarOrdenCell(falso, 1)).id, ms: 5 });
+    await screen.findByText(/^Esta es la a\. Toque la celda y compare\./, {}, ESPERA);
   });
 
   it('la letra interrumpida no cuenta como presentada', async () => {

@@ -75,7 +75,7 @@ describe('RF-11: marcar los puntos', () => {
     await presionar(falso, 3);
     await soltar(falso, 2, 3);
     await cerrarLetra();
-    expect(anuncios).toEqual(['Escribió la ele. Sobran los puntos 2 y 3. Intente de nuevo la a.']);
+    expect(anuncios).toEqual(['Escribió la ele. Sobran los puntos 2 y 3.']);
   });
 
   it('8 y 9: un press o un chord perdidos no pierden los puntos', async () => {
@@ -303,15 +303,15 @@ describe('RF-10: el tiempo para cerrar', () => {
 
   it('24: una letra a medias termina con el tiempo que tenía; la siguiente toma el nuevo', async () => {
     const { usuario, falso, anuncios } = await escribiendo();
-    await pulsar(falso, 2);
+    await pulsar(falso, 1);
     await elegirTiempo(usuario, 1);
     await adelantar(2_000);
     expect(anuncios).toEqual([]);
     await adelantar(1_100);
-    expect(anuncios).toHaveLength(1); // un error: el reintento es otra letra en curso
-    await pulsar(falso, 1);
+    expect(anuncios).toEqual(['Correcto: la a. Ahora escriba la be.']);
+    await pulsar(falso, 1, 2);
     await adelantar(1_100);
-    expect(anuncios.at(-1)).toBe('Correcto: la a. Ahora escriba la be.');
+    expect(anuncios.at(-1)).toBe('Correcto: la be. Ahora escriba la ce.');
   });
 
   it('25 y 69: el que se elige sin dispositivo rige al conectar y sigue al cambiar de módulo', async () => {
