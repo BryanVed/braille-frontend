@@ -635,7 +635,9 @@ function Practica({
   const avisarQueNoBajo = useCallback(() => {
     if (!faltaAvisarRef.current) return;
     faltaAvisarRef.current = false;
-    anunciar(guion.NO_CONFIRMO_QUE_BAJO, {
+    // Vale cómo esté la escritura ahora, no cuando falló: se pudo cambiar de módulo entretanto.
+    const { progreso: avance, modulo: actual } = ejercicioRef.current;
+    anunciar(guion.noConfirmoQueBajo(escrituraHabilitada(avance, actual)), {
       prioridad: 'aviso',
       sobreLaCelda: true,
       alResolver: (sono) => {

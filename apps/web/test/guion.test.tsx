@@ -15,7 +15,8 @@ afterEach(() => {
 describe('RF-18: guion en «usted»', () => {
   it.each([
     [guion.CELDA_VIRTUAL_VACIA, 'La celda está vacía: marque al menos un punto.'],
-    [guion.NO_CONFIRMO_QUE_BAJO, 'La celda no confirmó que bajó. Puede seguir escribiendo.'],
+    [guion.noConfirmoQueBajo(true), 'La celda no confirmó que bajó. Puede seguir escribiendo.'],
+    [guion.noConfirmoQueBajo(false), 'La celda no confirmó que bajó.'],
     [guion.SIN_PUNTOS_ESCRITOS, 'Todavía no ha presionado ningún punto.'],
     [
       guion.acordeEnCurso({ presionados: 1, acorde: 3 }, 'teclado'),
@@ -23,7 +24,7 @@ describe('RF-18: guion en «usted»', () => {
     ],
     [
       guion.AREA_DE_ESCRITURA,
-      'Área de escritura. Use F, D y S para los puntos 1, 2 y 3; J, K y L para los puntos 4, 5 y 6. Suelte todas las teclas para confirmar. Espacio repite la instrucción.',
+      'Área de escritura. Use F, D y S para los puntos 1, 2 y 3; J, K y L para los puntos 4, 5 y 6. Al escribir, suelte todas las teclas para confirmar. Espacio repite qué hacer.',
     ],
     [
       guion.NOTA_PRESENTACION,

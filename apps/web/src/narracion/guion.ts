@@ -234,7 +234,7 @@ export const NOTA_ESCRITURA_CERRADA =
   'La escritura se abre cuando se presentan todas las letras del módulo.';
 export const CELDA_VIRTUAL_VACIA = 'La celda está vacía: marque al menos un punto.';
 export const AREA_DE_ESCRITURA =
-  'Área de escritura. Use F, D y S para los puntos 1, 2 y 3; J, K y L para los puntos 4, 5 y 6. Suelte todas las teclas para confirmar. Espacio repite la instrucción.';
+  'Área de escritura. Use F, D y S para los puntos 1, 2 y 3; J, K y L para los puntos 4, 5 y 6. Al escribir, suelte todas las teclas para confirmar. Espacio repite qué hacer.';
 
 /** La consigna escrita, con la letra aparte para destacarla: «Escriba **la a**.» */
 export const CONSIGNA_ESCRITA = 'Escriba';
@@ -284,7 +284,9 @@ export function comoVolverAIntentar(letra: Signo, origen: OrigenAcorde): string 
 /** `consigna`: lo que hay que hacer ahora, escribir o soltar los botones. */
 export const noBajoAlReintentar = (motivo: string, consigna: string) =>
   `La celda no confirmó que bajó: ${motivo} Puede escribir igual. ${consigna}`;
-export const NO_CONFIRMO_QUE_BAJO = 'La celda no confirmó que bajó. Puede seguir escribiendo.';
+/** Si la escritura del módulo sigue cerrada, no se invita a escribir. */
+export const noConfirmoQueBajo = (escrituraAbierta: boolean) =>
+  `La celda no confirmó que bajó.${escrituraAbierta ? ' Puede seguir escribiendo.' : ''}`;
 
 const TEXTO_ORIGEN: Record<OrigenAcorde, string> = {
   teclado: 'con el teclado',

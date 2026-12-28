@@ -971,6 +971,45 @@ describe('RF-16: cambios y pedidos durante la comparación', () => {
     expect(screen.getByText(MARCADOS).textContent).toContain('punto 1');
   });
 
+  it('75: si ya se cambió a un módulo sin la escritura abierta, no dice que se puede escribir', async () => {
+    const { usuario, falso, anuncios } = await equivocarseConDosModulos();
+    await confirmar(falso);
+    await pasar(700);
+    await pulsar(falso, 1);
+    await usuario.click(boton(/^Módulo 2/));
+    await fallar(falso);
+    await pasar(1_500);
+    expect(anuncios.slice(2)).toEqual([ENTRADA_AL_2, 'La celda no confirmó que bajó.']);
+  });
+
+  it('75: vale cómo esté la escritura al decirlo, no cuando falló la celda', async () => {
+    const contexto = await escribiendoConVoz();
+    const { usuario, falso, sintesis } = contexto;
+    sintesis.terminaSola = true;
+    await escribir(falso, [1, 3, 9, 25, 17, 11, 27, 19, 10, 26]);
+    await dictar(usuario, 'a');
+    await pasar(500);
+    await equivocarse(contexto);
+    await confirmar(falso);
+    await pasar(700);
+    await pulsar(falso, 1);
+    sintesis.terminaSola = false;
+    await usuario.click(boton(/^Módulo 2/));
+    await pasar(300);
+    expect(sintesis.sonando).toBe(ENTRADA_AL_2);
+    await fallar(falso); // el aviso espera a que termine la entrada, con la escritura cerrada
+    sintesis.terminaSola = true;
+    await usuario.click(boton(/^Módulo 1/)); // y se vuelve antes de oírlo
+    await dictar(usuario, 'b');
+    await pasar(500);
+    sintesis.dichas.length = 0;
+    await pulsar(falso, 1, 2);
+    await cerrarLetra();
+    await pasar(1_000);
+    expect(sintesis.dichas.at(-1)).toBe(NO_BAJO);
+    expect(sintesis.dichas.filter((d) => d.startsWith('La celda no confirmó'))).toHaveLength(1);
+  });
+
   it('48g: activar el mismo módulo conserva la comparación', async () => {
     const { usuario, falso, anuncios } = await comparando();
     cambiarOpciones(falso, LENTA);
@@ -1013,6 +1052,39 @@ describe('RF-16: cambios y pedidos durante la comparación', () => {
     await confirmar(falso);
     await pasar(5_000);
     expect(anuncios.at(-1)).toBe('Escriba la a.');
+  });
+
+  it('58 y 61: la tecla Repetir presenta otra vez esa letra; «Repetir instrucción», la correcta', async () => {
+    const { usuario, falso, anuncios } = await comparando();
+    await usuario.click(boton(PRESENTAR));
+    await confirmar(falso);
+    await pasar(500);
+    const presentacion = anuncios.at(-1)!;
+    expect(presentacion).toMatch(/^Letra 10 de 10\. .*Esta es la jota\./);
+
+    repetirConLaTecla(falso);
+    await adelantar(100);
+    expect(ordenes(falso)).toEqual([1, 26, 26]);
+    await confirmar(falso);
+    await pasar(500);
+    expect(anuncios.slice(2)).toEqual([presentacion, presentacion]);
+
+    await usuario.click(boton('Repetir instrucción'));
+    await confirmar(falso);
+    await pasar(500);
+    expect(ordenes(falso)).toEqual([1, 26, 26, 1]);
+    expect(anuncios.at(-1)).toBe(INVITACION);
+  });
+
+  it('el área de escritura se llama igual antes de la comparación y durante ella', async () => {
+    const contexto = await escribiendo();
+    const nombre = () => screen.getByRole('application').getAttribute('aria-label');
+    const antes = nombre();
+    expect(antes).toMatch(/^Área de escritura\. .* Espacio repite qué hacer\.$/);
+    await equivocarse(contexto);
+    await confirmar(contexto.falso);
+    await pasar(700);
+    expect(nombre()).toBe(antes);
   });
 
   it('48d: «Enviar celda» sin puntos también lo dice', async () => {
