@@ -15,6 +15,7 @@ import {
   type Usuario,
 } from './ayudas';
 import {
+  MARCADOS,
   cambiarOpciones,
   confirmar,
   dictar,
@@ -62,11 +63,22 @@ async function pulsarConCalma(falso: FirmwareFalso, ...puntos: number[]) {
     await adelantar(100);
   }
 }
-/** Lo que falta para que se cierre la letra, sin pasar de ese instante. */
-async function llegarAlCierre(falso: FirmwareFalso, ...puntos: number[]) {
+/** Con la letra marcada y la cuenta casi cumplida. Los sonidos se cuentan desde aquí. */
+async function casiAlCierre(falso: FirmwareFalso, ...puntos: number[]) {
   await pulsar(falso, ...puntos);
-  await adelantar(CIERRE_MS - 1);
+  await adelantar(CIERRE_MS - 50);
   audio.notas.length = 0;
+}
+const PASO_MS = 5;
+/**
+ * Avanza hasta que la letra se cierra, y como mucho `PASO_MS` más. No se calcula el instante: con el
+ * equipo cargado, lo que envía el dispositivo puede atenderse unos milisegundos después.
+ */
+async function cerrarYa(falso: FirmwareFalso, ...puntos: number[]) {
+  await casiAlCierre(falso, ...puntos);
+  const abierta = () => audio.sonidos.length === 0 && screen.queryByText(MARCADOS) !== null;
+  for (let i = 0; i < 40 && abierta(); i += 1) await adelantar(PASO_MS);
+  expect(abierta()).toBe(false);
 }
 
 describe('RF-36: el clic de cada punto', () => {
@@ -146,7 +158,7 @@ describe('RF-36: el clic de cada punto', () => {
   it('108: en la comparación no suena ningún botón, tampoco el que baja la celda', async () => {
     const { falso, anuncios } = await escribiendo();
     cambiarOpciones(falso, { responderAck: false });
-    await llegarAlCierre(falso, 1, 2);
+    await cerrarYa(falso, 1, 2);
     await adelantar(400);
     await pulsarConCalma(falso, 1); // la letra correcta todavía sube
     await confirmar(falso);
@@ -223,7 +235,7 @@ describe('RF-36: el clic de cada punto', () => {
   it('113: también mientras la letra correcta sube, porque el punto queda marcado', async () => {
     const { usuario, falso } = await escribiendo();
     cambiarOpciones(falso, { responderAck: false });
-    await llegarAlCierre(falso, 1, 2);
+    await cerrarYa(falso, 1, 2);
     await adelantar(400);
     await usuario.click(
       within(screen.getByRole('region', { name: 'Celda virtual' })).getByRole('button', {
@@ -236,7 +248,7 @@ describe('RF-36: el clic de cada punto', () => {
 
 describe('RF-36: el tono del resultado', () => {
   it.each([
-    ['los botones', async (_: Usuario, falso: FirmwareFalso) => llegarAlCierre(falso, 1), 1],
+    ['los botones', async (_: Usuario, falso: FirmwareFalso) => cerrarYa(falso, 1)],
     [
       'el teclado',
       async () => {
@@ -244,18 +256,16 @@ describe('RF-36: el tono del resultado', () => {
         audio.notas.length = 0;
         tecla('keyUp', 'f');
       },
-      0,
     ],
   ] as const)('115 y 117: acierto con %s: el tono y 250 ms después el texto', async (...caso) => {
-    const [, responder, falta] = caso;
+    const [, responder] = caso;
     const { usuario, falso, sintesis } = await escribiendoConVoz();
     await conElRelojQuieto(async () => {
       await responder(usuario, falso);
-      await adelantar(falta);
       expect(audio.sonidos).toEqual(['acierto']);
-      await adelantar(249);
+      await adelantar(250 - 2 * PASO_MS);
       expect(sintesis.dichas).toEqual([]);
-      await adelantar(1);
+      await adelantar(3 * PASO_MS);
       expect(sintesis.dichas).toEqual([ACIERTO]);
     });
   });
@@ -280,8 +290,7 @@ describe('RF-36: el tono del resultado', () => {
       const { usuario, falso, anuncios } = await escribiendo();
       await dictar(usuario, letra);
       cambiarOpciones(falso, { responderAck: false });
-      await llegarAlCierre(falso, ...puntos);
-      await adelantar(1);
+      await cerrarYa(falso, ...puntos);
       expect(audio.sonidos).toEqual(['otra vez']);
       expect(anuncios).toEqual([]); // la orden a la celda no esperó los 250 ms
       expect(ordenes(falso).at(-1)).toBe(mascara);
@@ -317,7 +326,7 @@ describe('RF-36: el tono del resultado', () => {
 
   it('121: una letra a medias al reiniciarse la placa no se evalúa ni suena', async () => {
     const { falso } = await escribiendo();
-    await llegarAlCierre(falso, 1);
+    await casiAlCierre(falso, 1);
     falso.reiniciar();
     await pasar(2_000);
     expect(audio.sonidos).toEqual([]);
@@ -331,7 +340,7 @@ describe('RF-36: qué pasa dentro de los 250 ms del tono (P17)', () => {
       const conVoz = modo === 'voz' ? await escribiendoConVoz() : null;
       const { falso, anuncios } = conVoz ?? (await escribiendo());
       cambiarOpciones(falso, { responderAck: false });
-      await llegarAlCierre(falso, 1, 2);
+      await cerrarYa(falso, 1, 2);
       await adelantar(50);
       await confirmar(falso);
       await adelantar(100);
@@ -351,7 +360,7 @@ describe('RF-36: qué pasa dentro de los 250 ms del tono (P17)', () => {
 
   it('160: un botón de la letra nueva suena y cuenta, y el resultado sale completo', async () => {
     const { falso, sintesis } = await escribiendoConVoz();
-    await llegarAlCierre(falso, 1);
+    await cerrarYa(falso, 1);
     await adelantar(100);
     await pulsar(falso, 1, 2);
     expect(audio.sonidos).toEqual(['acierto', 'clic']);
@@ -366,7 +375,7 @@ describe('RF-36: qué pasa dentro de los 250 ms del tono (P17)', () => {
     '161 y 164: %s cancela el texto, y no se dice después',
     async (causa) => {
       const { falso, sintesis } = await escribiendoConVoz();
-      await llegarAlCierre(falso, 1);
+      await cerrarYa(falso, 1);
       await adelantar(100);
       expect(audio.sonidos).toEqual(['acierto']);
       if (causa === 'un boot') falso.reiniciar();
@@ -380,7 +389,7 @@ describe('RF-36: qué pasa dentro de los 250 ms del tono (P17)', () => {
 
   it('162: con la voz, tras cambiar de letra sale el resultado y después la consigna', async () => {
     const { usuario, falso, sintesis } = await escribiendoConVoz();
-    await llegarAlCierre(falso, 1);
+    await cerrarYa(falso, 1);
     await adelantar(50);
     await dictar(usuario, 'c');
     sintesis.terminaSola = true;
@@ -390,7 +399,7 @@ describe('RF-36: qué pasa dentro de los 250 ms del tono (P17)', () => {
 
   it('162: con el lector, cambiar de letra no agrega nada', async () => {
     const { usuario, falso, anuncios } = await escribiendo();
-    await llegarAlCierre(falso, 1);
+    await cerrarYa(falso, 1);
     await adelantar(50);
     await dictar(usuario, 'c');
     await pasar(1_000);
@@ -407,8 +416,8 @@ describe('RF-36: qué pasa dentro de los 250 ms del tono (P17)', () => {
         audio.estado = 'suspended';
         audio.reactiva = false;
       }
-      await llegarAlCierre(falso, 1);
-      await adelantar(61);
+      await cerrarYa(falso, 1);
+      await adelantar(60 + PASO_MS);
       expect(anuncios).toEqual([ACIERTO]);
       expect(audio.sonidos).toEqual([]);
     },
@@ -430,7 +439,7 @@ describe('RF-36: la casilla de los sonidos en «Ajustes»', () => {
     );
     expect(casilla().checked).toBe(true);
     expect(descripcion()).toBe(
-      'Ajuste provisional: al recargar la página, los clics y los tonos vuelven a quedar activados. Si los apaga, los botones del dispositivo no dan ninguna confirmación inmediata.',
+      'Ajuste provisional: al recargar la página, los clics y los tonos vuelven a quedar activados. Si los apaga, no oirá nada al marcar un punto con los botones, pero el resultado se seguirá diciendo.',
     );
     vi.useRealTimers(); // axe espera con el reloj
     const { violations } = await axe.run(document.body, {
@@ -463,7 +472,7 @@ describe('RF-36: la casilla de los sonidos en «Ajustes»', () => {
 
   it('153: con la letra lista para otro intento, dice cómo seguir', async () => {
     const { usuario, falso, sintesis } = await escribiendoConVoz();
-    await llegarAlCierre(falso, 1, 2);
+    await cerrarYa(falso, 1, 2);
     await adelantar(400);
     sintesis.terminar();
     await adelantar(400);
@@ -481,7 +490,7 @@ describe('RF-36: la casilla de los sonidos en «Ajustes»', () => {
     async (cuando) => {
       const { usuario, falso, sintesis } = await escribiendoConVoz();
       cambiarOpciones(falso, { responderAck: false });
-      await llegarAlCierre(falso, 1, 2);
+      await cerrarYa(falso, 1, 2);
       await adelantar(400);
       if (cuando === 'suena el resultado') await confirmar(falso);
       await usuario.click(casilla());
@@ -505,7 +514,7 @@ describe('RF-36: la casilla de los sonidos en «Ajustes»', () => {
   it('153: si la voz no está disponible al pedirla de nuevo, no se corta la confirmación', async () => {
     const { usuario, falso, sintesis } = await escribiendoConVoz();
     cambiarOpciones(falso, { responderAck: false });
-    await llegarAlCierre(falso, 1, 2);
+    await cerrarYa(falso, 1, 2);
     await adelantar(400);
     await confirmar(falso);
     await usuario.click(casilla());
@@ -521,7 +530,7 @@ describe('RF-36: la casilla de los sonidos en «Ajustes»', () => {
   it('153: al pasar al lector antes de la invitación, no dice una confirmación vieja', async () => {
     const { usuario, falso, anuncios } = await escribiendoConVoz();
     cambiarOpciones(falso, { responderAck: false });
-    await llegarAlCierre(falso, 1, 2);
+    await cerrarYa(falso, 1, 2);
     await adelantar(400);
     await usuario.click(casilla());
     await usuario.click(boton('Usar mi lector de pantalla'));

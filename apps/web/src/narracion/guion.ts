@@ -85,7 +85,7 @@ export const notaDeLosBotones = (segundos: number) =>
 // ───────────────────────── clics y tonos ─────────────────────────
 
 export const NOTA_SONIDOS =
-  'Ajuste provisional: al recargar la página, los clics y los tonos vuelven a quedar activados. Si los apaga, los botones del dispositivo no dan ninguna confirmación inmediata.';
+  'Ajuste provisional: al recargar la página, los clics y los tonos vuelven a quedar activados. Si los apaga, no oirá nada al marcar un punto con los botones, pero el resultado se seguirá diciendo.';
 export const sinAudio = (modo: ModoNarracion) =>
   `Este navegador no puede reproducir clics ni tonos. La ${modo === 'voz' ? 'voz' : 'narración'} sigue igual.`;
 /** Solo se dice con la voz del sitio: el lector de pantalla ya dice cómo quedó la casilla. */
