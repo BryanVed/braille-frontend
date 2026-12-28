@@ -45,8 +45,10 @@ describe('RF-36: los cuatro sonidos', () => {
       else sonidos.tono(nombre as 'acierto' | 'otra vez');
       // Cada nota una vez y a su tiempo; las demás son armónicos.
       const alturas = notas.map((n) => n.hz);
-      const comienzos = audio.notas.filter((n) => alturas.includes(n.hz)).map((n) => n.desde - 10);
-      expect(comienzos).toEqual(notas.map((n) => n.desde * 1_000));
+      const sonaron = audio.notas.filter((n) => alturas.includes(n.hz));
+      expect(sonaron.map((n) => [n.hz, n.desde - 10])).toEqual(
+        notas.map((n) => [n.hz, n.desde * 1_000]),
+      );
       audio.notas.forEach((n) => {
         expect(n.volumen).toBeLessThan(1);
         expect(n.hasta).toBeLessThanOrEqual(ESPERA_DEL_TONO_MS);
