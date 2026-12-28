@@ -158,15 +158,16 @@ describe('RF-50: se dice el número del punto que marca cada botón', () => {
     const { falso, region } = await conLector();
     falso.presionarPunto(4);
     await pasar(1_000);
+    expect(region).toEqual(['Uno']); // en pizarra, el botón 4 marca el punto 1
     falso.reiniciar();
     await pasar(1_500);
-    region.length = 0;
     falso.soltarPunto(4);
     await pasar(1_000);
-    expect(region).toEqual([]);
-    await pulsar(falso, 1);
+    expect(region.length).toBeGreaterThan(1); // sí se avisó el reinicio
+    expect(region.filter(esNumero)).toEqual(['Uno']);
+    await pulsar(falso, 2);
     await pasar(200);
-    expect(region).toEqual(['Uno']);
+    expect(region.filter(esNumero)).toEqual(['Uno', 'Dos']);
   });
 
   it('108: en la comparación no se dice ninguno', async () => {

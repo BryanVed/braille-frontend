@@ -3,10 +3,11 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Punto } from '@braille/core';
+import { mascaraAPuntos, type Punto } from '@braille/core';
 import { App } from '../src/App';
 import * as guion from '../src/narracion/guion';
 import { ESPERA, NOMBRE_BOTON_CONECTAR, puertoFalso, simularSerial } from './ayudas';
+import { esNumero } from './numeros';
 
 afterEach(() => {
   cleanup();
@@ -68,6 +69,31 @@ describe('RF-18: guion en «usted»', () => {
     );
     expect(guion.numerosQueEsperaron([], [4])).toBe('El cuatro ya está marcado');
     expect(guion.puntosMarcados([3])).toBe('Punto marcado: tres');
+  });
+
+  it('RF-50: las pruebas reconocen cada texto de números, y ningún otro', () => {
+    const conjuntos = Array.from({ length: 64 }, (_, mascara) => mascaraAPuntos(mascara));
+    const textos = conjuntos.flatMap((nuevos, i) =>
+      conjuntos
+        .filter((_, j) => (i & j) === 0 && i + j > 0)
+        .flatMap((repetidos) => [
+          guion.numerosDePuntos(nuevos, repetidos),
+          guion.numerosQueEsperaron(nuevos, repetidos),
+        ]),
+    );
+    expect(textos.filter((texto) => !esNumero(texto))).toEqual([]);
+    const ajenos = [
+      'Uno, uno',
+      'Uno, dos',
+      'Puntos marcados: dos y dos',
+      'Punto marcados: uno',
+      'Puntos marcado: uno',
+      'Puntos marcados: uno',
+      'Punto marcado: uno y dos',
+      'El dos ya están marcados',
+      'Marcados con el dispositivo: puntos 1 y 4.',
+    ];
+    expect(ajenos.filter(esNumero)).toEqual([]);
   });
 
   it('la falla del puerto ocupado también', async () => {

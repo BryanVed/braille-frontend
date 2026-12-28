@@ -881,6 +881,17 @@ describe('RF-50: el número de cada punto, con el lector de pantalla', () => {
     expect(region).toEqual(['El cuatro ya está marcado']);
   });
 
+  it('100 y 126: si se repite tras cortarla una consigna, el resumen se dice una sola vez', () => {
+    const { narrador, region } = montar('lector');
+    marcar(narrador, [4]);
+    vi.advanceTimersByTime(30);
+    narrador.narrar('Escriba la a.');
+    vi.advanceTimersByTime(580); // la consigna ya está en la región y el resumen va a salir
+    marcar(narrador, [], [4]);
+    vi.advanceTimersByTime(3_000);
+    expect(region).toEqual(['Escriba la a.', 'Punto marcado: cuatro']);
+  });
+
   it('131 y 135: al cambiar de letra, una frase larga no atrasa el número de la nueva', () => {
     const { narrador, region } = montar('lector');
     marcar(narrador, [], [1, 4]); // la pausa sería de 2,5 s
