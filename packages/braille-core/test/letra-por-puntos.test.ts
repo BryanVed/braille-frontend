@@ -9,6 +9,7 @@ import {
   mascaraDesdeCadena as m,
   presionarBotones,
   puntosPulsados,
+  puntosRecienMarcados,
   reiniciarCuenta,
   signoPorId,
   soltarBotones,
@@ -286,5 +287,44 @@ describe('RF-36: qué puntos se acaban de pulsar', () => {
   it('103: al volver a la letra con el botón sostenido, solo cuenta el que llega', () => {
     const enPausa = cambiarContexto(press(LETRA_SIN_EMPEZAR, '1'));
     expect(pulsados(enPausa, '12')).toEqual({ nuevos: m('2'), repetidos: 0 });
+  });
+});
+
+describe('RF-50: qué puntos acaban de quedar marcados', () => {
+  const recien = (antes: LetraEnCurso, despues: LetraEnCurso) =>
+    puntosRecienMarcados(antes, despues);
+
+  it('93 y 94: los que se pulsan, uno o varios', () => {
+    const uno = press(LETRA_SIN_EMPEZAR, '1');
+    expect(recien(LETRA_SIN_EMPEZAR, uno)).toBe(m('1'));
+    expect(recien(uno, press(uno, '145'))).toBe(m('45'));
+  });
+
+  it('97 y 104: ni uno repetido, ni uno sostenido, ni uno que se suelta', () => {
+    const letra = pulsar(LETRA_SIN_EMPEZAR, '4');
+    expect(recien(letra, press(letra, '4'))).toBe(0);
+    const sosteniendo = press(LETRA_SIN_EMPEZAR, '14');
+    expect(recien(sosteniendo, press(sosteniendo, '1', '14'))).toBe(0);
+    expect(recien(sosteniendo, chord(sosteniendo, '14'))).toBe(0);
+  });
+
+  it('101: también los que se recuperan del acorde, con un press o con el chord', () => {
+    expect(recien(LETRA_SIN_EMPEZAR, press(LETRA_SIN_EMPEZAR, '4', '14'))).toBe(m('14'));
+    expect(recien(LETRA_SIN_EMPEZAR, chord(LETRA_SIN_EMPEZAR, '1'))).toBe(m('1'));
+  });
+
+  it('103: al volver a la letra con el botón sostenido, no se repite', () => {
+    const enPausa = cambiarContexto(press(LETRA_SIN_EMPEZAR, '1'));
+    expect(recien(enPausa, press(enPausa, '12'))).toBe(m('2'));
+  });
+
+  it('107: un botón que se ignora no marca nada', () => {
+    const roce = { ...DE_LA_D, acepta: false };
+    expect(recien(LETRA_SIN_EMPEZAR, press(LETRA_SIN_EMPEZAR, '1', '1', roce))).toBe(0);
+  });
+
+  it('lo marcado para otra letra no cuenta', () => {
+    const antes = pulsar(LETRA_SIN_EMPEZAR, '1');
+    expect(recien(antes, press(antes, '1', '1', OTRA_LETRA))).toBe(m('1'));
   });
 });

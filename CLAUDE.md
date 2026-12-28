@@ -25,7 +25,7 @@ archivo en el mismo PR. Lo personal va en CLAUDE.local.md (no versionado). -->
 ## Etapa actual: versión de prueba
 
 - Lo que hay hoy es una **versión de prueba**: una sola pantalla (`apps/web/src/App.tsx`) con
-  lectura (levantar un signo en la celda) y presentación de letras por su forma, organizadas en zonas (Aprender, Practicar y, solo en desarrollo, Herramientas de prueba), módulos por series en los que la lectura abre la escritura y el módulo se aprueba con un acierto por letra (RF-48, progreso solo en memoria), escritura con los botones punto por punto, en pizarra o directa (RF-13), que cierra la letra sola tras unos segundos (RF-10, RF-11), la letra correcta en la celda tras un error (RF-16), clics al marcar y un tono por resultado (RF-36, sin el número del punto todavía: RF-50),
+  lectura (levantar un signo en la celda) y presentación de letras por su forma, organizadas en zonas (Aprender, Practicar y, solo en desarrollo, Herramientas de prueba), módulos por series en los que la lectura abre la escritura y el módulo se aprueba con un acierto por letra (RF-48, progreso solo en memoria), escritura con los botones punto por punto, en pizarra o directa (RF-13), que cierra la letra sola tras unos segundos (RF-10, RF-11), la letra correcta en la celda tras un error (RF-16), clics al marcar y un tono por resultado (RF-36), el número de cada punto que se marca con los botones (RF-50),
   visor de la celda y conexión al ESP32 (el simulador solo existe con `pnpm dev` y en las pruebas). No hay rutas, ni cliente de la API, ni
   registro de progreso, ni PWA todavía.
 - Los PR de esta etapa llevan la etiqueta **`prototipo`** (también en `braille-backend`); las ramas
@@ -83,6 +83,12 @@ Los paquetes exportan su `src/index.ts` directamente (sin paso de compilación).
   después.
   Qué se pulsó lo dice `puntosPulsados` (`braille-core`). El texto del resultado espera al tono con
   `esperaMs`, una opción del narrador: no usar otro temporizador. Sin audio no hay espera.
+- **Número de cada punto (RF-50):** lo dice `narrador.decirPuntos`, nunca `narrar`: va aparte de la cola, no corta
+  nada y los que esperan se juntan en una frase. Qué quedó marcado lo dice `puntosRecienMarcados`
+  (`braille-core`), que incluye lo recuperado de un mensaje perdido. `actualizarLetra` los descarta cuando no
+  queda nada marcado; si lo marcado queda en pausa, `dejarLetra`. En las pruebas, `anuncios` y `sintesis.dichas`
+  no traen los números (`apps/web/test/numeros.ts`): para verlos, `registrarCadaAnuncio(region, true)` o
+  `sintesis.numerosAparte = false`.
 - **Sin red en el ciclo de práctica:** respuesta → evaluación → retroalimentación ocurre en el
   navegador. El backend solo recibirá el progreso ya registrado.
 - **Sin dispositivo no hay práctica (ADR-0012, RF-34):** Lectura y Escritura solo existen con el
@@ -115,8 +121,9 @@ cambio por terminado, correr esos cinco en ese orden.
 - Meta WCAG 2.2 AA; la Resolución 1519 de 2020 exige como mínimo WCAG 2.1 AA.
 - **Una sola voz a la vez (ADR-0014):** la persona elige entre dos modos equivalentes, lector de
   pantalla (región `role="status"` `aria-live="polite"` de la app) y voz del sitio
-  (`speechSynthesis`), y nunca suenan los dos. Todo lo que se narra pasa por `narrador.narrar()`, que
-  decide la salida y el orden (conexión, resultado, consigna, aviso): no escribir en la región ni usar
+  (`speechSynthesis`), y nunca suenan los dos. Todo lo que se narra pasa por el narrador (`narrar`, y
+  `decirPuntos` para el número de un punto), que decide la salida y el orden (conexión, resultado, consigna, aviso
+  y, cuando no espera nada más, los números): no escribir en la región ni usar
   `speechSynthesis` desde otro lugar. Con la voz, el texto se ve escrito fuera de la región; por la
   región solo sale entonces el aviso de que la voz no sirve.
 - **Límite de la voz del sitio:** no dice qué control tiene el foco; quien no ve y no usa lector de

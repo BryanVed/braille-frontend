@@ -28,6 +28,7 @@ import {
   enviarVirtual,
   escribiendo,
   listaDeTiempo,
+  pasar,
   presionar,
   pulsar,
   soltar,
@@ -416,7 +417,7 @@ describe('RF-11: con el teclado y la celda virtual', () => {
     const { usuario, falso, anuncios } = await escribiendo();
     await pulsar(falso, 1);
     await usuario.click(boton('Enviar celda'));
-    await adelantar(3_100);
+    await pasar(3_100); // en pasos: entre el aviso y el resultado sale el número del punto
     expect(anuncios).toEqual([
       'La celda está vacía: marque al menos un punto.',
       'Correcto: la a. Ahora escriba la be.',

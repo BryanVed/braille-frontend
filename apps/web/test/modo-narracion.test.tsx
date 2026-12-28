@@ -1046,7 +1046,7 @@ describe('RF-18 y RNF-01: accesibilidad', () => {
     ).toEqual([USAR_VOZ, USAR_LECTOR]);
     (document.activeElement as HTMLElement | null)?.blur();
     const recorrido: string[] = [];
-    for (let i = 0; i < 8; i += 1) {
+    for (let i = 0; i < 9; i += 1) {
       await usuario.tab();
       const foco = document.activeElement;
       if (foco instanceof HTMLSelectElement) recorrido.push(foco.value);
@@ -1054,15 +1054,16 @@ describe('RF-18 y RNF-01: accesibilidad', () => {
       else recorrido.push(foco?.textContent ?? '');
     }
     // El quinto es la lista del tiempo para cerrar la letra, con su valor.
-    expect(recorrido.slice(0, 6)).toEqual([
+    expect(recorrido.slice(0, 7)).toEqual([
       USAR_VOZ,
       USAR_LECTOR,
       PIZARRA,
       DIRECTA,
       '3',
+      'Decir el número de cada punto',
       'Reproducir clics y tonos',
     ]);
-    expect(recorrido[6]).toMatch(/^Módulo 0/);
+    expect(recorrido[7]).toMatch(/^Módulo 0/);
     niveles()
       .slice(1)
       .forEach((n, i) => expect(n).toBeLessThanOrEqual(niveles()[i]! + 1));
