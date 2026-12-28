@@ -8,6 +8,7 @@ import {
   descartarLetra,
   mascaraDesdeCadena as m,
   presionarBotones,
+  puntosPulsados,
   reiniciarCuenta,
   signoPorId,
   soltarBotones,
@@ -209,5 +210,74 @@ describe('54 y 55: cambia la letra o la orientación', () => {
   it('un botón con otra letra dictada no se suma a lo marcado antes', () => {
     const letra = press(pulsar(LETRA_SIN_EMPEZAR, '1'), '4', '4', OTRA_LETRA);
     expect(letra).toMatchObject({ marcados: m('4'), ignorado: false });
+  });
+});
+
+describe('RF-36: qué puntos se acaban de pulsar', () => {
+  /** Lo que se pulsó con este `press`: puntos nuevos y puntos que ya estaban marcados. */
+  const pulsados = (
+    antes: LetraEnCurso,
+    p: string,
+    acorde = p,
+    momento: MomentoDeEscritura = DE_LA_D,
+  ) => puntosPulsados(antes, press(antes, p, acorde, momento));
+  const NADA = { nuevos: 0, repetidos: 0 };
+
+  it('92: el punto ya está traducido según la orientación', () => {
+    const PIZARRA = con({ orientacion: 'pizarra' });
+    for (const [boton, punto] of ['14', '25', '36', '41', '52', '63'].map((par) => [...par])) {
+      const directa = pulsados(LETRA_SIN_EMPEZAR, boton!);
+      expect(directa).toEqual({ nuevos: m(boton!), repetidos: 0 });
+      const pizarra = pulsados(LETRA_SIN_EMPEZAR, boton!, boton!, PIZARRA);
+      expect(pizarra).toEqual({ nuevos: m(punto!), repetidos: 0 });
+    }
+  });
+
+  it('94: un mismo press puede traer varios', () => {
+    expect(pulsados(LETRA_SIN_EMPEZAR, '14')).toEqual({ nuevos: m('14'), repetidos: 0 });
+  });
+
+  it('97: un punto que ya estaba marcado es repetido', () => {
+    expect(pulsados(pulsar(LETRA_SIN_EMPEZAR, '4'), '4')).toEqual({
+      nuevos: 0,
+      repetidos: m('4'),
+    });
+  });
+
+  it('99: en un mismo press puede haber uno nuevo y uno repetido', () => {
+    expect(pulsados(pulsar(LETRA_SIN_EMPEZAR, '4'), '45')).toEqual({
+      nuevos: m('5'),
+      repetidos: m('4'),
+    });
+  });
+
+  it('104: un botón sostenido no se vuelve a pulsar cuando cambian los demás', () => {
+    const sosteniendo = press(LETRA_SIN_EMPEZAR, '1');
+    expect(pulsados(sosteniendo, '12')).toEqual({ nuevos: m('2'), repetidos: 0 });
+    expect(pulsados(press(sosteniendo, '12'), '1', '12')).toEqual(NADA);
+  });
+
+  it('104: soltar y volver a pulsar sin soltar los demás sí es otra pulsación', () => {
+    const suelto = press(press(LETRA_SIN_EMPEZAR, '12'), '1', '12');
+    expect(pulsados(suelto, '12')).toEqual({ nuevos: 0, repetidos: m('2') });
+  });
+
+  it('101: un punto recuperado del acorde no se acaba de pulsar', () => {
+    expect(pulsados(LETRA_SIN_EMPEZAR, '4', '14')).toEqual({ nuevos: m('4'), repetidos: 0 });
+    expect(puntosPulsados(LETRA_SIN_EMPEZAR, chord(LETRA_SIN_EMPEZAR, '1'))).toEqual(NADA);
+  });
+
+  it('107: un botón que se ignora no se pulsó', () => {
+    const roce = { ...DE_LA_D, acepta: false };
+    expect(pulsados(LETRA_SIN_EMPEZAR, '1', '1', roce)).toEqual(NADA);
+    const ignorado = press(LETRA_SIN_EMPEZAR, '1', '1', roce);
+    expect(pulsados(ignorado, '12')).toEqual(NADA);
+    const enPausa = cambiarContexto(press(LETRA_SIN_EMPEZAR, '1'));
+    expect(pulsados(enPausa, '12', '12', OTRA_LETRA)).toEqual(NADA);
+  });
+
+  it('103: al volver a la letra con el botón sostenido, solo cuenta el que llega', () => {
+    const enPausa = cambiarContexto(press(LETRA_SIN_EMPEZAR, '1'));
+    expect(pulsados(enPausa, '12')).toEqual({ nuevos: m('2'), repetidos: 0 });
   });
 });

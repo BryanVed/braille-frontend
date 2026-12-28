@@ -82,6 +82,18 @@ export const tiempoElegido = (segundos: number) =>
 export const notaDeLosBotones = (segundos: number) =>
   `Con los botones, marque los puntos uno por uno. La letra se cierra ${enSegundos(segundos)} después de soltar el último.`;
 
+// ───────────────────────── clics y tonos ─────────────────────────
+
+export const NOTA_SONIDOS =
+  'Ajuste provisional: al recargar la página, los clics y los tonos vuelven a quedar activados. Si los apaga, los botones del dispositivo no dan ninguna confirmación inmediata.';
+export const sinAudio = (modo: ModoNarracion) =>
+  `Este navegador no puede reproducir clics ni tonos. La ${modo === 'voz' ? 'voz' : 'narración'} sigue igual.`;
+/** Solo se dice con la voz del sitio: el lector de pantalla ya dice cómo quedó la casilla. */
+export const sonidosElegidos = (activados: boolean) =>
+  activados
+    ? 'Listo. Sonarán los clics al marcar y los tonos del resultado.'
+    : 'Listo. Los clics y los tonos están apagados. La voz sigue igual.';
+
 // ───────────────────────── conexión del dispositivo ─────────────────────────
 
 export const SIN_DISPOSITIVO =

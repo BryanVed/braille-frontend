@@ -101,6 +101,22 @@ export function presionarBotones(
   };
 }
 
+/** Los puntos que se acaban de pulsar: los que no estaban marcados y los que ya lo estaban. */
+export interface Pulsacion {
+  readonly nuevos: Mascara;
+  readonly repetidos: Mascara;
+}
+
+/**
+ * Qué se pulsó entre la letra de `antes` y la que devolvió `presionarBotones` (RF-36, ADR-0019): los
+ * puntos presionados que no lo estaban. Un botón sostenido, uno que se ignora o uno recuperado del
+ * acorde no se acaba de pulsar.
+ */
+export function puntosPulsados(antes: LetraEnCurso, despues: LetraEnCurso): Pulsacion {
+  const pulsados = despues.presionados & ~antes.presionados;
+  return { nuevos: pulsados & ~antes.marcados, repetidos: pulsados & antes.marcados };
+}
+
 /** Se soltaron todos los botones (`chord` del protocolo): empieza la cuenta para cerrar la letra. */
 export function soltarBotones(
   letra: LetraEnCurso,
