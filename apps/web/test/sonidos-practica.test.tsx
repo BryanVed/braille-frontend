@@ -425,11 +425,12 @@ describe('RF-36: qué pasa dentro de los 250 ms del tono (P17)', () => {
 });
 
 describe('RF-36: la casilla de los sonidos en «Ajustes»', () => {
-  const descripcion = () =>
-    (casilla().getAttribute('aria-describedby') ?? '')
+  const textoDe = (elemento: HTMLElement) =>
+    (elemento.getAttribute('aria-describedby') ?? '')
       .split(' ')
       .map((id) => document.getElementById(id)?.textContent)
       .join(' ');
+  const descripcion = () => textoDe(casilla());
 
   it('148 y 149: activada, con encabezado, nombre y descripción', async () => {
     await montar();
@@ -438,8 +439,13 @@ describe('RF-36: la casilla de los sonidos en «Ajustes»', () => {
       'Qué se oye al escribir',
     );
     expect(casilla().checked).toBe(true);
-    expect(descripcion()).toBe(
-      'Ajuste provisional: al recargar la página, los clics y los tonos vuelven a quedar activados. Si los apaga, no oirá nada al marcar un punto con los botones, pero el resultado se seguirá diciendo.',
+    // La nota es del grupo (RF-50), con su texto exacto en `numeros-practica.test.tsx`.
+    const grupo = ajustes.getByRole('group', { name: 'Qué se oye al escribir' });
+    expect(within(grupo).getByRole('checkbox', { name: 'Reproducir clics y tonos' })).toBe(
+      casilla(),
+    );
+    expect(textoDe(grupo)).toMatch(
+      /^Ajuste provisional: al recargar la página, los clics, los tonos/,
     );
     vi.useRealTimers(); // axe espera con el reloj
     const { violations } = await axe.run(document.body, {
