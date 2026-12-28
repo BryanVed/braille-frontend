@@ -28,10 +28,10 @@ interface Sonido {
 }
 
 /**
- * Los que Bryan Vera oyó y aprobó el 2026-12-28 (F6). Se distinguen por la cantidad de golpes o notas,
- * por la altura y por si suben o bajan.
+ * Punto de partida aprobado el 2026-12-28 (F6): el volumen, la altura y la duración se ajustan aquí, con
+ * la placa. Se distinguen por la cantidad de golpes o notas, por la altura y por si suben o bajan.
  */
-const SONIDOS = {
+export const SONIDOS = {
   clic: { notas: [{ hz: 1047, desde: 0, dura: 0.035 }], volumen: 0.22 },
   'clic doble': {
     notas: [

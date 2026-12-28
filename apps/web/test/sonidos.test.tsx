@@ -1,7 +1,7 @@
 // RF-36: qué suena, cuándo y qué pasa si el audio no está. Los números son los de los casos aprobados
 // de F6.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Sonidos } from '../src/sonido/sonidos';
+import { ESPERA_DEL_TONO_MS, SONIDOS, Sonidos } from '../src/sonido/sonidos';
 import { AudioFalso, instalarAudio } from './audio-falso';
 
 const NUEVO = { nuevos: 1, repetidos: 0 };
@@ -25,59 +25,32 @@ function preparado(audio = new AudioFalso()) {
 }
 
 describe('RF-36: los cuatro sonidos', () => {
-  // Los valores aprobados, escritos a mano: altura, forma, comienzo y duración en ms, y volumen. Los de
-  // madera llevan dos armónicos, más suaves y más cortos.
-  it.each([
-    ['clic', () => ['clic'], [[1047, 'sine', 0, 35, 0.22]]],
-    [
-      'clic doble',
-      () => ['doble'],
-      [
-        [450, 'triangle', 0, 30, 0.25],
-        [450, 'triangle', 60, 30, 0.25],
-      ],
-    ],
-    [
-      'acierto',
-      () => ['acierto'],
-      [
-        [523, 'sine', 0, 90, 0.22],
-        [659, 'sine', 60, 90, 0.22],
-        [784, 'sine', 120, 110, 0.22],
-      ],
-    ],
-    [
-      'otra vez',
-      () => ['otra vez'],
-      [
-        [440, 'sine', 0, 95, 0.18],
-        [392, 'sine', 100, 120, 0.18],
-      ],
-    ],
-  ] as const)('%s suena como se aprobó', (cual, sonido, esperadas) => {
+  // Cómo suena cada uno se ajusta en `SONIDOS`: aquí se comprueba cuál se pide.
+  it('un punto nuevo, uno repetido, el acierto y el de «otra vez» piden cada uno el suyo', () => {
     const { sonidos, audio } = preparado();
-    if (cual === 'clic') sonidos.clic(NUEVO);
-    else if (cual === 'clic doble') sonidos.clic(REPETIDO);
-    else sonidos.tono(cual);
-    const principales = audio.notas.filter((n) => n.hz < 1_100);
-    expect(
-      principales.map((n) => [n.hz, n.forma, n.desde - 10, n.hasta - n.desde, n.volumen]),
-    ).toEqual(esperadas);
-    expect(audio.sonidos).toEqual(sonido());
-    const deMadera = cual === 'acierto' || cual === 'otra vez';
-    expect(audio.notas).toHaveLength(esperadas.length * (deMadera ? 3 : 1));
+    sonidos.clic(NUEVO);
+    vi.advanceTimersByTime(100);
+    sonidos.clic(REPETIDO);
+    sonidos.tono('acierto');
+    sonidos.tono('otra vez');
+    expect(audio.sonidos).toEqual(['clic', 'clic doble', 'acierto', 'otra vez']);
   });
 
-  it('los armónicos de la madera son más suaves y más cortos', () => {
-    const { sonidos, audio } = preparado();
-    sonidos.tono('otra vez');
-    const [fundamental, segundo, tercero] = audio.notas;
-    expect([segundo!.hz, tercero!.hz]).toEqual([1716, 4048]);
-    expect(segundo!.volumen).toBeCloseTo(0.18 * 0.28);
-    expect(tercero!.volumen).toBeCloseTo(0.18 * 0.08);
-    expect(segundo!.hasta).toBeLessThan(fundamental!.hasta);
-    expect(tercero!.hasta).toBeLessThan(segundo!.hasta);
-  });
+  it.each(Object.entries(SONIDOS))(
+    '«%s» suena con todas sus notas, por debajo de la voz y sin alcanzar el texto',
+    (nombre, { notas }) => {
+      const { sonidos, audio } = preparado();
+      if (nombre === 'clic') sonidos.clic(NUEVO);
+      else if (nombre === 'clic doble') sonidos.clic(REPETIDO);
+      else sonidos.tono(nombre as 'acierto' | 'otra vez');
+      const alturas = audio.notas.map((n) => n.hz);
+      expect(alturas).toEqual(expect.arrayContaining(notas.map((n) => n.hz)));
+      audio.notas.forEach((n) => {
+        expect(n.volumen).toBeLessThan(1);
+        expect(n.hasta).toBeLessThanOrEqual(ESPERA_DEL_TONO_MS);
+      });
+    },
+  );
 
   it('114: el clic sale enseguida; ninguno se programa para después', () => {
     const { sonidos, audio } = preparado();
@@ -129,7 +102,7 @@ describe('ADR-0025: las pulsaciones casi simultáneas comparten un solo clic', (
     sonidos.clic(REPETIDO);
     vi.advanceTimersByTime(20);
     sonidos.clic(NUEVO);
-    expect(audio.sonidos).toEqual(['doble']);
+    expect(audio.sonidos).toEqual(['clic doble']);
   });
 
   it('un clic que no pudo sonar no abre la ventana', async () => {

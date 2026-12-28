@@ -366,7 +366,7 @@ interface Comparacion {
   yaEscribe: boolean;
   /** Lo que no llegó a oírse sin que se pidiera otra cosa: se repite al cambiar de modo. */
   porDecir: string | null;
-  /** Confirmación de un ajuste que se cambió antes de la invitación: sale junto con ella. */
+  /** Confirmación de un ajuste que se cambió antes de la invitación: sale justo antes de ella. */
   confirmacion: string | null;
   /** Celda virtual que se envió: se evalúa cuando la celda termine de bajar. */
   envio: Mascara | null;
@@ -717,14 +717,23 @@ function Practica({
       const pedido = pedidoRef.current;
       const { confirmacion } = comparacion;
       comparacion.fase = 'invitando';
-      anunciar(confirmacion === null ? texto : `${confirmacion} ${texto}`, {
+      if (confirmacion !== null) {
+        anunciar(confirmacion, {
+          sobreElObjetivo: true,
+          alResolver: (sono) => {
+            if (sono) comparacion.confirmacion = null;
+          },
+        });
+      }
+      anunciar(texto, {
         ...opciones,
+        // Un aviso espera a la confirmación en vez de reemplazarla.
+        ...(confirmacion !== null && { prioridad: 'aviso' }),
         sobreElObjetivo: true,
         alResolver: (sono) => {
           if (pedido !== pedidoRef.current) return;
           comparacion.fase = 'lista';
           comparacion.porDecir = sono ? null : texto;
-          if (sono) comparacion.confirmacion = null;
         },
       });
     },
@@ -1051,7 +1060,7 @@ function Practica({
 
   /**
    * Confirma un ajuste que no cambia lo que se pide. Si la invitación a comparar todavía no se oye, no se
-   * la salta: salen juntas, primero la confirmación.
+   * la salta: sale después de la confirmación.
    */
   function confirmarAjuste(texto: string) {
     const comparacion = comparacionRef.current;
@@ -1083,6 +1092,8 @@ function Practica({
     const bajando = comparacionRef.current?.fase === 'bajando';
     await onElegirNarracion(modo, bajando ? 'conexion' : 'resultado');
     const comparacion = comparacionRef.current;
+    // Con el lector no se confirma: ya dice cómo quedó cada control.
+    if (comparacion && modo === 'lector') comparacion.confirmacion = null;
     if (!comparacion?.porDecir) return;
     const texto = comparacion.porDecir;
     comparacion.porDecir = null;

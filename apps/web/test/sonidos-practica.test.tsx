@@ -30,8 +30,8 @@ import {
   tecla,
 } from './ayudas-escritura';
 import { PRESENTAR, boton, cerrarLetra, montar } from './ayudas-modulo';
-import type { AudioFalso} from './audio-falso';
-import { instalarAudio } from './audio-falso';
+import { instalarAudio, type AudioFalso } from './audio-falso';
+import { instalarSintesis } from './sintesis-falsa';
 
 vi.setConfig({ testTimeout: 30_000 });
 usarRelojSimulado();
@@ -105,7 +105,7 @@ describe('RF-36: el clic de cada punto', () => {
   it('97 y 98: un punto que ya estaba marcado suena distinto, una vez por pulsación', async () => {
     const { falso } = await escribiendo();
     await pulsarConCalma(falso, 4, 4, 4);
-    expect(audio.sonidos).toEqual(['clic', 'doble', 'doble']);
+    expect(audio.sonidos).toEqual(['clic', 'clic doble', 'clic doble']);
   });
 
   it('101 y 107: un `chord` sin su `press` marca el punto, sin clic', async () => {
@@ -270,22 +270,25 @@ describe('RF-36: el tono del resultado', () => {
   });
 
   it.each([
-    ['espejo', 'c', [4, 1, 5]],
-    ['faltante', 'c', [1]],
-    ['sobrante', 'a', [1, 2]],
-    ['mixto', 'c', [2, 6]],
-  ])('116 y 118: error %s: el mismo tono, sin esperar a la celda', async (_tipo, letra, puntos) => {
-    const { usuario, falso, anuncios } = await escribiendo();
-    await dictar(usuario, letra);
-    cambiarOpciones(falso, { responderAck: false });
-    await llegarAlCierre(falso, ...puntos);
-    await adelantar(1);
-    expect(audio.sonidos).toEqual(['otra vez']);
-    expect(anuncios).toEqual([]); // la orden a la celda no esperó los 250 ms
-    expect(ordenes(falso).at(-1)).not.toBe(0);
-    await pasar(300);
-    expect(anuncios).toHaveLength(1);
-  });
+    ['espejo', 'd', 25, [1, 2, 4], /Es la de, pero invertida/],
+    ['faltante', 'c', 9, [1], /Falta el punto 4/],
+    ['sobrante', 'a', 1, [1, 2], /Sobra el punto 2/],
+    ['mixto', 'c', 9, [2, 6], /Faltan.* y sobran/],
+  ])(
+    '116 y 118: error %s: el mismo tono, sin esperar a la celda',
+    async (_tipo, letra, mascara, puntos, texto) => {
+      const { usuario, falso, anuncios } = await escribiendo();
+      await dictar(usuario, letra);
+      cambiarOpciones(falso, { responderAck: false });
+      await llegarAlCierre(falso, ...puntos);
+      await adelantar(1);
+      expect(audio.sonidos).toEqual(['otra vez']);
+      expect(anuncios).toEqual([]); // la orden a la celda no esperó los 250 ms
+      expect(ordenes(falso).at(-1)).toBe(mascara);
+      await pasar(300);
+      expect(anuncios).toEqual([expect.stringMatching(texto)]);
+    },
+  );
 
   it('119: al aprobar el módulo suena el tono de acierto', async () => {
     const { falso, anuncios } = await escribiendo();
@@ -487,11 +490,31 @@ describe('RF-36: la casilla de los sonidos en «Ajustes»', () => {
       expect(sintesis.sonando).toBe(ERROR);
       sintesis.terminar();
       await adelantar(400);
-      expect(sintesis.sonando.startsWith(`${ACTIVADOS} Esta es la a. Toque la celda`)).toBe(true);
+      expect(sintesis.sonando).toBe(ACTIVADOS);
+      const antes = ordenes(falso).length;
+      await pulsar(falso, 1); // la invitación todavía no se oye: se ignora
+      expect(ordenes(falso)).toHaveLength(antes);
+      sintesis.terminar();
+      await adelantar(400);
+      expect(sintesis.sonando).toMatch(INVITACION);
       await pulsar(falso, 1); // ya se puede volver a intentar
       expect(ordenes(falso).at(-1)).toBe(0);
     },
   );
+
+  it('153: al pasar al lector antes de la invitación, no dice una confirmación vieja', async () => {
+    const { usuario, falso, anuncios } = await escribiendoConVoz();
+    cambiarOpciones(falso, { responderAck: false });
+    await llegarAlCierre(falso, 1, 2);
+    await adelantar(400);
+    await usuario.click(casilla());
+    await usuario.click(boton('Usar mi lector de pantalla'));
+    await usuario.click(casilla());
+    await confirmar(falso);
+    await pasar(1_500);
+    expect(anuncios.at(-1)).toMatch(INVITACION);
+    expect(anuncios.join(' ')).not.toContain('apagados');
+  });
 
   it('154: se conserva al cambiar de modo y al reiniciarse la placa, y no se guarda', async () => {
     const guardar = vi.spyOn(Storage.prototype, 'setItem');
@@ -503,6 +526,12 @@ describe('RF-36: la casilla de los sonidos en «Ajustes»', () => {
     await pasar(2_000);
     await usuario.click(boton(/^Módulo 2/));
     expect(casilla().checked).toBe(false);
+    instalarSintesis();
+    await usuario.click(boton('Usar la voz del sitio'));
+    await pasar(500);
+    expect(boton('Usar la voz del sitio').getAttribute('aria-pressed')).toBe('true');
+    expect(casilla().checked).toBe(false);
+    localStorage.setItem('braille.narracion', 'lector');
     cleanup();
     await montar();
     expect(casilla().checked).toBe(true);

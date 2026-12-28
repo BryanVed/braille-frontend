@@ -1,6 +1,7 @@
 // Doble de Web Audio (jsdom no lo trae). Anota cada nota que se programa. No demuestra cómo suena ni
 // cuánto tarda: eso es el caso N-64.
 import { vi } from 'vitest';
+import { SONIDOS } from '../src/sonido/sonidos';
 
 interface Nota {
   hz: number;
@@ -12,13 +13,10 @@ interface Nota {
   hasta: number;
 }
 
-/** Cada sonido se reconoce por su primera nota. */
-const SONIDO_POR_HZ: Record<number, string> = {
-  1047: 'clic',
-  450: 'doble',
-  523: 'acierto',
-  440: 'otra vez',
-};
+/** Cada sonido se reconoce por su primera nota. Sale de la definición: ajustar un valor no toca las pruebas. */
+const SONIDO_POR_HZ = new Map<number, string>(
+  Object.entries(SONIDOS).map(([nombre, { notas }]) => [notas[0]!.hz, nombre]),
+);
 /** Lo que se deja para que el navegador no recorte el comienzo. */
 const MARGEN_MS = 10;
 const enMs = (segundos: number) => Math.round(segundos * 1_000);
@@ -42,8 +40,8 @@ export class AudioFalso {
   /** Los sonidos que se oyeron, en orden: cuenta la primera nota de cada uno, sin sus armónicos. */
   get sonidos(): string[] {
     return this.notas
-      .filter((n) => n.desde <= MARGEN_MS && n.hz in SONIDO_POR_HZ)
-      .map((n) => SONIDO_POR_HZ[n.hz]!);
+      .filter((n) => n.desde <= MARGEN_MS && SONIDO_POR_HZ.has(n.hz))
+      .map((n) => SONIDO_POR_HZ.get(n.hz)!);
   }
 
   crear() {
