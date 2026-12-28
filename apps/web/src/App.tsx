@@ -818,7 +818,6 @@ function Practica({
   const volverAIntentar = useCallback(
     (comparacion: Comparacion, yaEscribe = false) => {
       if (interrumpidoRef.current) return;
-      ultimaActividadRef.current = 'instruccion';
       const pedir = (texto: string) => anunciar(texto, { sobreElObjetivo: true });
       /** `motivo`: por qué no confirmó que bajó; null si bajó. */
       const terminar = (motivo: string | null) => {

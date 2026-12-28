@@ -46,26 +46,30 @@ export function usarRelojSimulado() {
 
 /** Hace algo sin que pase el tiempo: para llegar a un instante que dura muy poco. */
 export async function conElRelojQuieto(hacer: () => Promise<void>) {
+  const anterior = relojQuieto;
   relojQuieto = true;
   try {
     await hacer();
   } finally {
-    relojQuieto = false;
+    relojQuieto = anterior;
   }
 }
 
 const turnoReal = globalThis.setImmediate;
 /**
  * Adelanta el reloj simulado y deja correr los flujos del puerto y la pantalla. Sin `act`, que junta
- * los cambios de pantalla y esconde un anuncio que se borra y se repite.
+ * los cambios de pantalla y esconde un anuncio que se borra y se repite. Mientras tanto el reloj no avanza
+ * solo: con el equipo cargado, los dos avances se sumaban y la pantalla no alcanzaba a dibujarse.
  */
 export async function adelantar(ms: number) {
   const entorno = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
   const anterior = entorno.IS_REACT_ACT_ENVIRONMENT;
   entorno.IS_REACT_ACT_ENVIRONMENT = false;
   try {
-    await vi.advanceTimersByTimeAsync(ms);
-    for (let i = 0; i < 3; i += 1) await new Promise((r) => turnoReal(r));
+    await conElRelojQuieto(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+      for (let i = 0; i < 3; i += 1) await new Promise((r) => turnoReal(r));
+    });
   } finally {
     entorno.IS_REACT_ACT_ENVIRONMENT = anterior;
   }

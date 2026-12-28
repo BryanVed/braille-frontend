@@ -487,6 +487,23 @@ describe('RF-16: la placa se reinicia o se desconecta (76, 77 y 87)', () => {
     },
   );
 
+  it('87: tampoco si se desconecta antes de terminar de volver: la placa ya la bajó', async () => {
+    const { usuario, falso } = await conLaJotaArriba();
+    cambiarOpciones(falso, { responderHello: false });
+    falso.reiniciar();
+    await adelantar(100);
+    falso.desconectarCable();
+    await pasar(500);
+    cambiarOpciones(falso, { responderHello: true });
+    falso.recibidos.length = 0;
+    await usuario.click(boton(NOMBRE_BOTON_RECONECTAR));
+    await pasar(500);
+    await pasarVentana();
+    await pulsar(falso, 1);
+    expect(marcados()).toBe('Marcados con el dispositivo: punto 1.');
+    expect(ordenes(falso)).toEqual([]);
+  });
+
   it.each(['durante la bajada', 'antes del primer botón', 'con la celda ya abajo'])(
     '77 y 87: con una desconexión %s',
     async (cuando) => {

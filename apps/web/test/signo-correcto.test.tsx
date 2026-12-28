@@ -17,6 +17,7 @@ import {
   type Usuario,
 } from './ayudas';
 import {
+  MARCADOS,
   cambiarOpciones,
   confirmar,
   dictar,
@@ -33,7 +34,7 @@ import {
   soltar,
   tecla,
 } from './ayudas-escritura';
-import { PRESENTAR, SIGUIENTE, boton, cerrarLetra, escritura } from './ayudas-modulo';
+import { PRESENTAR, SIGUIENTE, boton, cerrarLetra, escribir, escritura } from './ayudas-modulo';
 import { SintesisFalsa, instalarSintesis } from './sintesis-falsa';
 
 vi.setConfig({ testTimeout: 20_000 });
@@ -529,9 +530,11 @@ describe('RF-16: botones o teclas apoyados al evaluar lo enviado (48h)', () => {
     const { usuario, falso, anuncios } = await comparando();
     await enviarVirtual(usuario, 1, 2);
     await presionar(falso, 3);
-    cambiarOpciones(falso, LENTA);
     await confirmar(falso);
-    await pasar(1_500);
+    await pasar(1_200); // la letra correcta todavía sube
+    expect(anuncios.slice(2)).toEqual([ERROR]);
+    await confirmar(falso);
+    await pasar(1_000);
     expect(anuncios.slice(2)).toEqual([ERROR, INVITACION_VIRTUAL]);
   });
 });
@@ -839,9 +842,23 @@ describe('RF-16: interrupciones durante la comparación (49)', () => {
     const { falso, anuncios } = await equivocarse(await escribiendo());
     await presionar(falso, 1);
     cambiarOpciones(falso, { responderAck: true });
+    falso.recibidos.length = 0;
     falso.reiniciar();
     await pasar(2_000);
     expect(anuncios).toEqual([ERROR, 'Dispositivo listo.', INVITACION]);
+    expect(ordenes(falso)).toEqual([1]);
+  });
+
+  it('tampoco si se sabe que está apoyado cuando la práctica ya volvió', async () => {
+    const { falso, anuncios } = await equivocarse(await escribiendo());
+    cambiarOpciones(falso, { responderAck: true });
+    falso.recibidos.length = 0;
+    falso.reiniciar();
+    for (let i = 0; i < 100 && ordenes(falso).length === 0; i += 1) await adelantar(10);
+    falso.presionarPunto(1); // dentro de la ventana en que se toma por apoyado desde antes
+    await pasar(2_000);
+    expect(anuncios).toEqual([ERROR, 'Dispositivo listo.', INVITACION]);
+    expect(ordenes(falso)).toEqual([1]);
   });
 
   it('con un botón apoyado después de la invitación, pide soltarlo', async () => {
@@ -876,6 +893,47 @@ describe('RF-16: cambios y pedidos durante la comparación', () => {
       expect(ordenes(falso)).toEqual([1, 0]);
     },
   );
+
+  /** Con los módulos 1 y 2 abiertos, se pide la a y se escribe la be. */
+  async function equivocarseConDosModulos() {
+    const contexto = await escribiendo();
+    await escribir(contexto.falso, [1, 3, 9, 25, 17, 11, 27, 19, 10, 26]);
+    await dictar(contexto.usuario, 'a');
+    contexto.anuncios.length = 0;
+    return equivocarse(contexto);
+  }
+  const ENTRADA_AL_2 = 'Módulo 2, Serie 2: de la ka a la te. Faltan 10 letras por presentar.';
+
+  it('57: otro módulo termina la comparación, y un ack tardío no invita a tocar', async () => {
+    const { usuario, falso, anuncios } = await equivocarseConDosModulos();
+    await usuario.click(boton(/^Módulo 2/));
+    await confirmar(falso);
+    await pasar(1_000);
+    expect(anuncios).toEqual([ERROR, ENTRADA_AL_2]);
+    await usuario.click(boton(/^Módulo 1/));
+    await pasar(500);
+    expect(anuncios.at(-1)).toMatch(/^Módulo 1.* Escriba la \S+\.$/);
+    // 85: la letra correcta sigue arriba. El primer botón la baja y marca.
+    await pulsar(falso, 1);
+    expect(ordenes(falso)).toEqual([1, 0]);
+    expect(screen.getByText(MARCADOS).textContent).toContain('punto 1');
+  });
+
+  it('48a: otro módulo mientras la celda baja tampoco deja la escritura bloqueada', async () => {
+    const { usuario, falso, anuncios } = await equivocarseConDosModulos();
+    await confirmar(falso);
+    await pasar(700);
+    await pulsar(falso, 1);
+    await usuario.click(boton(/^Módulo 2/));
+    await confirmar(falso);
+    await pasar(1_000);
+    expect(anuncios).toEqual([ERROR, INVITACION, ENTRADA_AL_2]);
+    await usuario.click(boton(/^Módulo 1/));
+    await pasar(500);
+    await pulsar(falso, 1);
+    expect(ordenes(falso)).toEqual([1, 0]);
+    expect(screen.getByText(MARCADOS).textContent).toContain('punto 1');
+  });
 
   it('48g: activar el mismo módulo conserva la comparación', async () => {
     const { usuario, falso, anuncios } = await comparando();
