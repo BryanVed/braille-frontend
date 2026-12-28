@@ -1,16 +1,17 @@
-import { FALLO_LA_VOZ, SIN_VOZ_EN_ESPANOL } from './guion';
+import { mascaraAPuntos, type Pulsacion, type Punto } from '@braille/core';
+import { FALLO_LA_VOZ, SIN_VOZ_EN_ESPANOL, numerosDePuntos, puntosMarcados } from './guion';
 import type { ModoNarracion } from './preferencia';
 import type { FallaDeVoz, SalidaDeVoz } from './voz';
 
 /**
  * De más a menos urgente (modelo de interacción, sección 2.5). Un `aviso` no lo pidió nadie: espera a
- * todo lo demás, y una consigna lo reemplaza.
+ * todo lo demás, y una consigna lo reemplaza. El número de un punto lo dice solo `decirPuntos`.
  */
-const URGENCIA = { conexion: 0, resultado: 1, consigna: 2, aviso: 3 };
+const URGENCIA = { conexion: 0, resultado: 1, consigna: 2, numero: 3, aviso: 4 };
 
 export interface OpcionesMensaje {
   /** Por defecto, `consigna`. */
-  prioridad?: keyof typeof URGENCIA;
+  prioridad?: Exclude<keyof typeof URGENCIA, 'numero'>;
   /** Supone la celda quieta como quedó («toque la celda»): no vale si se vuelve a mover (RF-04). */
   sobreLaCelda?: boolean;
   /** Pide escribir una letra: no vale si se elige otra para dictar. */
@@ -38,13 +39,28 @@ export interface Escrito {
   texto: string;
 }
 
+/** Los puntos de una frase, en el orden en que se marcaron; true si el punto ya estaba marcado. */
+type PuntosPorDecir = ReadonlyMap<Punto, boolean>;
+
 interface Mensaje extends OpcionesMensaje {
   texto: string;
   /** Antes de esta hora no sale, según `performance.now()`. */
   saleDesde: number;
+  /** Solo en un número: los puntos que dice, mientras no se sepa que el lector ya los tomó. */
+  puntos?: PuntosPorDecir | undefined;
 }
 
-const urgencia = ({ prioridad = 'consigna' }: Mensaje) => URGENCIA[prioridad];
+/** Números que esperan su turno (RF-50). Van aparte de la cola: así no desplazan a otro mensaje. */
+interface NumerosEnEspera {
+  puntos: PuntosPorDecir;
+  /** Cuándo empezó a esperar el primero. */
+  desde: number;
+  /** Una consigna cortó la frase y no se sabe cuáles se oyeron: se dicen todos los marcados. */
+  cortados: boolean;
+}
+
+const urgencia = ({ prioridad = 'consigna', puntos }: Mensaje) =>
+  URGENCIA[puntos ? 'numero' : prioridad];
 
 /** Un mensaje que ya sonó, o que ya no va a sonar, no vuelve a avisar. */
 function resolver(mensaje: Mensaje | null, sono: boolean): void {
@@ -58,6 +74,14 @@ function resolver(mensaje: Mensaje | null, sono: boolean): void {
 const RETARDO_REGION_MS = 60;
 /** Entre dos mensajes seguidos en la región: que el lector alcance a tomar el primero. */
 const PAUSA_EN_REGION_MS = 500;
+/**
+ * Lo que tarda el lector en leer un número, aproximado (RF-50): así no se le acumulan y el resultado no se
+ * atrasa. Por revisar con NVDA.
+ */
+const LECTURA_POR_LETRA_MS = 70;
+const LECTURA_MINIMA_MS = 700;
+/** Si esperaron más que esto, un número suelto ya no se entiende y se resumen. */
+const ESPERA_DE_NUMEROS_MS = 2_000;
 
 /**
  * Única puerta de lo que el sitio narra (RF-18): cada mensaje sale por la región live o por la voz
@@ -66,12 +90,17 @@ const PAUSA_EN_REGION_MS = 500;
  * Un mensaje más urgente, o igual, descarta los anteriores; uno menos urgente espera, y de cada
  * urgencia solo espera el último. Con el lector de pantalla el sitio no puede callarlo ni saber cuándo terminó: allí el
  * orden solo rige lo que todavía no llegó a la región.
+ *
+ * El número de cada punto (RF-50) nunca corta nada: espera, y los que esperan se juntan en una frase.
  */
 export class Narrador {
   /** El que está saliendo: por llegar a la región, o sonando. */
   private actual: Mensaje | null = null;
   /** Los que siguen, del más al menos urgente. */
   private enEspera: Mensaje[] = [];
+  private numeros: NumerosEnEspera | null = null;
+  /** Con el lector de pantalla, desde cuándo se puede escribir un número en la región. */
+  private regionLibreDesde = 0;
   private temporizador: number | undefined;
   private temporizadorDeAviso: number | undefined;
   private escrito: Escrito = { region: '', texto: '' };
@@ -103,19 +132,49 @@ export class Narrador {
   narrar(texto: string, opciones: OpcionesMensaje = {}): void {
     const saleDesde = performance.now() + (opciones.esperaMs ?? 0);
     const mensaje: Mensaje = { ...opciones, texto, saleDesde };
+    // Se cerró la letra o se interrumpió el dispositivo: sus números ya no importan.
+    if (urgencia(mensaje) <= URGENCIA.resultado) this.numeros = null;
     if (this.actual && urgencia(mensaje) > urgencia(this.actual)) {
       this.quitarDeEspera((otro) => urgencia(otro) >= urgencia(mensaje));
       this.enEspera.push(mensaje);
       return;
     }
+    if (urgencia(mensaje) > URGENCIA.resultado) this.recuperarNumeros();
     this.descartar();
     this.emitir(mensaje);
+  }
+
+  /** Se pulsaron estos puntos con los botones: dice sus números apenas se pueda (RF-50). */
+  decirPuntos({ nuevos, repetidos }: Pulsacion): void {
+    if ((nuevos | repetidos) === 0) return;
+    const { puntos, desde, cortados } = this.numeros ?? {
+      puntos: new Map<Punto, boolean>(),
+      desde: performance.now(),
+      cortados: false,
+    };
+    const juntos = new Map(puntos);
+    mascaraAPuntos(nuevos).forEach((p) => juntos.set(p, false));
+    mascaraAPuntos(repetidos).forEach((p) => juntos.set(p, true));
+    this.numeros = { puntos: juntos, desde, cortados };
+    this.seguirConLosNumeros();
+  }
+
+  /** Los puntos marcados dejaron de valer: calla el número que suena y descarta los que esperan. */
+  olvidarPuntos(): void {
+    this.numeros = null;
+    if (!this.actual?.puntos) return;
+    this.actual = null;
+    this.voz.callar();
+    this.seguirEnseguida();
   }
 
   /** La celda se va a mover: calla, descarta o borra lo que invita a tocarla (RF-04). */
   retirarInvitacion(): void {
     this.quitarDeEspera((mensaje) => mensaje.sobreLaCelda === true);
-    if (this.actual?.sobreLaCelda) this.descartar();
+    if (this.actual?.sobreLaCelda) {
+      this.descartar();
+      this.seguirEnseguida();
+    }
     this.borrarInvitacion();
   }
 
@@ -125,16 +184,19 @@ export class Narrador {
     if (this.actual?.sobreElObjetivo) {
       this.descartar();
       this.escribir({ texto: '' });
+      this.seguirEnseguida();
     }
   }
 
   /** Calla lo que suena y descarta lo pendiente. */
   callar(): void {
+    this.numeros = null;
     this.descartar();
     this.borrarInvitacion();
   }
 
   cambiarModo(modo: ModoNarracion): void {
+    this.numeros = null;
     this.descartar();
     window.clearTimeout(this.temporizadorDeAviso);
     this.modo = modo;
@@ -171,16 +233,24 @@ export class Narrador {
     this.temporizador = window.setTimeout(() => {
       this.escribir({ region: mensaje.texto });
       this.escritoSobreLaCelda = mensaje.sobreLaCelda ?? false;
+      const pausa = mensaje.puntos
+        ? Math.max(LECTURA_MINIMA_MS, LECTURA_POR_LETRA_MS * mensaje.texto.length)
+        : PAUSA_EN_REGION_MS;
+      this.regionLibreDesde = performance.now() + pausa;
+      mensaje.puntos = undefined; // ya los tomó el lector: no se repiten ni se pueden callar
       if (this.enEspera.length > 0) {
         this.temporizador = window.setTimeout(() => this.seguir(), PAUSA_EN_REGION_MS);
-      } else this.actual = null;
+      } else this.seguir();
       resolver(mensaje, true);
     }, espera);
   }
 
   private decir(mensaje: Mensaje): void {
-    this.escribir({ texto: mensaje.texto });
-    this.escritoSobreLaCelda = mensaje.sobreLaCelda ?? false;
+    // Un número no reemplaza lo escrito: con baja visión, ahí se lee la consigna o el resultado.
+    if (!mensaje.puntos) {
+      this.escribir({ texto: mensaje.texto });
+      this.escritoSobreLaCelda = mensaje.sobreLaCelda ?? false;
+    }
     let empezo = false;
     this.voz.decir(mensaje.texto, {
       alEmpezar: () => {
@@ -208,11 +278,54 @@ export class Narrador {
     this.avisarPorRegion(motivo === 'sin voz' ? SIN_VOZ_EN_ESPANOL : FALLO_LA_VOZ);
   }
 
-  /** Terminó el actual: sale el que esperaba. */
+  /** Terminó el actual: sale el que esperaba y, si no hay, los números. */
   private seguir(): void {
     this.actual = null;
     const siguiente = this.enEspera.shift();
     if (siguiente) this.emitir(siguiente);
+    else this.seguirConLosNumeros();
+  }
+
+  /** Se calló el actual sin poner otro. Si enseguida se narra algo, eso sale primero. */
+  private seguirEnseguida(): void {
+    window.clearTimeout(this.temporizador);
+    this.temporizador = window.setTimeout(() => this.seguir(), 0);
+  }
+
+  /** Dice los números que esperan si no hay nada antes. Con el lector, cuando la región esté libre. */
+  private seguirConLosNumeros(): void {
+    if (!this.numeros || this.actual || this.enEspera.length > 0) return;
+    const espera = this.usaVoz ? 0 : this.regionLibreDesde - performance.now();
+    window.clearTimeout(this.temporizador);
+    if (espera <= 0) this.emitirNumeros();
+    else this.temporizador = window.setTimeout(() => this.emitirNumeros(), espera);
+  }
+
+  private emitirNumeros(): void {
+    if (!this.numeros) return;
+    const { puntos, desde, cortados } = this.numeros;
+    this.numeros = null;
+    const ahora = performance.now();
+    const todos = [...puntos.keys()];
+    const texto =
+      cortados || ahora - desde > ESPERA_DE_NUMEROS_MS
+        ? puntosMarcados(todos)
+        : numerosDePuntos(
+            todos.filter((p) => !puntos.get(p)),
+            todos.filter((p) => puntos.get(p)),
+          );
+    this.emitir({ texto, puntos, saleDesde: ahora });
+  }
+
+  /** Una consigna va a cortar el número: todos los de esa frase vuelven a esperar. */
+  private recuperarNumeros(): void {
+    const cortados = this.actual?.puntos;
+    if (!cortados) return;
+    this.numeros = {
+      puntos: new Map([...cortados, ...(this.numeros?.puntos ?? [])]),
+      desde: this.numeros?.desde ?? performance.now(),
+      cortados: true,
+    };
   }
 
   private quitarDeEspera(sobra: (mensaje: Mensaje) => boolean): void {

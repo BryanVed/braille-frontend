@@ -3,6 +3,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Punto } from '@braille/core';
 import { App } from '../src/App';
 import * as guion from '../src/narracion/guion';
 import { ESPERA, NOMBRE_BOTON_CONECTAR, puertoFalso, simularSerial } from './ayudas';
@@ -43,6 +44,26 @@ describe('RF-18: guion en «usted»', () => {
     ],
   ])('%s', (texto, esperado) => {
     expect(texto).toBe(esperado);
+  });
+
+  it.each<[Punto[], Punto[], string]>([
+    [[1], [], 'Uno'],
+    [[2], [], 'Dos'],
+    [[3], [], 'Tres'],
+    [[1, 4], [], 'Uno y cuatro'],
+    [[1, 4, 5], [], 'Uno, cuatro y cinco'],
+    [[5, 4], [], 'Cinco y cuatro'],
+    [[], [4], 'El cuatro ya está marcado'],
+    [[], [1, 4], 'El uno y el cuatro ya están marcados'],
+    [[], [1, 2, 6], 'El uno, el dos y el seis ya están marcados'],
+    [[5], [4], 'Cinco. El cuatro ya está marcado'],
+  ])('RF-50: puntos nuevos %j y repetidos %j', (nuevos, repetidos, esperado) => {
+    expect(guion.numerosDePuntos(nuevos, repetidos)).toBe(esperado);
+  });
+
+  it('RF-50: los que esperaron se resumen', () => {
+    expect(guion.puntosMarcados([1, 4])).toBe('Puntos marcados: uno y cuatro');
+    expect(guion.puntosMarcados([3])).toBe('Punto marcado: tres');
   });
 
   it('la falla del puerto ocupado también', async () => {

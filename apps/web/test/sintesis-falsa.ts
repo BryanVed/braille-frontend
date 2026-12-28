@@ -1,6 +1,7 @@
 // Doble de `speechSynthesis` (jsdom no lo trae). Empieza, termina, falla o se queda callado cuando la
 // prueba lo ordena. No demuestra cómo se comporta un navegador real: eso son los casos N-34 a N-42.
 import { vi } from 'vitest';
+import { esNumero } from './numeros';
 
 type Falla = 'not-allowed' | 'synthesis-failed' | 'canceled';
 
@@ -26,6 +27,10 @@ export class SintesisFalsa {
   readonly pedidas: string[] = [];
   /** Lo que de verdad empezó a sonar. */
   readonly dichas: string[] = [];
+  /** Los números de los puntos (RF-50), que terminan apenas empiezan. */
+  readonly numeros: string[] = [];
+  /** false: los números son una frase más, que termina cuando la prueba lo ordena. */
+  numerosAparte = true;
   frase: FraseFalsa | null = null;
   /** false: la frase no empieza sola (navegador que no avisa). */
   empiezaSola = true;
@@ -49,11 +54,15 @@ export class SintesisFalsa {
   removeEventListener = (_tipo: string, oyente: () => void) => this.oyentes.delete(oyente);
 
   speak = (frase: FraseFalsa) => {
-    this.pedidas.push(frase.text);
+    if (!this.vaAparte(frase)) this.pedidas.push(frase.text);
     if (this.pierdeTrasCancelar && Date.now() - this.canceladaEn < 20) return;
     if (this.frase) this.cola.push(frase);
     else this.poner(frase);
   };
+
+  private vaAparte({ text }: FraseFalsa) {
+    return this.numerosAparte && esNumero(text);
+  }
 
   private poner(frase: FraseFalsa) {
     this.frase = frase;
@@ -85,9 +94,11 @@ export class SintesisFalsa {
   };
 
   empezar() {
-    this.dichas.push(this.frase!.text);
-    this.frase!.onstart?.();
-    if (this.terminaSola) this.terminar();
+    const frase = this.frase!;
+    const aparte = this.vaAparte(frase);
+    (aparte ? this.numeros : this.dichas).push(frase.text);
+    frase.onstart?.();
+    if (this.terminaSola || aparte) this.terminar();
   }
 
   terminar() {

@@ -101,7 +101,8 @@ anterior fallara: su `ack` llega cuando termine (§ 5, Confirmación lenta).
    `press`: `p` son las teclas presionadas en ese momento y `m` el acorde en curso. La app marca esos
    puntos, los dibuja y detiene la cuenta para cerrar la letra. Un punto que está en `p` y no estaba en
    el `p` anterior del grupo es una pulsación. Suena un clic, que comparten las que llegan en los 50 ms siguientes (RF-36,
-   ADR-0019 y ADR-0025).
+   ADR-0019 y ADR-0025), y se dice el número del punto (RF-50). Un punto que solo llega en `m`, aquí o en
+   `chord`, se dice sin clic.
 4. Cuando **todas** las teclas de puntos están sueltas, firmware → `chord` con ese acorde (sin
    `press` final). No es la respuesta completa: con él empieza la cuenta.
 5. La app traduce los botones a puntos según la orientación y los suma: los puntos de la letra son la
@@ -211,3 +212,4 @@ primer envío (ADR-0019):
 | 2026-12-27 | 1 (borrador) | Escritura punto por punto: la app suma los acordes y cierra la letra por tiempo (RF-10, RF-11), e ignora las teclas que ya estaban presionadas al quedar lista. Los mensajes no cambian |
 | 2026-12-27 | 1 (borrador) | Tras un error la app levanta la letra correcta y no lo escrito, y baja la celda al empezar a escribir (RF-16). Los mensajes no cambian                                                  |
 | 2026-12-28 | 1 (borrador) | La app reconoce cada pulsación comparando `press.p` y la confirma con un clic, que comparten las casi simultáneas (RF-36, ADR-0025). Los mensajes no cambian                            |
+| 2026-12-28 | 1 (borrador) | La app dice el número de cada punto que se marca, también el que se recupera de `m` (RF-50). Los mensajes no cambian                                                                    |

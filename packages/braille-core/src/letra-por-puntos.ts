@@ -107,6 +107,13 @@ export interface Pulsacion {
   readonly repetidos: Mascara;
 }
 
+/** Lo que ya estaba marcado, si sigue siendo la misma letra. */
+function yaMarcados(antes: LetraEnCurso, despues: LetraEnCurso): Mascara {
+  const esOtraLetra =
+    antes.contexto && despues.contexto && !mismoContexto(antes.contexto, despues.contexto);
+  return esOtraLetra ? CELDA_VACIA : antes.marcados;
+}
+
 /**
  * Qué se pulsó entre la letra de `antes` y la que devolvió `presionarBotones` (RF-36, ADR-0019): los
  * puntos presionados que no lo estaban. Un botón sostenido, uno que se ignora o uno recuperado del
@@ -114,11 +121,16 @@ export interface Pulsacion {
  */
 export function puntosPulsados(antes: LetraEnCurso, despues: LetraEnCurso): Pulsacion {
   const pulsados = despues.presionados & ~antes.presionados;
-  const esOtraLetra =
-    antes.contexto && despues.contexto && !mismoContexto(antes.contexto, despues.contexto);
-  const yaMarcados = esOtraLetra ? CELDA_VACIA : antes.marcados;
-  return { nuevos: pulsados & ~yaMarcados, repetidos: pulsados & yaMarcados };
+  const marcados = yaMarcados(antes, despues);
+  return { nuevos: pulsados & ~marcados, repetidos: pulsados & marcados };
 }
+
+/**
+ * Puntos que quedaron marcados entre `antes` y `despues`: los que se pulsaron y también los que se
+ * recuperaron de un mensaje perdido, que no suenan pero sí se dicen (RF-50).
+ */
+export const puntosRecienMarcados = (antes: LetraEnCurso, despues: LetraEnCurso): Mascara =>
+  despues.marcados & ~yaMarcados(antes, despues);
 
 /** Se soltaron todos los botones (`chord` del protocolo): empieza la cuenta para cerrar la letra. */
 export function soltarBotones(

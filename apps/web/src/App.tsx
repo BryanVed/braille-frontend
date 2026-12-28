@@ -29,6 +29,7 @@ import {
   pendientesDePresentar,
   presionarBotones,
   puntosPulsados,
+  puntosRecienMarcados,
   registrarAcierto,
   registrarPresentacion,
   reiniciarCuenta,
@@ -422,6 +423,9 @@ function Practica({
   const segundosRef = useRef(segundos);
   /** Clics y tonos (RF-36). */
   const [conSonidos, setConSonidos] = useState(true);
+  /** El número de cada punto (RF-50). */
+  const [conNumeros, setConNumeros] = useState(true);
+  const conNumerosRef = useRef(conNumeros);
   const hayAudio = useSyncExternalStore(sonidos.suscribir, () => sonidos.disponible);
   /** La práctica (Lectura y Escritura) solo existe con el dispositivo listo (RF-34). */
   const [practicaDisponible, setPracticaDisponible] = useState(false);
@@ -529,21 +533,25 @@ function Practica({
   /**
    * La letra al día para los eventos que llegan antes del siguiente render, y el temporizador que la
    * cierra. Manda la hora límite, con un reloj que no retrocede: el temporizador puede llegar tarde (una
-   * pestaña oculta) y solo avisa.
+   * pestaña oculta) y solo avisa. Sin nada marcado no queda ningún número por decir (RF-50).
    */
   const letraRef = useRef(letra);
   const cierreRef = useRef<number | undefined>(undefined);
   const cerrarSiVencioRef = useRef<() => void>(() => undefined);
-  const actualizarLetra = useCallback((nueva: LetraEnCurso) => {
-    window.clearTimeout(cierreRef.current);
-    letraRef.current = nueva;
-    setLetra(nueva);
-    if (nueva.cierraEn === null) return;
-    cierreRef.current = window.setTimeout(
-      () => cerrarSiVencioRef.current(),
-      nueva.cierraEn - performance.now(),
-    );
-  }, []);
+  const actualizarLetra = useCallback(
+    (nueva: LetraEnCurso) => {
+      window.clearTimeout(cierreRef.current);
+      letraRef.current = nueva;
+      setLetra(nueva);
+      if (nueva.marcados === 0) narrador.olvidarPuntos();
+      if (nueva.cierraEn === null) return;
+      cierreRef.current = window.setTimeout(
+        () => cerrarSiVencioRef.current(),
+        nueva.cierraEn - performance.now(),
+      );
+    },
+    [narrador],
+  );
   /** Otra entrada u otro pedido reemplaza lo que se marcaba con los botones. */
   const descartarMarcados = useCallback(
     () => actualizarLetra(descartarLetra(letraRef.current)),
@@ -936,9 +944,10 @@ function Practica({
     return comparacion?.fase === 'lista' && empiezaUnGrupo && !esUnRoce() ? comparacion : null;
   }, [esUnRoce]);
 
-  /** Llegó algo de los botones: devuelve false si no marcó nada. */
+  /** Llegó algo de los botones: devuelve false si no hay nada marcado. */
   const marcarConBotones = useCallback(
     (nueva: LetraEnCurso): boolean => {
+      const antes = letraRef.current;
       actualizarLetra(nueva);
       if (nueva.marcados === 0) return false;
       const { progreso: avance, modulo: actual } = ejercicioRef.current;
@@ -947,9 +956,15 @@ function Practica({
       ultimaActividadRef.current = 'instruccion';
       lectorRef.current?.descartar();
       bajarAlEscribir();
+      if (conNumerosRef.current) {
+        narrador.decirPuntos({
+          nuevos: puntosRecienMarcados(antes, nueva),
+          repetidos: puntosPulsados(antes, nueva).repetidos,
+        });
+      }
       return true;
     },
-    [actualizarLetra, bajarAlEscribir],
+    [actualizarLetra, bajarAlEscribir, narrador],
   );
 
   const manejarPulsadores = useCallback(
@@ -1040,9 +1055,15 @@ function Practica({
     nuevoPedido,
   ]);
 
+  /** Se pide otra letra o con otra orientación. Lo marcado puede quedar en pausa, pero ya no se dice. */
+  function dejarLetra() {
+    narrador.olvidarPuntos();
+    actualizarLetra(cambiarContexto(letraRef.current));
+  }
+
   /** Rige de inmediato. Como todo pedido, deja sin efecto lo que se pidió antes (RF-18). */
   function elegirOrientacion(nueva: Orientacion) {
-    if (nueva !== orientacionRef.current) actualizarLetra(cambiarContexto(letraRef.current));
+    if (nueva !== orientacionRef.current) dejarLetra();
     orientacionRef.current = nueva;
     setOrientacion(nueva);
     anunciarSinMover(guion.orientacionElegida(nueva));
@@ -1075,7 +1096,14 @@ function Practica({
     anunciarComparacion(comparacion, comparacion.porDecir, { sobreLaCelda: true });
   }
 
-  /** Rige de inmediato. Con el lector no se anuncia nada: ya dice cómo quedó la casilla. */
+  /** Las dos casillas rigen de inmediato. Con el lector no se anuncia nada: ya dice cómo quedaron. */
+  function elegirNumeros(activados: boolean) {
+    conNumerosRef.current = activados;
+    setConNumeros(activados);
+    if (!activados) narrador.olvidarPuntos();
+    if (narrador.usaVoz) confirmarAjuste(guion.numerosElegidos(activados));
+  }
+
   function elegirSonidos(activados: boolean) {
     if (sonidos.disponible) {
       sonidos.activar(activados);
@@ -1413,7 +1441,7 @@ function Practica({
    */
   function dictarLetra(id: string) {
     comparacionRef.current = null;
-    actualizarLetra(cambiarContexto(letraRef.current));
+    dejarLetra();
     actualizarEjercicio({ objetivo: signoPorId(id)! });
     if (narrador.usaVoz) {
       repetirInstruccion();
@@ -1608,10 +1636,12 @@ function Practica({
         <ElegirOrientacion orientacion={orientacion} onElegir={elegirOrientacion} />
         <ElegirTiempoDeCierre segundos={segundos} onElegir={elegirSegundos} />
         <ElegirSonidos
-          activados={conSonidos}
-          disponible={hayAudio}
+          numeros={conNumeros}
+          onElegirNumeros={elegirNumeros}
+          sonidos={conSonidos}
+          onElegirSonidos={elegirSonidos}
+          hayAudio={hayAudio}
           modoNarracion={modoNarracion}
-          onElegir={elegirSonidos}
         />
       </section>
 

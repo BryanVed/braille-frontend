@@ -20,6 +20,7 @@ import {
   type Modulo,
   type Orientacion,
   type Progreso,
+  type Punto,
   type Signo,
 } from '@braille/core';
 import type { AcordeEnCurso } from '@braille/device';
@@ -82,13 +83,43 @@ export const tiempoElegido = (segundos: number) =>
 export const notaDeLosBotones = (segundos: number) =>
   `Con los botones, marque los puntos uno por uno. La letra se cierra ${enSegundos(segundos)} después de soltar el último.`;
 
-// ───────────────────────── clics y tonos ─────────────────────────
+// ───────────────────────── el número de cada punto ─────────────────────────
 
-export const NOTA_SONIDOS =
-  'Ajuste provisional: al recargar la página, los clics y los tonos vuelven a quedar activados. Si los apaga, no oirá nada al marcar un punto con los botones, pero el resultado se seguirá diciendo.';
+const NUMEROS = ['cero', 'uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis'] as const;
+
+/** "uno", "uno y cuatro", "uno, cuatro y cinco". */
+const listar = (partes: readonly string[]) =>
+  partes.length < 2
+    ? partes.join('')
+    : `${partes.slice(0, -1).join(', ')} y ${partes[partes.length - 1]}`;
+const enPalabras = (puntos: readonly Punto[]) => puntos.map((p) => NUMEROS[p]);
+
+/** Los puntos que se acaban de marcar y los que se pulsaron otra vez, en el orden en que llegan. */
+export function numerosDePuntos(nuevos: readonly Punto[], repetidos: readonly Punto[]): string {
+  const frases: string[] = [];
+  if (nuevos.length > 0) frases.push(mayuscula(listar(enPalabras(nuevos))));
+  if (repetidos.length > 0) {
+    const cuales = mayuscula(listar(enPalabras(repetidos).map((n) => `el ${n}`)));
+    frases.push(`${cuales} ${repetidos.length === 1 ? 'ya está marcado' : 'ya están marcados'}`);
+  }
+  return frases.join('. ');
+}
+
+/** Los que esperaron, o los que cortó una consigna: un número suelto ya no se entendería. */
+export const puntosMarcados = (puntos: readonly Punto[]) =>
+  `${puntos.length === 1 ? 'Punto marcado' : 'Puntos marcados'}: ${listar(enPalabras(puntos))}`;
+
+// ───────────────────────── qué se oye al escribir ─────────────────────────
+
+export const NOTA_AL_ESCRIBIR =
+  'Ajuste provisional: al recargar la página, los clics, los tonos y los números vuelven a quedar activados. El número se dice solo con los botones del dispositivo. Si desactiva las dos casillas, no oirá nada al marcar un punto con los botones, hasta que se diga el resultado.';
 export const sinAudio = (modo: ModoNarracion) =>
   `Este navegador no puede reproducir clics ni tonos. La ${modo === 'voz' ? 'voz' : 'narración'} sigue igual.`;
-/** Solo se dice con la voz del sitio: el lector de pantalla ya dice cómo quedó la casilla. */
+/** Las dos confirmaciones son solo de la voz del sitio: el lector ya dice cómo quedó la casilla. */
+export const numerosElegidos = (activados: boolean) =>
+  activados
+    ? 'Listo. Al marcar un punto se dirá su número.'
+    : 'Listo. Ya no se dirá el número de cada punto.';
 export const sonidosElegidos = (activados: boolean) =>
   activados
     ? 'Listo. Sonarán los clics al marcar y los tonos del resultado.'

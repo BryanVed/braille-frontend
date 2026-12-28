@@ -1,6 +1,7 @@
 // RF-18: qué mensaje suena, cuál espera y cuál se descarta. Los nombres P y C son los de los casos
 // aprobados. Orden de urgencia: conexión, resultado, consigna.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { puntosAMascara as m } from '@braille/core';
 import { Narrador, type Escrito } from '../src/narracion/narrador';
 import type { ModoNarracion } from '../src/narracion/preferencia';
 import type { EventosDeVoz } from '../src/narracion/voz';
@@ -548,5 +549,339 @@ describe('RF-36: el resultado espera a su tono dentro del narrador (P17)', () =>
     expect(escrito().texto).toBe('');
     vi.advanceTimersByTime(250);
     expect(escrito().texto).toBe('Correcto.');
+  });
+});
+
+/** Se pulsaron estos puntos; `repetidos`: los que ya estaban marcados. */
+const marcar = (narrador: Narrador, nuevos: number[], repetidos: number[] = []) =>
+  narrador.decirPuntos({ nuevos: m(nuevos), repetidos: m(repetidos) });
+
+describe('RF-50: el número de cada punto, con la voz del sitio', () => {
+  it('93 y 94: se dice enseguida; varios a la vez, en una frase y de menor a mayor', () => {
+    const { narrador, dichas, terminar } = montar('voz');
+    marcar(narrador, [1]);
+    expect(dichas).toEqual(['Uno']);
+    terminar();
+    marcar(narrador, [5, 4]);
+    expect(dichas).toEqual(['Uno', 'Cuatro y cinco']);
+  });
+
+  it('sin ningún punto no dice nada', () => {
+    const { narrador, dichas } = montar('voz');
+    marcar(narrador, []);
+    expect(dichas).toEqual([]);
+  });
+
+  it('96: el que suena termina y los demás se juntan, en el orden en que se marcaron', () => {
+    const { narrador, dichas, terminar } = montar('voz');
+    marcar(narrador, [1]);
+    marcar(narrador, [5]);
+    marcar(narrador, [4]);
+    expect(dichas).toEqual(['Uno']);
+    terminar();
+    expect(dichas).toEqual(['Uno', 'Cinco y cuatro']);
+    terminar();
+    expect(dichas).toHaveLength(2);
+  });
+
+  it('98: un punto repetido muchas veces se dice una vez, y otra al terminar', () => {
+    const { narrador, dichas, terminar } = montar('voz');
+    marcar(narrador, [], [4]);
+    marcar(narrador, [], [4]);
+    marcar(narrador, [], [4]);
+    terminar();
+    terminar();
+    expect(dichas).toEqual(['El cuatro ya está marcado', 'El cuatro ya está marcado']);
+  });
+
+  it('99 y 100: primero los nuevos; si se repite uno pendiente, solo que ya está marcado', () => {
+    const { narrador, dichas, terminar } = montar('voz');
+    marcar(narrador, [1]);
+    marcar(narrador, [4]);
+    marcar(narrador, [], [4]);
+    marcar(narrador, [5]);
+    terminar();
+    expect(dichas).toEqual(['Uno', 'Cinco. El cuatro ya está marcado']);
+  });
+
+  it.each(['conexion', 'resultado', 'consigna', 'aviso'] as const)(
+    '123, 124 y 127: no corta un mensaje de prioridad %s; sale después',
+    (prioridad) => {
+      const { narrador, dichas, terminar } = montar('voz');
+      narrador.narrar('Mensaje.', { prioridad });
+      marcar(narrador, [1]);
+      marcar(narrador, [2]);
+      expect(dichas).toEqual(['Mensaje.']);
+      terminar();
+      expect(dichas).toEqual(['Mensaje.', 'Uno y dos']);
+    },
+  );
+
+  it.each([
+    [2_000, 'Uno y cuatro'],
+    [2_001, 'Puntos marcados: uno y cuatro'],
+  ])('123: tras esperar %i ms se dice «%s»', (ms, texto) => {
+    const { narrador, dichas, terminar } = montar('voz');
+    narrador.narrar('Mensaje.');
+    marcar(narrador, [1]);
+    vi.advanceTimersByTime(100);
+    marcar(narrador, [4]);
+    vi.advanceTimersByTime(ms - 100); // cuenta desde el primero
+    terminar();
+    expect(dichas.at(-1)).toBe(texto);
+  });
+
+  it('123: el número no reemplaza el texto que se ve, y sigue sin salir por la región', () => {
+    const { narrador, dichas, region, escrito, terminar } = montar('voz');
+    narrador.narrar('Escriba la a.');
+    terminar();
+    marcar(narrador, [1]);
+    expect(dichas.at(-1)).toBe('Uno');
+    expect(escrito().texto).toBe('Escriba la a.');
+    vi.advanceTimersByTime(1_000);
+    expect(region).toEqual([]);
+  });
+
+  it('123: una invitación que se retira después de un número también se borra', () => {
+    const { narrador, escrito, terminar } = montar('voz');
+    narrador.narrar('Toque la celda.', { sobreLaCelda: true });
+    terminar();
+    marcar(narrador, [1]);
+    narrador.retirarInvitacion();
+    expect(escrito().texto).toBe('');
+  });
+
+  it.each(['resultado', 'conexion'] as const)(
+    '125, 139 y 157: un mensaje de prioridad %s corta el número y descarta los pendientes',
+    (prioridad) => {
+      const { narrador, dichas, terminar, voz } = montar('voz');
+      marcar(narrador, [1]);
+      marcar(narrador, [4]);
+      narrador.narrar('Mensaje.', { prioridad });
+      expect(voz.callar).toHaveBeenCalled();
+      terminar();
+      vi.advanceTimersByTime(3_000);
+      expect(dichas).toEqual(['Uno', 'Mensaje.']);
+    },
+  );
+
+  it('125: también los que esperaban a otro mensaje, aunque el resultado tenga que esperar', () => {
+    const { narrador, dichas, terminar } = montar('voz');
+    narrador.narrar('Dispositivo listo.', CONEXION);
+    marcar(narrador, [1]);
+    narrador.narrar('Correcto.', RESULTADO);
+    terminar();
+    terminar();
+    expect(dichas).toEqual(['Dispositivo listo.', 'Correcto.']);
+  });
+
+  it('126: una consigna corta el número; los de esa frase salen después con los que esperaban', () => {
+    const { narrador, dichas, terminar } = montar('voz');
+    marcar(narrador, [1, 4]);
+    marcar(narrador, [5]);
+    narrador.narrar('Escriba la de.');
+    expect(dichas).toEqual(['Uno y cuatro', 'Escriba la de.']);
+    terminar();
+    expect(dichas.at(-1)).toBe('Puntos marcados: uno, cuatro y cinco');
+  });
+
+  it('98, 99 y 126: los repetidos que cortó una consigna también se resumen, sin decirse dos veces', () => {
+    const { narrador, dichas, terminar } = montar('voz');
+    marcar(narrador, [5], [4]);
+    marcar(narrador, [], [5]);
+    narrador.narrar('Escriba la de.');
+    narrador.narrar('Escriba la e.'); // una segunda no los pierde
+    terminar();
+    expect(dichas.at(-1)).toBe('Puntos marcados: cinco y cuatro');
+  });
+
+  it('127: un aviso que ya esperaba sale antes que los números', () => {
+    const { narrador, dichas, terminar } = montar('voz');
+    narrador.narrar('Correcto.', RESULTADO);
+    narrador.narrar('La celda no confirmó que bajó.', { prioridad: 'aviso' });
+    marcar(narrador, [1]);
+    terminar();
+    terminar();
+    expect(dichas).toEqual(['Correcto.', 'La celda no confirmó que bajó.', 'Uno']);
+  });
+
+  it('127: un aviso no corta el número que suena, y va antes que los pendientes', () => {
+    const { narrador, dichas, terminar } = montar('voz');
+    marcar(narrador, [1]);
+    narrador.narrar('La celda no confirmó que bajó.', { prioridad: 'aviso' });
+    marcar(narrador, [2]);
+    terminar();
+    terminar();
+    expect(dichas).toEqual(['Uno', 'La celda no confirmó que bajó.', 'Dos']);
+  });
+
+  it('127: si el aviso se retira, los números que lo esperaban se dicen', () => {
+    const { narrador, dichas } = montar('voz');
+    narrador.narrar('La celda no confirmó.', { prioridad: 'aviso', sobreLaCelda: true });
+    marcar(narrador, [1]);
+    narrador.retirarInvitacion();
+    vi.advanceTimersByTime(0);
+    expect(dichas).toEqual(['La celda no confirmó.', 'Uno']);
+  });
+
+  it('128: si la voz falla con un número, se avisa una sola vez por la región', () => {
+    const { narrador, dichas, region, fallar } = montar('voz');
+    marcar(narrador, [1]);
+    marcar(narrador, [2]);
+    fallar();
+    fallar();
+    vi.advanceTimersByTime(1_000);
+    expect(dichas).toEqual(['Uno', 'Dos']);
+    expect(region).toEqual([expect.stringMatching(/^La voz del sitio no funcionó\./)]);
+  });
+});
+
+describe('RF-50: el número de cada punto, con el lector de pantalla', () => {
+  it('129: con la región libre llega enseguida', () => {
+    const { narrador, region, dichas } = montar('lector');
+    marcar(narrador, [3]);
+    vi.advanceTimersByTime(60);
+    expect(region).toEqual(['Tres']);
+    expect(dichas).toEqual([]);
+  });
+
+  it('130: entre un número y el siguiente pasan 700 ms, y lo que llega se junta', () => {
+    const { narrador, region } = montar('lector');
+    marcar(narrador, [1]);
+    vi.advanceTimersByTime(60);
+    marcar(narrador, [4]);
+    vi.advanceTimersByTime(200);
+    marcar(narrador, [5]);
+    vi.advanceTimersByTime(490);
+    expect(region).toEqual(['Uno']);
+    vi.advanceTimersByTime(70);
+    expect(region).toEqual(['Uno', 'Cuatro y cinco']);
+  });
+
+  it('130: tras una frase larga la pausa es de 70 ms por letra', () => {
+    const { narrador, region } = montar('lector');
+    marcar(narrador, [], [4]); // «El cuatro ya está marcado»: 25 letras, 1750 ms
+    vi.advanceTimersByTime(60);
+    marcar(narrador, [5]);
+    vi.advanceTimersByTime(1_740);
+    expect(region).toEqual(['El cuatro ya está marcado']);
+    vi.advanceTimersByTime(70);
+    expect(region).toEqual(['El cuatro ya está marcado', 'Cinco']);
+  });
+
+  it('131: tras otro mensaje espera 500 ms, aunque no hubiera nada en espera', () => {
+    const { narrador, region, escrito } = montar('lector');
+    narrador.narrar('Escriba la a.');
+    vi.advanceTimersByTime(60);
+    marcar(narrador, [1]);
+    vi.advanceTimersByTime(490);
+    expect(escrito().region).toBe('Escriba la a.');
+    vi.advanceTimersByTime(70);
+    expect(region).toEqual(['Escriba la a.', 'Uno']);
+  });
+
+  it('131: también si el mensaje todavía no llegó a la región', () => {
+    const { narrador, region } = montar('lector');
+    narrador.narrar('Correcto.', { ...RESULTADO, esperaMs: 250 });
+    marcar(narrador, [1]);
+    vi.advanceTimersByTime(740);
+    expect(region).toEqual(['Correcto.']);
+    vi.advanceTimersByTime(70);
+    expect(region).toEqual(['Correcto.', 'Uno']);
+  });
+
+  it('132: los que no se escribieron se descartan y el resultado sale de último', () => {
+    const { narrador, region } = montar('lector');
+    marcar(narrador, [1]);
+    vi.advanceTimersByTime(60);
+    marcar(narrador, [2]);
+    narrador.narrar('Correcto.', RESULTADO);
+    vi.advanceTimersByTime(5_000);
+    expect(region).toEqual(['Uno', 'Correcto.']);
+  });
+
+  it('126: una consigna no repite un número que ya llegó a la región, pero sí uno que no', () => {
+    const { narrador, region } = montar('lector');
+    marcar(narrador, [1]);
+    vi.advanceTimersByTime(60);
+    marcar(narrador, [2]);
+    narrador.narrar('Escriba la be.');
+    vi.advanceTimersByTime(2_000);
+    expect(region).toEqual(['Uno', 'Escriba la be.', 'Dos']);
+    marcar(narrador, [3]);
+    narrador.narrar('Escriba la be.');
+    vi.advanceTimersByTime(2_000);
+    expect(region.slice(3)).toEqual(['Escriba la be.', 'Punto marcado: tres']);
+  });
+
+  it('127: el aviso va antes que los números, y ninguno se repite ni se pierde', () => {
+    const { narrador, region } = montar('lector');
+    marcar(narrador, [1]);
+    narrador.narrar('La celda no confirmó.', { prioridad: 'aviso' });
+    marcar(narrador, [2]);
+    vi.advanceTimersByTime(100);
+    narrador.narrar('Escriba la be.');
+    vi.advanceTimersByTime(3_000);
+    expect(region).toEqual(['Uno', 'Escriba la be.', 'Dos']);
+  });
+
+  it('134: el mismo número se vuelve a anunciar: la región se vacía antes', () => {
+    const { narrador, region } = montar('lector');
+    marcar(narrador, [1]);
+    vi.advanceTimersByTime(1_000);
+    marcar(narrador, [1]);
+    vi.advanceTimersByTime(1_000);
+    expect(region).toEqual(['Uno', 'Uno']);
+  });
+});
+
+describe('RF-50: lo que descarta los números', () => {
+  it.each(['voz', 'lector'] as const)('135: con el modo %s, olvidarlos los calla', (modo) => {
+    const { narrador, dichas, region, callada } = montar(modo);
+    marcar(narrador, [1]);
+    marcar(narrador, [2]);
+    narrador.olvidarPuntos();
+    expect(callada()).toBe(true);
+    vi.advanceTimersByTime(3_000);
+    expect([...dichas, ...region]).toEqual(modo === 'voz' ? ['Uno'] : []);
+  });
+
+  it('135: olvidarlos no calla otro mensaje, ni pierde el aviso que esperaba', () => {
+    const { narrador, dichas, callada, terminar } = montar('voz');
+    narrador.narrar('Escriba la a.');
+    marcar(narrador, [1]);
+    narrador.olvidarPuntos();
+    expect(callada()).toBe(false);
+    terminar();
+    marcar(narrador, [2]);
+    narrador.narrar('La celda no confirmó.', { prioridad: 'aviso' });
+    narrador.olvidarPuntos();
+    marcar(narrador, [3]);
+    vi.advanceTimersByTime(0);
+    terminar();
+    expect(dichas).toEqual(['Escriba la a.', 'Dos', 'La celda no confirmó.', 'Tres']);
+  });
+
+  it.each(['callar', 'cambiar de modo'])('138, 139 y 141: %s también', (causa) => {
+    for (const modo of ['voz', 'lector'] as const) {
+      const { narrador, dichas, region } = montar(modo);
+      narrador.narrar('Escriba la a.');
+      marcar(narrador, [1]);
+      if (causa === 'callar') narrador.callar();
+      else narrador.cambiarModo(modo === 'voz' ? 'lector' : 'voz');
+      vi.advanceTimersByTime(3_000);
+      expect([...dichas, ...region]).not.toContain('Uno');
+    }
+  });
+
+  it('138: los siguientes salen por el modo nuevo, después de la confirmación', () => {
+    const { narrador, region, dichas } = montar('voz');
+    marcar(narrador, [1]);
+    narrador.cambiarModo('lector');
+    narrador.narrar('Listo.', RESULTADO);
+    marcar(narrador, [2]);
+    vi.advanceTimersByTime(2_000);
+    expect(dichas).toEqual(['Uno']);
+    expect(region).toEqual(['Listo.', 'Dos']);
   });
 });

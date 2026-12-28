@@ -3,6 +3,7 @@ import { screen } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, vi } from 'vitest';
 import { FirmwareFalso } from '@braille/device/pruebas';
+import { esNumero } from './numeros';
 
 export const NOMBRE_BOTON_CONECTAR = 'Conectar dispositivo por USB';
 export const NOMBRE_BOTON_RECONECTAR = 'Reconectar';
@@ -95,26 +96,27 @@ export function puertoFalso(opciones: ConstructorParameters<typeof FirmwareFalso
   return { falso, puerto, abrir };
 }
 
-/** Todos los textos no vacíos que toma la región `role="status"`, en orden. */
+/** Todos los textos no vacíos que toma la región `role="status"`, en orden y sin los números (RF-50). */
 export function registrarAnuncios(region: HTMLElement): string[] {
   const textos: string[] = [];
   new MutationObserver(() => {
     const texto = region.textContent ?? '';
-    if (texto !== '' && textos.at(-1) !== texto) textos.push(texto);
+    if (texto !== '' && !esNumero(texto) && textos.at(-1) !== texto) textos.push(texto);
   }).observe(region, { childList: true, characterData: true, subtree: true });
   return textos;
 }
 
 /**
  * Cada anuncio, aunque repita el texto del anterior. `registrarAnuncios` junta los iguales
- * seguidos; aquí se cuentan, para ver un aviso dicho dos veces.
+ * seguidos; aquí se cuentan, para ver un aviso dicho dos veces. `conNumeros`: también los de RF-50.
  */
-export function registrarCadaAnuncio(region: HTMLElement): string[] {
+export function registrarCadaAnuncio(region: HTMLElement, conNumeros = false): string[] {
   const textos: string[] = [];
   let anterior = region.textContent ?? '';
   new MutationObserver(() => {
     const texto = region.textContent ?? '';
-    if (texto !== '' && texto !== anterior) textos.push(texto);
+    const cuenta = conNumeros || !esNumero(texto);
+    if (texto !== '' && texto !== anterior && cuenta) textos.push(texto);
     anterior = texto;
   }).observe(region, { childList: true, characterData: true, subtree: true });
   return textos;
