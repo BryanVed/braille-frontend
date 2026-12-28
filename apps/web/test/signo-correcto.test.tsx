@@ -801,6 +801,12 @@ describe('RF-16: siempre hay salida mientras la celda baja (48a)', () => {
     await fallar(falso);
     await pasar(1_500);
     expect(anuncios.slice(2)).toEqual([expect.stringMatching(/^Listo\..* espere a que le pida/)]);
+    // Con otra letra la comparación termina, y entonces sí se avisa, tras el resultado (85).
+    await dictar(usuario, 'b');
+    anuncios.length = 0;
+    await enviarVirtual(usuario, 1, 2);
+    await pasar(1_500);
+    expect(anuncios).toEqual(['Correcto: la be. Ahora escriba la ce.', NO_BAJO]);
   });
 
   it('un boot: se pide escribir y no se vuelve a levantar la respuesta', async () => {

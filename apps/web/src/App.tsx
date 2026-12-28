@@ -647,9 +647,9 @@ function Practica({
   /** Falló una bajada que nadie espera: se dice ahora o, si se está escribiendo, tras el resultado. */
   const fallarEnSilencio = useCallback(() => {
     if (celdaRef.current !== 'sin confirmar') return; // después se pidió mover la celda
-    // Va a subir una letra para tocarla, o sigue la comparación y el nuevo intento la bajará.
-    if (levantandoRef.current !== null || comparacionRef.current !== null) return;
     faltaAvisarRef.current = true;
+    // Va a subir una letra para tocarla, o el nuevo intento la bajará: si eso se cancela, se dice luego.
+    if (levantandoRef.current !== null || comparacionRef.current !== null) return;
     const escribiendo =
       letraRef.current.marcados !== 0 ||
       tecladoRef.current.acorde !== 0 ||
