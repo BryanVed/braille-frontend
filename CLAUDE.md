@@ -25,7 +25,7 @@ archivo en el mismo PR. Lo personal va en CLAUDE.local.md (no versionado). -->
 ## Etapa actual: versión de prueba
 
 - Lo que hay hoy es una **versión de prueba**: una sola pantalla (`apps/web/src/App.tsx`) con
-  lectura (levantar un signo en la celda) y presentación de letras por su forma, organizadas en zonas (Aprender, Practicar y, solo en desarrollo, Herramientas de prueba), módulos por series en los que la lectura abre la escritura y el módulo se aprueba con un acierto por letra (RF-48, progreso solo en memoria), escritura con los botones punto por punto, en pizarra o directa (RF-13), que cierra la letra sola tras unos segundos (RF-10, RF-11), la letra correcta en la celda tras un error (RF-16), un clic por pulsación y un tono por resultado (RF-36, sin el número del punto todavía: RF-50),
+  lectura (levantar un signo en la celda) y presentación de letras por su forma, organizadas en zonas (Aprender, Practicar y, solo en desarrollo, Herramientas de prueba), módulos por series en los que la lectura abre la escritura y el módulo se aprueba con un acierto por letra (RF-48, progreso solo en memoria), escritura con los botones punto por punto, en pizarra o directa (RF-13), que cierra la letra sola tras unos segundos (RF-10, RF-11), la letra correcta en la celda tras un error (RF-16), clics al marcar y un tono por resultado (RF-36, sin el número del punto todavía: RF-50),
   visor de la celda y conexión al ESP32 (el simulador solo existe con `pnpm dev` y en las pruebas). No hay rutas, ni cliente de la API, ni
   registro de progreso, ni PWA todavía.
 - Los PR de esta etapa llevan la etiqueta **`prototipo`** (también en `braille-backend`); las ramas
@@ -79,6 +79,8 @@ Los paquetes exportan su `src/index.ts` directamente (sin paso de compilación).
   sí marca. Todo pedido que calle la invitación debe dejar la fase en `lista` (lo hace `nuevoPedido`); lo
   que no mueve la celda se anuncia con `anunciarSinMover`.
 - **Clics y tonos (RF-36, ADR-0025):** si suena un clic, el botón contó: mirar antes todo lo que lo ignora.
+  Las pulsaciones que llegan en los 50 ms siguientes a un clic no agregan otro, y ninguno se programa para
+  después.
   Qué se pulsó lo dice `puntosPulsados` (`braille-core`). El texto del resultado espera al tono con
   `esperaMs`, una opción del narrador: no usar otro temporizador. Sin audio no hay espera.
 - **Sin red en el ciclo de práctica:** respuesta → evaluación → retroalimentación ocurre en el

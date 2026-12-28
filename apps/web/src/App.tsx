@@ -717,6 +717,7 @@ function Practica({
       const pedido = pedidoRef.current;
       const { confirmacion } = comparacion;
       comparacion.fase = 'invitando';
+      comparacion.porDecir = null; // ya se está diciendo
       if (confirmacion !== null) {
         anunciar(confirmacion, {
           sobreElObjetivo: true,
@@ -1095,9 +1096,7 @@ function Practica({
     // Con el lector no se confirma: ya dice cómo quedó cada control.
     if (comparacion && modo === 'lector') comparacion.confirmacion = null;
     if (!comparacion?.porDecir) return;
-    const texto = comparacion.porDecir;
-    comparacion.porDecir = null;
-    anunciarComparacion(comparacion, texto, { sobreLaCelda: true });
+    anunciarComparacion(comparacion, comparacion.porDecir, { sobreLaCelda: true });
   }
 
   /** Se reemplaza en cada render: así la tecla Repetir presenta la letra actual, no una vieja. */

@@ -276,6 +276,13 @@ describe('RF-36: qué puntos se acaban de pulsar', () => {
     expect(pulsados(enPausa, '12', '12', OTRA_LETRA)).toEqual(NADA);
   });
 
+  it('lo marcado para otra letra no cuenta como repetido', () => {
+    expect(pulsados(pulsar(LETRA_SIN_EMPEZAR, '1'), '1', '1', OTRA_LETRA)).toEqual({
+      nuevos: m('1'),
+      repetidos: 0,
+    });
+  });
+
   it('103: al volver a la letra con el botón sostenido, solo cuenta el que llega', () => {
     const enPausa = cambiarContexto(press(LETRA_SIN_EMPEZAR, '1'));
     expect(pulsados(enPausa, '12')).toEqual({ nuevos: m('2'), repetidos: 0 });

@@ -85,7 +85,7 @@ export class AudioFalso {
       connect: (destino: ReturnType<AudioFalso['crearGanancia']>) => (ganancia = destino),
       start: (desde: number) => {
         const { volumen, hasta } = ganancia!;
-        const hz = Math.round(oscilador.frequency.value);
+        const hz = oscilador.frequency.value;
         this.notas.push({ hz, forma: oscilador.type, volumen, desde: enMs(desde), hasta });
       },
       stop: () => undefined,

@@ -114,7 +114,10 @@ export interface Pulsacion {
  */
 export function puntosPulsados(antes: LetraEnCurso, despues: LetraEnCurso): Pulsacion {
   const pulsados = despues.presionados & ~antes.presionados;
-  return { nuevos: pulsados & ~antes.marcados, repetidos: pulsados & antes.marcados };
+  const esOtraLetra =
+    antes.contexto && despues.contexto && !mismoContexto(antes.contexto, despues.contexto);
+  const yaMarcados = esOtraLetra ? CELDA_VACIA : antes.marcados;
+  return { nuevos: pulsados & ~yaMarcados, repetidos: pulsados & yaMarcados };
 }
 
 /** Se soltaron todos los botones (`chord` del protocolo): empieza la cuenta para cerrar la letra. */

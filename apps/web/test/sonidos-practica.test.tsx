@@ -502,6 +502,22 @@ describe('RF-36: la casilla de los sonidos en «Ajustes»', () => {
     },
   );
 
+  it('153: si la voz no está disponible al pedirla de nuevo, no se corta la confirmación', async () => {
+    const { usuario, falso, sintesis } = await escribiendoConVoz();
+    cambiarOpciones(falso, { responderAck: false });
+    await llegarAlCierre(falso, 1, 2);
+    await adelantar(400);
+    await confirmar(falso);
+    await usuario.click(casilla());
+    sintesis.terminar();
+    await adelantar(400);
+    expect(sintesis.sonando).toBe(DESACTIVADOS);
+    sintesis.llegarVoces([]);
+    await usuario.click(boton('Usar la voz del sitio'));
+    await pasar(4_000);
+    expect(sintesis.sonando).toBe(DESACTIVADOS);
+  });
+
   it('153: al pasar al lector antes de la invitación, no dice una confirmación vieja', async () => {
     const { usuario, falso, anuncios } = await escribiendoConVoz();
     cambiarOpciones(falso, { responderAck: false });

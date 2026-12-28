@@ -43,8 +43,10 @@ describe('RF-36: los cuatro sonidos', () => {
       if (nombre === 'clic') sonidos.clic(NUEVO);
       else if (nombre === 'clic doble') sonidos.clic(REPETIDO);
       else sonidos.tono(nombre as 'acierto' | 'otra vez');
-      const alturas = audio.notas.map((n) => n.hz);
-      expect(alturas).toEqual(expect.arrayContaining(notas.map((n) => n.hz)));
+      // Cada nota una vez y a su tiempo; las demás son armónicos.
+      const alturas = notas.map((n) => n.hz);
+      const comienzos = audio.notas.filter((n) => alturas.includes(n.hz)).map((n) => n.desde - 10);
+      expect(comienzos).toEqual(notas.map((n) => n.desde * 1_000));
       audio.notas.forEach((n) => {
         expect(n.volumen).toBeLessThan(1);
         expect(n.hasta).toBeLessThanOrEqual(ESPERA_DEL_TONO_MS);
