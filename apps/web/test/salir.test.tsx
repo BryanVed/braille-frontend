@@ -297,6 +297,99 @@ it('196: si en otra pestaña entró otra persona, empieza su práctica', async (
   expect(anuncios).toEqual(['Entró como Luis Peña.']);
 });
 
+it('196: la pregunta que abrió una persona no sirve para cerrar la sesión de otra', async () => {
+  const { api, usuario } = await conDispositivo();
+  await usuario.click(boton(PRESENTAR));
+  await pasar(300);
+  await usuario.click(cerrarSesion());
+  expect(screen.getByText(PREGUNTA)).toBeTruthy();
+  conSesion('Luis Peña', ID_LUIS)(api);
+  await consultarOtraVez();
+  expect(screen.getByText('Luis Peña')).toBeTruthy();
+  expect(screen.queryByText(PREGUNTA)).toBeNull();
+  expect(cerrarSesion()).toBeTruthy();
+  expect(document.activeElement).toBe(titulo());
+});
+
+describe('si el navegador guarda la página y después la recupera', () => {
+  const transicion = (tipo: 'pagehide' | 'pageshow') =>
+    fireEvent(window, new PageTransitionEvent(tipo, { persisted: true }));
+
+  it.each([
+    ['con el lector', 'lector' as const],
+    ['con la voz', 'voz' as const],
+  ])('208: %s, el nombre no se ve hasta que la API lo confirma', async (_caso, modo) => {
+    instalarSintesis(new SintesisFalsa());
+    const { api, usuario, container } = await conAna({ modo });
+    await vencer(api);
+    await llenarYEnviar(usuario); // queda escrito «Entró como Ana Ruiz.»
+    await pasar(300);
+    expect(container.textContent).toMatch(/Entró como Ana Ruiz/);
+    const lenta = pendiente();
+    api.responde.GET = () => lenta.promesa;
+    transicion('pagehide');
+    expect(container.textContent).not.toMatch(/Ana Ruiz/);
+    transicion('pageshow');
+    await pasar(300);
+    expect(container.textContent).not.toMatch(/Ana Ruiz/);
+    expect(hayPractica()).toBe(true);
+    lenta.resolver(json(200, sesionDe()));
+    await pasar(300);
+    expect(screen.getByText('Ana Ruiz')).toBeTruthy();
+    expect(cerrarSesion()).toBeTruthy();
+  });
+
+  it('208: sin sesión pide entrar otra vez, y sin red el nombre sigue oculto', async () => {
+    const { api, container } = await conAna();
+    api.responde.GET = sinRed;
+    transicion('pagehide');
+    transicion('pageshow');
+    await pasar(300);
+    expect(container.textContent).not.toMatch(/Ana Ruiz/);
+    expect(hayPractica()).toBe(true);
+    await vencer(api);
+    expect(otraVez()).toBeTruthy();
+    expect(hayPractica()).toBe(true);
+  });
+
+  it('190: si al recuperarla ya no hay sesión, lo dice una sola vez', async () => {
+    const { api, anuncios } = await conAna();
+    await pasar(2_000);
+    api.responde.GET = () => problema(401);
+    transicion('pagehide');
+    transicion('pageshow');
+    await pasar(8_000);
+    expect(anuncios.filter((a) => a === VENCIO)).toHaveLength(1);
+  });
+
+  it('190: el aviso que faltaba espera a la consulta, y no sale si la sesión ya está abierta', async () => {
+    const { api, usuario, anuncios } = await conDispositivo();
+    api.responde.GET = () => problema(401);
+    fireEvent(window, new Event('online'));
+    await adelantar(0);
+    transicion('pagehide'); // antes de que salga
+    await pasar(5_000);
+    expect(anuncios).not.toContain(VENCIO);
+    const lenta = pendiente();
+    api.responde.GET = () => lenta.promesa;
+    transicion('pageshow');
+    await pasar(5_000);
+    expect(anuncios).not.toContain(VENCIO);
+    lenta.resolver(problema(401));
+    await pasar(5_000);
+    expect(anuncios.filter((a) => a === VENCIO)).toHaveLength(1);
+
+    await llenarYEnviar(usuario);
+    await vencer(api);
+    anuncios.length = 0;
+    transicion('pagehide');
+    conSesion()(api);
+    transicion('pageshow');
+    await pasar(5_000);
+    expect(anuncios).not.toContain(VENCIO);
+  });
+});
+
 describe('salir', () => {
   it('197: cierra la sesión, la práctica y el puerto, y muestra la entrada limpia', async () => {
     const { api, usuario, falso, cerrarPuerto, anuncios } = await escribiendoAna();
@@ -362,6 +455,17 @@ describe('salir', () => {
     expect(cerrarSesion().getAttribute('aria-disabled')).toBe('true');
     await pasar(10_500);
     expect(anuncios.at(-1)).toMatch(/^No se pudo confirmar/);
+  });
+
+  it('203: si la API responde algo que no se entiende, no pide revisar la conexión', async () => {
+    const { api, usuario, anuncios } = await conAna();
+    api.responde.DELETE = () => json(200, {});
+    await usuario.click(cerrarSesion());
+    await pasar(500);
+    expect(anuncios.at(-1)).toMatch(
+      /^El servidor tuvo un problema y la sesión puede seguir abierta/,
+    );
+    expect(hayPractica()).toBe(true);
   });
 
   it('204: si el intento se ignora, no queda dicho «Cerrando la sesión…»', async () => {

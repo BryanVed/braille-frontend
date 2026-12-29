@@ -62,6 +62,8 @@ function problemaAlSalir(resultado: ResultadoDeSalir): string | null {
       return resultado.estado < 500 && resultado.detalle !== null
         ? resultado.detalle
         : guion.FALLO_EL_SERVIDOR_AL_SALIR;
+    case 'respuesta inválida':
+      return guion.FALLO_EL_SERVIDOR_AL_SALIR;
     default:
       return guion.NO_SE_CONFIRMO_LA_SALIDA;
   }

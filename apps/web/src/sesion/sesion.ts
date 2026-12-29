@@ -13,7 +13,7 @@ import type { Rechazada } from '../api/cliente';
 
 export type EstadoDeSesion =
   | { tipo: 'consultando' }
-  | { tipo: 'abierta'; persona: SesionDeAcceso['usuario'] }
+  | { tipo: 'abierta'; persona: SesionDeAcceso['usuario']; porConfirmar?: true }
   | { tipo: 'sin sesión' }
   /** Nunca se supone «sin sesión» porque falló la red. */
   | { tipo: 'sin respuesta'; motivo: 'red' | 'servidor' };
@@ -92,13 +92,16 @@ export class Sesion {
     const consultar = () => void this.consultar();
     const alMostrar = () => document.visibilityState === 'visible' && consultar();
     const alRecuperar = (evento: PageTransitionEvent) => evento.persisted && consultar();
+    const alGuardar = () => this.ocultarPersona();
     document.addEventListener('visibilitychange', alMostrar);
     window.addEventListener('online', consultar);
+    window.addEventListener('pagehide', alGuardar);
     window.addEventListener('pageshow', alRecuperar);
     consultar();
     return () => {
       document.removeEventListener('visibilitychange', alMostrar);
       window.removeEventListener('online', consultar);
+      window.removeEventListener('pagehide', alGuardar);
       window.removeEventListener('pageshow', alRecuperar);
       this.cancelarConsulta();
       clearTimeout(this.vencimiento);
@@ -172,7 +175,9 @@ export class Sesion {
     return this.ocupar(async () => {
       const resultado = await salir();
       if (resultado.tipo === 'rechazada') return resultado;
-      if (resultado.tipo !== 'bien') return { tipo: 'sin respuesta' };
+      if (resultado.tipo !== 'bien') {
+        return { tipo: resultado.tipo === 'respuesta inválida' ? resultado.tipo : 'sin respuesta' };
+      }
       clearTimeout(this.vencimiento);
       this.consultarDespues = false;
       this.opciones.cerrarPractica();
@@ -235,6 +240,12 @@ export class Sesion {
     clearTimeout(this.vencimiento);
     const segundos = Math.min(sesion.segundosParaInactividad, sesion.segundosParaLimite);
     this.vencimiento = setTimeout(() => void this.consultar(), (Math.max(segundos, 0) + 1) * 1_000);
+  }
+
+  /** El navegador puede guardar la página y mostrarla después de que otra persona usó el equipo. */
+  private ocultarPersona(): void {
+    const { estado } = this.actual;
+    if (estado.tipo === 'abierta') this.cambiar({ estado: { ...estado, porConfirmar: true } });
   }
 
   private cancelarConsulta(): void {

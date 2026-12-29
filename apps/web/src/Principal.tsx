@@ -73,8 +73,10 @@ export function Principal({
           Sirve para probar el núcleo Braille, el dispositivo y la entrada con una cuenta. Todavía
           no se guarda lo que se practica y falta el diseño final.
         </p>
-        {enPractica && abierta && (
+        {/* Una por práctica: la pregunta que abrió una persona no puede cerrar la sesión de otra. */}
+        {enPractica && abierta && !estado.porConfirmar && (
           <BarraDeSesion
+            key={practica.numero}
             sesion={sesion}
             nombre={estado.persona.nombre}
             narrador={narrador}
