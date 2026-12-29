@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import {
   LETRA_SIN_EMPEZAR,
   MODULOS,
@@ -26,7 +26,6 @@ import {
 } from '@braille/core';
 import {
   DispositivoWebSerial,
-  ErrorConexionCerrada,
   ErrorIncompatible,
   crearLectorSeisTeclas,
   puertosSerieAutorizados,
@@ -56,6 +55,7 @@ import { SeccionDispositivo } from './SeccionDispositivo';
 import { SeccionEscritura } from './SeccionEscritura';
 import { SeccionLectura } from './SeccionLectura';
 import { useAjustes } from './useAjustes';
+import { useCelda, type OpcionesMovimiento } from './useCelda';
 import { puedeMoverCelda, useDispositivo } from './useDispositivo';
 import { useEjercicio } from './useEjercicio';
 import { useEntradas } from './useEntradas';
@@ -63,13 +63,6 @@ import { usePedidos, type Comparacion } from './usePedidos';
 
 /** Una tecla o un punto virtual: siempre es un punto nuevo (RF-36). */
 const PUNTO_NUEVO = { nuevos: 1, repetidos: 0 };
-
-interface OpcionesMovimiento {
-  /** Por defecto, anuncia que la celda no respondió. No se llama si se cerró la conexión. */
-  alFallar?: (motivo: string) => void;
-  /** No envía la orden si, al llegar su turno, la persona ya pidió otra cosa. */
-  omitirSiVieja?: boolean;
-}
 
 interface PropsPractica {
   permitirSimulador: boolean;
@@ -94,6 +87,12 @@ export function Practica({
   onElegirNarracion,
   enfocarAlEntrar,
 }: PropsPractica) {
+  const estadoDelDispositivo = useDispositivo();
+  const enCurso = useEjercicio();
+  const ajustes = useAjustes(sonidos);
+  const pedidos = usePedidos(narrador);
+  const entradas = useEntradas(narrador);
+  const celda = useCelda({ estadoDelDispositivo, enCurso, pedidos, entradas });
   const {
     simulador,
     dispositivo,
@@ -105,8 +104,8 @@ export function Practica({
     interrumpidoRef,
     botonesSinSoltarRef,
     interrupcionesRef,
-  } = useDispositivo();
-  const { ejercicio, ejercicioRef, actualizarEjercicio, ultimaActividadRef } = useEjercicio();
+  } = estadoDelDispositivo;
+  const { ejercicio, ejercicioRef, actualizarEjercicio, ultimaActividadRef } = enCurso;
   const {
     orientacion,
     setOrientacion,
@@ -120,7 +119,7 @@ export function Practica({
     setConNumeros,
     conNumerosRef,
     hayAudio,
-  } = useAjustes(sonidos);
+  } = ajustes;
   const {
     anunciar,
     levantandoRef,
@@ -129,7 +128,7 @@ export function Practica({
     nuevoPedido,
     anunciarYComoSeguir,
     anunciarSinMover,
-  } = usePedidos(narrador);
+  } = pedidos;
   const {
     celdaVirtual,
     celdaVirtualRef,
@@ -146,8 +145,17 @@ export function Practica({
     dejarLetra,
     ultimoAcorde,
     setUltimoAcorde,
-  } = useEntradas(narrador);
-  const [celdaLevantada, setCeldaLevantada] = useState<Mascara | null>(null);
+  } = entradas;
+  const {
+    celdaLevantada,
+    setCeldaLevantada,
+    celdaRef,
+    faltaAvisarRef,
+    avisarQueNoBajo,
+    fallarEnSilencio,
+    moverCelda,
+    bajarAlEscribir,
+  } = celda;
   /** Donde se retoma el ejercicio tras reconectar: el área de escritura o, en lectura, el botón. */
   const areaEscrituraRef = useRef<HTMLDivElement>(null);
   const presentarRef = useRef<HTMLButtonElement>(null);
@@ -176,152 +184,6 @@ export function Practica({
     puntosBorrados: boolean;
     seAviso: boolean;
   }>({ motivo: null, puntosBorrados: false, seAviso: true });
-
-  /** La última orden a la celda; termina bien aunque la orden falle. */
-  const ultimaOrdenRef = useRef<Promise<unknown>>(Promise.resolve());
-  /** Cuántas órdenes se han enviado: solo la última dice cómo queda la celda. */
-  const enviadasRef = useRef(0);
-  /**
-   * Cómo está la celda según la última orden. `arriba` vale desde que se envía, porque la letra pudo
-   * subir aunque la orden falle.
-   */
-  const celdaRef = useRef<'abajo' | 'arriba' | 'bajando' | 'sin confirmar'>('abajo');
-  /** La celda no confirmó que bajó y falta decirlo. Deja de importar cuando se le ordena otra cosa. */
-  const faltaAvisarRef = useRef(false);
-
-  /**
-   * Envía una orden a la celda. Si el dispositivo se interrumpió, la celda ya no muestra lo pedido: no
-   * llama a nadie, porque lo explica el aviso de conexión (RF-04). Se comprueba aquí y no solo en el
-   * adaptador porque la interrupción puede llegar entre que la orden se cumple y este código sigue.
-   */
-  const ordenarCelda = useCallback(
-    async (
-      mascara: Mascara,
-      {
-        alQuedarQuieta,
-        alFallar,
-        sigueVigente,
-      }: {
-        alQuedarQuieta?: () => void;
-        alFallar: (motivo: string) => void;
-        /** Si se indica, espera a la orden anterior y no envía esta si ya no hace falta. */
-        sigueVigente?: () => boolean;
-      },
-    ) => {
-      const interrupciones = interrupcionesRef.current;
-      const sinInterrupcion = () => interrupciones === interrupcionesRef.current;
-      const anterior = ultimaOrdenRef.current;
-      let numero = 0;
-      const mover = async (): Promise<boolean> => {
-        if (sigueVigente) {
-          await anterior;
-          if (!sigueVigente() || !sinInterrupcion()) return false;
-        }
-        numero = enviadasRef.current += 1;
-        // Mientras el dispositivo vuelve, la orden se rechaza sin enviarse: la celda no cambia.
-        if (!interrumpidoRef.current) celdaRef.current = mascara === 0 ? 'bajando' : 'arriba';
-        faltaAvisarRef.current = false; // lo de la orden anterior ya no importa
-        await (mascara === 0 ? dispositivo.limpiar() : dispositivo.mostrarCelda(mascara));
-        return true;
-      };
-      const quedo = (como: 'abajo' | 'sin confirmar') => {
-        if (mascara === 0 && numero === enviadasRef.current) celdaRef.current = como;
-      };
-      const orden = mover();
-      ultimaOrdenRef.current = orden.catch(() => undefined);
-      try {
-        if (!(await orden)) return;
-      } catch (error) {
-        // Si se cerró la conexión o se reinició, el aviso de conexión ya lo explica.
-        if (!sinInterrupcion() || error instanceof ErrorConexionCerrada) return;
-        quedo('sin confirmar');
-        alFallar((error as Error).message);
-        return;
-      }
-      if (!sinInterrupcion()) return;
-      quedo('abajo');
-      setCeldaLevantada(mascara);
-      alQuedarQuieta?.();
-    },
-    [dispositivo, interrumpidoRef, interrupcionesRef],
-  );
-
-  /**
-   * Dice que la celda no confirmó que bajó. Sale después del resultado, sin cortar nada. Si no alcanza a
-   * oírse, espera el resultado siguiente, mientras siga siendo cierto.
-   */
-  const avisarQueNoBajo = useCallback(() => {
-    if (!faltaAvisarRef.current) return;
-    faltaAvisarRef.current = false;
-    // Vale cómo esté la escritura ahora, no cuando falló: se pudo cambiar de módulo entretanto.
-    const { progreso: avance, modulo: actual } = ejercicioRef.current;
-    anunciar(guion.noConfirmoQueBajo(escrituraHabilitada(avance, actual)), {
-      prioridad: 'aviso',
-      sobreLaCelda: true,
-      alResolver: (sono) => {
-        faltaAvisarRef.current = !sono && celdaRef.current === 'sin confirmar';
-      },
-    });
-  }, [anunciar, ejercicioRef]);
-
-  /** Falló una bajada que nadie espera: se dice ahora o, si se está escribiendo, tras el resultado. */
-  const fallarEnSilencio = useCallback(() => {
-    if (celdaRef.current !== 'sin confirmar') return; // después se pidió mover la celda
-    faltaAvisarRef.current = true;
-    // Va a subir una letra para tocarla, o el nuevo intento la bajará: si eso se cancela, se dice luego.
-    if (levantandoRef.current !== null || comparacionRef.current !== null) return;
-    const escribiendo =
-      letraRef.current.marcados !== 0 ||
-      tecladoRef.current.acorde !== 0 ||
-      celdaVirtualRef.current !== 0;
-    if (!escribiendo) avisarQueNoBajo();
-  }, [avisarQueNoBajo, celdaVirtualRef, comparacionRef, letraRef, levantandoRef, tecladoRef]);
-
-  /**
-   * Mueve la celda porque se pidió. No dice nada si mientras tanto se pidió otra cosa: vale lo último
-   * (RF-18). Lo que se marcaba con los botones se descarta: manda lo que se pidió.
-   */
-  const moverCelda = useCallback(
-    (
-      mascara: Mascara,
-      alQuedarQuieta: () => void,
-      {
-        alFallar = (motivo) => anunciarYComoSeguir(`${guion.FALLO_DE_CELDA}: ${motivo}`),
-        omitirSiVieja = false,
-      }: OpcionesMovimiento = {},
-    ) => {
-      descartarMarcados();
-      const pedido = nuevoPedido();
-      const vigente = () => pedido === pedidoRef.current;
-      return ordenarCelda(mascara, {
-        alQuedarQuieta: () => vigente() && alQuedarQuieta(),
-        alFallar: (motivo) => {
-          if (vigente()) alFallar(motivo);
-          else fallarEnSilencio(); // se pidió otra cosa
-        },
-        ...(omitirSiVieja && { sigueVigente: vigente }),
-      });
-    },
-    [
-      anunciarYComoSeguir,
-      descartarMarcados,
-      fallarEnSilencio,
-      nuevoPedido,
-      ordenarCelda,
-      pedidoRef,
-    ],
-  );
-
-  /**
-   * Se empezó a escribir: baja lo que estaba arriba para tocarlo, porque podría ser la respuesta. No
-   * suena nada, no detiene la escritura y ocurre una vez por cada letra que se levanta (RF-16).
-   */
-  const bajarAlEscribir = useCallback(() => {
-    if (interrumpidoRef.current) return;
-    if (celdaRef.current !== 'arriba' && levantandoRef.current === null) return;
-    nuevoPedido();
-    void ordenarCelda(0, { alFallar: fallarEnSilencio });
-  }, [fallarEnSilencio, nuevoPedido, ordenarCelda, interrumpidoRef, levantandoRef]);
 
   /** Dice algo de la comparación. Al oírse, o si no llega a oírse, el nuevo intento queda disponible. */
   const anunciarComparacion = useCallback(
@@ -515,6 +377,7 @@ export function Practica({
       comparacionRef,
       interrumpidoRef,
       ultimaActividadRef,
+      faltaAvisarRef,
     ],
   );
 
@@ -853,6 +716,8 @@ export function Practica({
       interrupcionesRef,
       lectorRef,
       letraRef,
+      celdaRef,
+      faltaAvisarRef,
     ],
   );
 
@@ -951,6 +816,7 @@ export function Practica({
     setDispositivo,
     setEstado,
     setPracticaDisponible,
+    setCeldaLevantada,
   ]);
 
   // El foco no se pierde cuando la práctica aparece o desaparece: al perder el dispositivo va a
