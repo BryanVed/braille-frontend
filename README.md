@@ -17,7 +17,7 @@ el software.
 ```text
 braille-frontend/
 ├─ apps/
-│  └─ web/                  PWA (Vite + React). Hoy: demo de los módulos 1 a 3 por series
+│  └─ web/                  PWA (Vite + React). Hoy: entrada con una cuenta y demo de los módulos 1 a 3
 ├─ packages/
 │  ├─ braille-core/         Celda, tabla de signos, traducción y evaluación de errores
 │  ├─ protocol/             Contrato app ↔ ESP32: esquemas Zod, NDJSON y tiempos
@@ -33,7 +33,7 @@ Dependencias entre paquetes: `web → device → protocol` y `web → braille-co
 
 ## Requisitos
 
-- Node.js 22 LTS (22.13 o superior) y pnpm 10.
+- Node.js 22 LTS (22.22 o superior) y pnpm 10.
 - Para el dispositivo real: Chrome o Edge de escritorio (Firefox 151+ también soporta Web Serial).
 - Para el firmware: VS Code con PlatformIO.
 - Para accesibilidad: NVDA (gratuito) y, si es posible, JAWS.
@@ -70,6 +70,11 @@ Para un solo paquete: `pnpm --filter @braille/core test`.
    PlatformIO y usar "Conectar dispositivo por USB". Los seis botones van en pizarra (en espejo): la a
    se marca arriba a la derecha. En "Ajustes" se cambia a directa.
 4. **Con lector de pantalla:** seguir `docs/PRUEBAS-NVDA.md`.
+5. **Con una cuenta:** poner en marcha `braille-backend` en http://localhost:3000 y activar "Entrar". Con
+   `pnpm dev` se puede practicar sin entrar; en el build hay que entrar.
+
+El sitio usa siempre el puerto 5173, también con `preview`: es el único que la API acepta por defecto. Hay que
+abrirlo como `localhost`, no como `127.0.0.1`.
 
 La región de anuncios es ARIA _live_: con NVDA o JAWS activos, los mensajes se leen con la voz del
 lector de pantalla.
@@ -89,7 +94,8 @@ Para validar un signo:
 
 ## Relación con el backend
 
-- El frontend funciona sin el backend: el ciclo de práctica (acorde → evaluación → retroalimentación)
+- El sitio usa la API solo para la sesión: entrar, consultarla y salir. En el build hay que entrar para
+  practicar. El ciclo de práctica (acorde → evaluación → retroalimentación)
   ocurre en el navegador. El backend guarda usuarios, contenidos y progreso.
 - El contrato entre ambos es el **OpenAPI** que publica `braille-backend` (`openapi.json`). Cuando
   se construya el cliente, sus tipos se generarán desde ese archivo con `openapi-typescript`, de modo

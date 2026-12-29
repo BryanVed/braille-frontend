@@ -24,26 +24,29 @@ archivo en el mismo PR. Lo personal va en CLAUDE.local.md (no versionado). -->
 
 ## Etapa actual: versión de prueba
 
-- Lo que hay hoy es una **versión de prueba**: una sola pantalla (`apps/web/src/App.tsx` y `src/practica/`) con
+- Lo que hay hoy es una **versión de prueba**: la entrada con una cuenta (RF-56: entrar, consultar la sesión y salir) y la práctica (`apps/web/src/practica/`), con
   lectura (levantar un signo en la celda) y presentación de letras por su forma, organizadas en zonas (Aprender, Practicar y, solo en desarrollo, Herramientas de prueba), módulos por series en los que la lectura abre la escritura y el módulo se aprueba con un acierto por letra (RF-48, progreso solo en memoria), escritura con los botones punto por punto, en pizarra o directa (RF-13), que cierra la letra sola tras unos segundos (RF-10, RF-11), la letra correcta en la celda tras un error (RF-16), clics al marcar y un tono por resultado (RF-36), el número de cada punto que se marca con los botones (RF-50),
-  visor de la celda y conexión al ESP32 (el simulador solo existe con `pnpm dev` y en las pruebas). No hay rutas, ni cliente de la API, ni
-  registro de progreso, ni PWA todavía.
+  visor de la celda y conexión al ESP32 (el simulador solo existe con `pnpm dev` y en las pruebas). No hay
+  registro de progreso, ni renovación de la sesión, ni PWA todavía.
 - Los PR de esta etapa llevan la etiqueta **`prototipo`** (también en `braille-backend`); las ramas
   siguen el flujo normal (ver Convenciones). La interfaz muestra "Versión de prueba" junto al título.
 
 ## Stack (versiones exactas en cada `package.json`)
 
-Monorepo pnpm 10.28 + Turborepo 2 · Node.js ≥ 22.13 · TypeScript 6 estricto · React 19 · Vite 8 ·
-Zod 4 (en `protocol`) · Vitest 5 (+ cobertura v8 en `braille-core`) · ESLint 10 con
+Monorepo pnpm 10.28 + Turborepo 2 · Node.js ≥ 22.22 · TypeScript 6 estricto · React 19 · Vite 8 ·
+React Router 8 declarativo (en `web`) · Zod 4 (en `protocol` y `web`) · Vitest 5 (+ cobertura v8 en `braille-core`) · ESLint 10 con
 `typescript-eslint`, `jsx-a11y` (estricto) y `react-hooks` · Prettier · Firmware: PlatformIO,
 Arduino, ArduinoJson 7 y ESP32Servo 3.
 
 ## Estructura actual
 
 ```text
-apps/web/                 @braille/web: Vite + React; estilos.css, main.tsx, App.tsx (narración y región de
-│                         avisos), PreguntaNarracion.tsx (primera visita, con su foco) y los controles que solo
-│                         dibujan (ListaModulos, PresentacionLetras, Elegir…)
+apps/web/                 @braille/web: Vite + React; estilos.css, main.tsx, App.tsx (dueños que no se desmontan: narración, sonidos,
+│                         sesión), Principal.tsx (qué pantalla se ve y la región de avisos), PreguntaNarracion.tsx y los
+│                         controles que solo dibujan (ListaModulos, PresentacionLetras, Elegir…)
+├── src/api/              cliente.ts (único `fetch`, sin excepciones de red) y sesion-acceso.ts (ADR-0027)
+├── src/sesion/           sesion.ts: único dueño de la sesión y de quién es la práctica; useSesion.ts la narra
+├── src/entrada/          Formulario, «Entrar otra vez», «Cerrar sesión» y usePantalla.ts (dirección, título y foco)
 ├── src/practica/         Practica.tsx (la pantalla), los hooks `use…` con su estado (un dueño por cada uno), sus
 │                         secciones, sin efectos ni estado (salvo el signo elegido en SeccionLectura), y
 │                         ejercicio.ts (qué letra sigue)
@@ -71,6 +74,15 @@ Los paquetes exportan su `src/index.ts` directamente (sin paso de compilación).
   objeto completo, que es nuevo en cada render. Si una dependencia de la suscripción de `useConexion` deja de
   ser estable, el sitio reconecta solo tras retirar el cable (lo vigila `test/ciclo-de-vida.test.tsx`). Por eso
   no se acepta la sugerencia de ESLint de poner `narrador.usaVoz` en lugar de `narrador`.
+- **La sesión y la práctica (RF-56, ADR-0027):** la pantalla la decide `Sesion`, no la dirección, que se corrige
+  después. Que la sesión venza o que falle una consulta nunca desmonta la práctica: solo la quitan salir, terminarla u
+  otra persona. `Principal` es una sola ruta para todas las direcciones, y `Practica` va siempre en el mismo lugar:
+  no envolverla ni moverla. Una ruta fuera de `Principal` la desmontaría con el puerto abierto.
+- **Cerrar la práctica:** solo con `ControlDePractica.cerrar()`, antes de quitarla de la pantalla. Nunca en la
+  limpieza de un efecto: StrictMode cortaría una conexión buena. Lo que quede en camino en `useConexion` debe
+  mirar `cerradaRef`.
+- **Practicar sin entrar** es un permiso aparte del simulador: `App` recibe `permitirSinEntrar`, por defecto
+  `import.meta.env.DEV`. En las pruebas `fetch` siempre es la API falsa (`test/preparacion.ts`, `test/api-falsa.ts`).
 - **El dispositivo es un periférico sin lógica de dominio:** mueve puntos y reporta acordes. Toda
   la lógica Braille vive en `packages/braille-core`.
 - **Dependencias permitidas:** `apps/web → packages/device → packages/protocol` y
@@ -206,8 +218,10 @@ cambio por terminado, correr esos cinco en ese orden.
 
 ## Relación con el backend
 
-- El contrato es `openapi.json` de `braille-backend`. Aún no hay cliente de la API ni
-  `openapi-typescript`; se agregará cuando exista un endpoint que consumir.
+- El contrato es `openapi.json` de `braille-backend`. El cliente (`apps/web/src/api/`) solo tiene las tres
+  operaciones de la sesión, con tipos a mano y Zod; `openapi-typescript` llega en la etapa 2.
+- Sin proxy: el sitio en `localhost:5173` llama a `localhost:3000/v1`. Vite usa `strictPort` porque la API
+  rechaza otro origen.
 - Cada intento llevará un UUID generado en el cliente y el backend hará _upsert_.
 - Si el backend necesita `braille-core`, se publica como paquete privado en GitHub Packages; no se
   copia.
@@ -224,6 +238,6 @@ contrato con el dispositivo exigen un ADR para resolverse.
 | Gestor de paquetes  | npm (`npm run …`)                                                                | pnpm (`npm` no se usa)                                                                                                                    |
 | Narración           | Dos modos equivalentes con un guion central (ADR-0014, RF-18)                    | Los dos modos; la elección se guarda solo en el navegador, sin perfil ni sesión guiada                                                    |
 | Escritura           | Modos formación/simultáneo y orientación pizarra/directa (sin espejo) (ADR-0005) | Los botones en formación y el teclado en simultáneo, sin poder elegir el modo (RF-12, RF-54); orientación y tiempo de cierre, sin guardar |
-| Cliente de la API   | `shared/api` con tipos de `npm run api:types`                                    | No existe                                                                                                                                 |
+| Cliente de la API   | `shared/api` con tipos de `npm run api:types`                                    | `apps/web/src/api/`, con tipos a mano y Zod hasta la etapa 2 (ADR-0027)                                                                   |
 | Pruebas de interfaz | Testing Library + axe; dispositivo falso en `src/test/`                          | Testing Library + axe en `apps/web/test/`; doble en `@braille/device/pruebas`                                                             |
 | Comandos            | `test:watch`, `api:types`, `preview` en la raíz                                  | No existen en la raíz                                                                                                                     |
