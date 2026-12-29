@@ -120,7 +120,7 @@ describe('RF-02: interrupciones con la letra a medias', () => {
     tecla('keyDown', 'd');
     tecla('keyUp', 'd');
     await adelantar(100);
-    expect(anuncios.at(-1)).toMatch(/^Marcó el punto 2\.|^Escribió el coma\./);
+    expect(anuncios.at(-1)).toMatch(/^Marcó el punto 2\./);
   });
 
   it.each([

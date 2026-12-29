@@ -6,7 +6,7 @@ import {
   type Mascara,
   type Punto,
 } from './celda';
-import { nombreConArticulo, signoPorMascara, type Signo } from './tabla';
+import { esLetra, nombreConArticulo, signoPorMascara, type Signo } from './tabla';
 
 /**
  * - acierto: escribió exactamente lo esperado.
@@ -45,9 +45,14 @@ export function evaluar(esperada: Mascara, recibida: Mascara): Evaluacion {
   return { ...base, tipo: 'mixto' };
 }
 
-/** Confirma lo que se marcó: la letra o, si no es ninguna, los puntos (RF-11). */
+/**
+ * Confirma lo que se marcó: la letra o, si no es ninguna, los puntos (RF-11). Un signo que no es letra se
+ * dice por sus puntos: al dictar letras no se nombra lo que todavía no se enseña (F7, P35).
+ */
 function describirRecibida({ recibida, signoRecibido }: Evaluacion): string {
-  if (signoRecibido) return `Escribió ${nombreConArticulo(signoRecibido)}. `;
+  if (signoRecibido && esLetra(signoRecibido)) {
+    return `Escribió ${nombreConArticulo(signoRecibido)}. `;
+  }
   if (recibida === CELDA_VACIA) return '';
   const puntos = describirPuntos(recibida);
   return `Marcó ${puntos.startsWith('puntos') ? 'los' : 'el'} ${puntos}. `;

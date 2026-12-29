@@ -86,7 +86,7 @@ describe('RF-02: reinicio durante una orden a la celda', () => {
 
     emitirAcorde(falso, 2);
     await cerrarLetra();
-    await screen.findByText(/^Escribió el coma\./, {}, ESPERA);
+    await screen.findByText(/^Marcó el punto 2\./, {}, ESPERA);
     await esperarMovimiento(falso);
     falso.recibidos.length = 0;
     falso.reiniciar();

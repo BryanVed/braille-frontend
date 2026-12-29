@@ -1,12 +1,15 @@
 // Capa 4: clasificación de errores generada automáticamente para cada signo.
 import { describe, expect, it } from 'vitest';
 import {
+  MODULOS,
   PUNTOS,
   TABLA,
   describirEvaluacion,
   espejo,
   evaluar,
+  letrasDeModulo,
   mascaraAPuntos,
+  mascaraDesdeCadena,
   signoPorId,
 } from '../src';
 
@@ -87,5 +90,151 @@ describe('mensajes de retroalimentación', () => {
     expect(mensaje('a', 0b111111)).toBe(
       'Marcó los puntos 1, 2, 3, 4, 5 y 6. Sobraron los puntos 2, 3, 4, 5 y 6.',
     );
+  });
+});
+
+// ───────────────────────── F7: cada letra que se dicta contra toda respuesta ─────────────────────────
+
+/**
+ * La regla de RN-53 escrita otra vez, con listas de puntos: sin `evaluar`, `espejo` ni máscaras. Si las dos
+ * se separan, estas pruebas fallan.
+ */
+const REFLEJO: Readonly<Record<number, number>> = { 1: 4, 2: 5, 3: 6, 4: 1, 5: 2, 6: 3 };
+const mismos = (a: readonly number[], b: readonly number[]) =>
+  a.length === b.length && a.every((p) => b.includes(p));
+const menos = (a: readonly number[], b: readonly number[]) => a.filter((p) => !b.includes(p));
+
+function claseSegunLaRegla(esperados: readonly number[], marcados: readonly number[]) {
+  if (mismos(esperados, marcados)) return 'acierto';
+  const reflejados = esperados.map((p) => REFLEJO[p]!);
+  if (mismos(reflejados, marcados)) return 'espejo';
+  const faltan = menos(esperados, marcados).length > 0;
+  const sobran = menos(marcados, esperados).length > 0;
+  if (faltan && sobran) return 'mixto';
+  return faltan ? 'faltante' : 'sobrante';
+}
+
+/** Las 27 letras que se dictan: las de todos los módulos. */
+const DICTADAS = MODULOS.flatMap(letrasDeModulo);
+/** Las 64 combinaciones de puntos, también la vacía. */
+const RESPUESTAS = Array.from({ length: 64 }, (_, mascara) => ({
+  mascara,
+  puntos: [1, 2, 3, 4, 5, 6].filter((_punto, i) => Math.floor(mascara / 2 ** i) % 2 === 1),
+}));
+const PARES = DICTADAS.flatMap((letra) =>
+  RESPUESTAS.map(({ mascara, puntos }) => ({
+    letra,
+    esperados: RESPUESTAS[letra.mascara]!.puntos,
+    mascara,
+    marcados: puntos,
+    caso: `${letra.id} con ${puntos.join('') || 'nada'}`,
+  })),
+);
+
+describe('RF-15: todas las letras contra las 64 combinaciones', () => {
+  it('se dictan las 27 letras del núcleo', () => {
+    expect(DICTADAS.map((l) => l.id).join('')).toBe('abcdefghijklmnopqrstuvxyzñw');
+  });
+
+  it('236: cada respuesta recibe la clase, los faltantes y los sobrantes de la regla', () => {
+    const segunElCodigo = PARES.map(({ letra, mascara, caso }) => {
+      const { tipo, faltantes, sobrantes } = evaluar(letra.mascara, mascara);
+      return { caso, tipo, faltantes, sobrantes };
+    });
+    const segunLaRegla = PARES.map(({ esperados, marcados, caso }) => ({
+      caso,
+      tipo: claseSegunLaRegla(esperados, marcados),
+      faltantes: menos(esperados, marcados),
+      sobrantes: menos(marcados, esperados),
+    }));
+    expect(segunElCodigo).toEqual(segunLaRegla);
+  });
+
+  it('250: el resultado solo nombra letras y dice exactamente los puntos que faltaron y sobraron', () => {
+    const lista = (texto: string | undefined) => (texto?.match(/\d/g) ?? []).map(Number);
+    const mal = PARES.flatMap(({ letra, esperados, mascara, marcados, caso }) => {
+      const evaluacion = evaluar(letra.mascara, mascara);
+      const texto = describirEvaluacion(evaluacion, letra);
+      if (evaluacion.tipo === 'acierto') {
+        return texto === `Correcto: la ${letra.nombre}.` ? [] : [`${caso}: ${texto}`];
+      }
+      const escrita = TABLA.find(
+        (s) => s.mascara === mascara && ['letra', 'letra-especial'].includes(s.categoria),
+      );
+      const [primera = '', ...resto] = texto.split('. ');
+      const explicacion = marcados.length === 0 ? texto : resto.join('. ');
+      const loEscrito =
+        marcados.length === 0 ||
+        (escrita
+          ? primera === `Escribió la ${escrita.nombre}`
+          : /^Marcó (el punto|los puntos) \d/.test(primera) && mismos(lista(primera), marcados));
+      const laExplicacion =
+        evaluacion.tipo === 'espejo'
+          ? explicacion === `Es la ${letra.nombre}, pero invertida.`
+          : mismos(
+              lista(/falt(?:ó|aron)[^a-z]*(?:el|los) puntos? ([\d, y]+)/i.exec(explicacion)?.[1]),
+              menos(esperados, marcados),
+            ) &&
+            mismos(
+              lista(/sobr(?:ó|aron)[^a-z]*(?:el|los) puntos? ([\d, y]+)/i.exec(explicacion)?.[1]),
+              menos(marcados, esperados),
+            );
+      return loEscrito && laExplicacion ? [] : [`${caso}: ${texto}`];
+    });
+    expect(mal).toEqual([]);
+  });
+});
+
+/**
+ * Las mismas respuestas del caso 343 de `braille-backend`
+ * (`src/progreso/resultado.spec.ts`): la API y el sitio clasifican igual (RN-53). Quien
+ * cambie una fila aquí debe cambiarla allá.
+ */
+describe('237: el sitio clasifica como la API (caso 343)', () => {
+  it.each([
+    ['145', '145', 'acierto'],
+    ['145', '124', 'espejo'],
+    ['145', '14', 'faltante'],
+    ['145', '1456', 'sobrante'],
+    ['145', '146', 'mixto'],
+    ['1', '4', 'espejo'],
+    ['14', '14', 'acierto'],
+    ['1', '123456', 'sobrante'],
+    ['15', '24', 'espejo'],
+    ['24', '15', 'espejo'],
+    ['145', '124', 'espejo'],
+    ['124', '145', 'espejo'],
+    ['125', '245', 'espejo'],
+    ['245', '125', 'espejo'],
+    ['3', '6', 'espejo'],
+    ['6', '3', 'espejo'],
+  ])('se piden los puntos %s y se marcan %s: %s', (esperados, marcados, tipo) => {
+    expect(evaluar(mascaraDesdeCadena(esperados), mascaraDesdeCadena(marcados)).tipo).toBe(tipo);
+  });
+});
+
+describe('RF-15: qué se dice de lo que se marcó', () => {
+  const mensaje = (id: string, puntos: string) => {
+    const letra = signoPorId(id)!;
+    return describirEvaluacion(evaluar(letra.mascara, mascaraDesdeCadena(puntos)), letra);
+  };
+
+  it.each([
+    ['238', 'd', '124', 'Escribió la efe. Es la de, pero invertida.'],
+    ['239', 'c', '14', 'Correcto: la ce.'],
+    ['239', 'g', '1245', 'Correcto: la ge.'],
+    ['239', 'x', '1346', 'Correcto: la equis.'],
+    [
+      '244',
+      'c',
+      '26',
+      'Marcó los puntos 2 y 6. Faltaron los puntos 1 y 4 y sobraron los puntos 2 y 6.',
+    ],
+    ['246', 'u', '346', 'Escribió la o con tilde. Es la u, pero invertida.'],
+    ['248', 'a', '2', 'Marcó el punto 2. Faltó el punto 1 y sobró el punto 2.'],
+    ['249', 'k', '46', 'Marcó los puntos 4 y 6. Es la ka, pero invertida.'],
+    ['249', 'v', '3456', 'Marcó los puntos 3, 4, 5 y 6. Es la uve, pero invertida.'],
+  ])('%s: se dicta la %s y se marcan los puntos %s', (_caso, id, puntos, texto) => {
+    expect(mensaje(id, puntos)).toBe(texto);
   });
 });

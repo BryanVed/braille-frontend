@@ -482,7 +482,7 @@ describe('RF-18: practicar con la voz del sitio', () => {
   it('P1: también un error termina antes de lo que se pide después', async () => {
     const { usuario, falso, sintesis } = await practicar('voz', 10);
     await responder(falso, 2);
-    await vi.waitFor(() => expect(sintesis.sonando).toMatch(/^Escribió el coma\./), ESPERA);
+    await vi.waitFor(() => expect(sintesis.sonando).toMatch(/^Marcó el punto 2\./), ESPERA);
     await usuario.selectOptions(listaDeLetras(), 'c');
     await pausa(REPOSO_MS);
     expect(sintesis.dichas).toHaveLength(1);

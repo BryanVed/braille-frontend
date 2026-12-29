@@ -407,7 +407,7 @@ describe('RF-18: un roce de los pulsadores durante la presentación', () => {
 
     await usuario.click(boton('2'));
     await usuario.click(boton('Enviar celda'));
-    await vi.waitFor(() => expect(anuncios.at(-1)).toMatch(/^Escribió el coma\./), ESPERA);
+    await vi.waitFor(() => expect(anuncios.at(-1)).toMatch(/^Marcó el punto 2\./), ESPERA);
     await confirmar(falso, 26);
     await adelantar(0);
     falso.emitir({ t: 'ack', id: falso.recibidos.findLast((m) => m.t === 'clear')!.id, ms: 5 });
@@ -490,7 +490,7 @@ describe('RF-04: una invitación a tocar vale solo con la celda quieta', () => {
     // Con el teclado: mientras la letra sube, los botones se ignoran (F5, caso 86).
     tecla('keyDown', 'd');
     tecla('keyUp', 'd');
-    await vi.waitFor(() => expect(anuncios[0]).toMatch(/^Escribió el coma\./), ESPERA);
+    await vi.waitFor(() => expect(anuncios[0]).toMatch(/^Marcó el punto 2\./), ESPERA);
     await confirmar(falso, A);
     await pausa(REPOSO_MS);
 
