@@ -62,6 +62,9 @@ interface Opciones {
 /** Vencer, volver a la pestaña y recuperar la red suelen coincidir al despertar el equipo: basta una consulta. */
 const CONSULTAS_JUNTAS_MS = 1_000;
 
+/** Sin red la consulta falla en el acto: el segundo clic de un doble clic no pide otra. */
+const DOBLE_CLIC_MS = 500;
+
 const SIN_SESION: EstadoDeSesion = { tipo: 'sin sesión' };
 
 export class Sesion {
@@ -71,6 +74,7 @@ export class Sesion {
   private consulta: AbortController | null = null;
   /** La última consulta pedida desde fuera, para no repetirla si acaba de salir. */
   private reciente: { desde: number; respuesta: Promise<boolean> } | null = null;
+  private pedidaDesde = -Infinity;
   private vencimiento: ReturnType<typeof setTimeout> | undefined;
   /** Se está entrando o saliendo: manda esa respuesta, no la de una consulta. */
   private ocupada = false;
@@ -140,6 +144,9 @@ export class Sesion {
   volverAComprobar(): void {
     const { estado } = this.actual;
     if (estado.tipo !== 'abierta' || estado.porConfirmar !== 'falló') return;
+    const ahora = performance.now();
+    if (ahora - this.pedidaDesde < DOBLE_CLIC_MS) return;
+    this.pedidaDesde = ahora;
     this.cambiar({ estado: { ...estado, porConfirmar: 'pedida' } });
     void this.consultar();
   }
@@ -270,6 +277,7 @@ export class Sesion {
   /** El navegador puede guardar la página y mostrarla después de que otra persona usó el equipo. */
   private guardarPagina(): void {
     this.cancelarConsulta(); // lo que responda ya no sirve para confirmar a nadie
+    clearTimeout(this.vencimiento); // al recuperarla se consulta de todos modos
     const { estado } = this.actual;
     if (estado.tipo === 'abierta')
       this.cambiar({ estado: { ...estado, porConfirmar: 'consultando' } });

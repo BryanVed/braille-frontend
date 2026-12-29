@@ -160,6 +160,23 @@ describe('230: «Volver a comprobar»', () => {
     expect(veces(anuncios)).toBe(2);
   });
 
+  it('un doble clic hace una sola consulta aunque la primera falle en el acto', async () => {
+    const { api, usuario, anuncios } = await conAnaQuieta();
+    await recuperar(api, sinRed);
+    await pasar(2_000);
+    const antes = api.veces('GET');
+    await usuario.click(comprobar());
+    await adelantar(150);
+    await usuario.click(comprobar());
+    await pasar(3_000);
+    expect(api.veces('GET')).toBe(antes + 1);
+    expect(veces(anuncios)).toBe(2);
+    await usuario.click(comprobar()); // ya no es el mismo gesto
+    await pasar(3_000);
+    expect(api.veces('GET')).toBe(antes + 2);
+    expect(veces(anuncios)).toBe(3);
+  });
+
   it('también lo dice si una consulta automática reemplaza a la que se pidió', async () => {
     const { api, usuario, anuncios } = await conAnaQuieta();
     await recuperar(api, sinRed);
@@ -300,6 +317,22 @@ describe('230: cuándo se oye el aviso', () => {
     expect(hayAviso()).toBe(true);
     expect(dichos()).toBe(2);
   });
+});
+
+it('230: con la página guardada no se consulta al llegar la hora de vencer', async () => {
+  const { api, anuncios } = await conAnaQuieta({
+    api: (a) => (a.responde.GET = () => json(200, sesionDe('Ana Ruiz', undefined, 20))),
+  });
+  api.responde.GET = sinRed;
+  const antes = api.veces('GET');
+  transicion('pagehide');
+  await pasar(40_000);
+  expect(api.veces('GET')).toBe(antes);
+  expect(anuncios).toEqual([]);
+  transicion('pageshow');
+  await pasar(3_000);
+  expect(api.veces('GET')).toBe(antes + 1);
+  expect(anuncios).toEqual([AVISO]);
 });
 
 it('195 y 227: sin página recuperada, una consulta que falla sigue en silencio', async () => {
