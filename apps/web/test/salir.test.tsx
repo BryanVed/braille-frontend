@@ -352,6 +352,62 @@ describe('si el navegador guarda la página y después la recupera', () => {
     expect(hayPractica()).toBe(true);
   });
 
+  it('208: una consulta anterior a guardarla no confirma el nombre', async () => {
+    const { api, container } = await conAna();
+    const anterior = pendiente();
+    api.responde.GET = () => anterior.promesa;
+    fireEvent(window, new Event('online'));
+    await adelantar(0);
+    transicion('pagehide');
+    const nueva = pendiente();
+    api.responde.GET = () => nueva.promesa;
+    transicion('pageshow');
+    anterior.resolver(json(200, sesionDe()));
+    await pasar(300);
+    expect(api.veces('GET')).toBe(3);
+    expect(container.textContent).not.toMatch(/Ana Ruiz/);
+    nueva.resolver(problema(401));
+    await pasar(300);
+    expect(otraVez()).toBeTruthy();
+  });
+
+  it('190: el aviso que faltaba espera también si otra consulta reemplaza a la primera', async () => {
+    const { api, anuncios } = await conDispositivo();
+    api.responde.GET = () => problema(401);
+    fireEvent(window, new Event('online'));
+    await adelantar(0);
+    transicion('pagehide');
+    const segunda = pendiente();
+    api.responde.GET = () => segunda.promesa;
+    transicion('pageshow');
+    await pasar(1_100);
+    fireEvent(window, new Event('online'));
+    await pasar(5_000);
+    expect(anuncios).not.toContain(VENCIO);
+    segunda.resolver(json(200, sesionDe()));
+    await pasar(5_000);
+    expect(anuncios).not.toContain(VENCIO);
+  });
+
+  it('190: si se guarda otra vez o el sitio se cierra, el aviso no sale', async () => {
+    const narrar = vi.spyOn(Narrador.prototype, 'narrar');
+    const avisos = () => narrar.mock.calls.filter(([texto]) => texto === VENCIO).length;
+    const { api } = await conDispositivo();
+    api.responde.GET = () => problema(401);
+    fireEvent(window, new Event('online'));
+    await adelantar(0);
+    transicion('pagehide');
+    expect(avisos()).toBe(1);
+    transicion('pageshow');
+    transicion('pagehide');
+    await pasar(5_000);
+    expect(avisos()).toBe(1);
+    transicion('pageshow');
+    cleanup();
+    await pasar(5_000);
+    expect(avisos()).toBe(1);
+  });
+
   it('190: si al recuperarla ya no hay sesión, lo dice una sola vez', async () => {
     const { api, anuncios } = await conAna();
     await pasar(2_000);

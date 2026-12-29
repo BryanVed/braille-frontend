@@ -80,6 +80,11 @@ export class Sesion {
     return this.actual;
   }
 
+  /** Lo que se sabe de la sesión puede cambiar en un momento. */
+  get averiguando(): boolean {
+    return this.ocupada || this.consulta !== null;
+  }
+
   readonly suscribir = (oyente: () => void) => {
     this.oyentes.add(oyente);
     return () => {
@@ -92,7 +97,7 @@ export class Sesion {
     const consultar = () => void this.consultar();
     const alMostrar = () => document.visibilityState === 'visible' && consultar();
     const alRecuperar = (evento: PageTransitionEvent) => evento.persisted && consultar();
-    const alGuardar = () => this.ocultarPersona();
+    const alGuardar = () => this.guardarPagina();
     document.addEventListener('visibilitychange', alMostrar);
     window.addEventListener('online', consultar);
     window.addEventListener('pagehide', alGuardar);
@@ -243,7 +248,8 @@ export class Sesion {
   }
 
   /** El navegador puede guardar la página y mostrarla después de que otra persona usó el equipo. */
-  private ocultarPersona(): void {
+  private guardarPagina(): void {
+    this.cancelarConsulta(); // lo que responda ya no sirve para confirmar a nadie
     const { estado } = this.actual;
     if (estado.tipo === 'abierta') this.cambiar({ estado: { ...estado, porConfirmar: true } });
   }

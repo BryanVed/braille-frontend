@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import * as guion from '../narracion/guion';
 import type { Narrador } from '../narracion/narrador';
 import type { ControlDePractica } from '../practica/ControlDePractica';
-import { Sesion, type Instantanea, type Novedad } from './sesion';
+import { Sesion, type Novedad } from './sesion';
 
 /** Cada cuánto y cuántas veces se vuelve a decir que la sesión se cerró, si algo más urgente lo calló. */
 export const REINTENTO_DEL_AVISO_MS = 2_000;
@@ -23,15 +23,14 @@ export function useSesion({ narrador, control, sinEntrar }: PartesDeSesion) {
       cerrarPractica: () => control.cerrar(),
       alOcurrir: (novedad) => avisos.narrar(novedad),
     });
-    const avisos = new AvisosDeSesion(narrador, () => nueva.instantanea);
+    const avisos = new AvisosDeSesion(narrador, nueva);
     return { sesion: nueva, avisos };
   });
   useEffect(() => sesion.iniciar(), [sesion]);
   useEffect(() => {
     const pausar = () => avisos.pausar();
     const alRecuperar = (evento: PageTransitionEvent) => {
-      // Es la misma consulta que acaba de pedir la sesión: primero se sabe si el aviso sigue siendo cierto.
-      if (evento.persisted) void sesion.consultar().then(() => avisos.reanudar());
+      if (evento.persisted) avisos.reanudar();
     };
     avisos.reanudar();
     window.addEventListener('pagehide', pausar);
@@ -41,7 +40,7 @@ export function useSesion({ narrador, control, sinEntrar }: PartesDeSesion) {
       window.removeEventListener('pageshow', alRecuperar);
       pausar();
     };
-  }, [sesion, avisos]);
+  }, [avisos]);
   const instantanea = useSyncExternalStore(sesion.suscribir, () => sesion.instantanea);
   return { sesion, instantanea };
 }
@@ -56,11 +55,11 @@ class AvisosDeSesion {
   private enCamino = false;
   private conNombre: string | null = null;
   private readonly narrador: Narrador;
-  private readonly actual: () => Instantanea;
+  private readonly sesion: Sesion;
 
-  constructor(narrador: Narrador, actual: () => Instantanea) {
+  constructor(narrador: Narrador, sesion: Sesion) {
     this.narrador = narrador;
-    this.actual = actual;
+    this.sesion = sesion;
   }
 
   narrar(novedad: Novedad): void {
@@ -116,8 +115,9 @@ class AvisosDeSesion {
     window.clearTimeout(this.repeticion);
     if (!this.activo) return;
     this.repeticion = window.setTimeout(() => {
-      const { estado, practica } = this.actual();
-      if (estado.tipo === 'sin sesión' && practica) this.avisarQueSeCerro();
+      const { estado, practica } = this.sesion.instantanea;
+      if (this.sesion.averiguando) this.repetir();
+      else if (estado.tipo === 'sin sesión' && practica) this.avisarQueSeCerro();
       else this.quedan = 0;
     }, REINTENTO_DEL_AVISO_MS);
   }
