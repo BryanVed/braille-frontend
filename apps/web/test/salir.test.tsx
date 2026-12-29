@@ -1,0 +1,370 @@
+// Con la sesión abierta y al salir: casos 190 a 193, 196, 197, 203 a 206, 209, 214, 218, 227, 228 y 229
+// (RF-56). El cierre del puerto se detalla en `cerrar-practica.test.tsx`.
+import { cleanup, fireEvent, screen, within } from '@testing-library/react';
+import axe from 'axe-core';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  DETALLE_401,
+  DETALLE_429,
+  ID_LUIS,
+  json,
+  pendiente,
+  problema,
+  sesionDe,
+  sinContenido,
+  sinRed,
+} from './api-falsa';
+import { CIERRE_MS, adelantar, completarLectura, usarRelojSimulado } from './ayudas';
+import { pasar, pulsar } from './ayudas-escritura';
+import { PRESENTAR, boton } from './ayudas-modulo';
+import {
+  CORREO,
+  TITULO_PRACTICA,
+  conAna,
+  conDispositivo,
+  conSesion,
+  consultarOtraVez,
+  contrasena,
+  correo,
+  enResumen,
+  escribiendoAna,
+  hayPractica,
+  llenarYEnviar,
+  resumen,
+  titulo,
+  vencer,
+} from './ayudas-sesion';
+import { instalarAudio } from './audio-falso';
+import { SintesisFalsa, instalarSintesis } from './sintesis-falsa';
+
+vi.setConfig({ testTimeout: 40_000 });
+usarRelojSimulado();
+beforeEach(() => void instalarAudio());
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+const VENCIO =
+  'Su sesión ya no está abierta. Puede seguir practicando. Para usar su cuenta, entre otra vez.';
+const SALIO = 'Se cerró la sesión de Ana Ruiz en este navegador.';
+const PREGUNTA = '¿Quiere cerrar la sesión? Si la cierra, perderá su avance en el ejercicio.';
+const PREGUNTA_TERMINAR =
+  '¿Quiere terminar la práctica? Si la termina, perderá su avance en el ejercicio.';
+const cerrarSesion = () => boton('Cerrar sesión');
+const otraVez = () => screen.queryByRole('region', { name: 'Entrar otra vez' });
+const area = () => screen.getByRole('application');
+
+async function sinFallasDeAxe() {
+  const { violations } = await axe.run(document.body, {
+    rules: { 'color-contrast': { enabled: false } },
+  });
+  expect(violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+}
+
+describe.each([false, true])('la sesión vence (StrictMode: %s)', (estricto) => {
+  it('190 y 191: el ejercicio, la letra a medias y el puerto siguen, también al entrar otra vez', async () => {
+    const { api, usuario, falso, abrirPuerto, cerrarPuerto, anuncios } = await escribiendoAna({
+      estricto,
+    });
+    const dispositivo = screen.getByRole('region', { name: 'Dispositivo' });
+    area().focus();
+    await pulsar(falso, 1);
+    anuncios.length = 0;
+    await vencer(api);
+    expect(document.activeElement).toBe(area());
+    expect(otraVez()).toBeTruthy();
+    expect(screen.queryByText('Ana Ruiz')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cerrar sesión' })).toBeNull();
+    expect(titulo().textContent).toBe(TITULO_PRACTICA);
+    await adelantar(CIERRE_MS + 500); // la letra a medias se evalúa como siempre
+    expect(anuncios.filter((a) => a === VENCIO)).toHaveLength(1);
+    expect(anuncios.some((a) => /Correcto/i.test(a))).toBe(true);
+
+    await pulsar(falso, 1);
+    await llenarYEnviar(usuario);
+    expect(otraVez()).toBeNull();
+    expect(screen.getByRole('region', { name: 'Dispositivo' })).toBe(dispositivo);
+    expect(document.activeElement).toBe(area());
+    await adelantar(200);
+    expect(anuncios).toContain('Entró como Ana Ruiz.');
+    expect(abrirPuerto).toHaveBeenCalledTimes(1);
+    expect(cerrarPuerto).not.toHaveBeenCalled();
+  });
+});
+
+describe('con la sesión vencida', () => {
+  it('191: el foco vuelve a «Presentar la letra» si no hay escritura, y a «Dispositivo» si no está', async () => {
+    const { api, usuario } = await conDispositivo();
+    await vencer(api);
+    await llenarYEnviar(usuario);
+    expect(document.activeElement).toBe(boton(PRESENTAR));
+    cleanup();
+
+    const otro = await conAna();
+    await vencer(otro.api);
+    await llenarYEnviar(otro.usuario);
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Dispositivo' }));
+  });
+
+  it('192: si entra otra persona, el ejercicio anterior se cierra y empieza otro', async () => {
+    const { api, usuario, cerrarPuerto, anuncios } = await escribiendoAna();
+    await vencer(api);
+    api.responde.POST = () => json(201, sesionDe('Ana Ruiz', ID_LUIS)); // mismo nombre, otra persona
+    await llenarYEnviar(usuario);
+    expect(document.activeElement).toBe(titulo());
+    expect(screen.queryByRole('application')).toBeNull();
+    anuncios.length = 0;
+    await pasar(3_000);
+    expect(cerrarPuerto).toHaveBeenCalledTimes(1);
+    expect(anuncios.some((a) => a.includes('desconectó'))).toBe(false);
+  });
+
+  it('193: F, D, S, J, K y L se escriben en el campo, y los botones siguen con el ejercicio', async () => {
+    const { api, usuario, falso, anuncios } = await escribiendoAna();
+    await vencer(api);
+    await usuario.type(correo(), 'fdsjkl');
+    expect(correo().value).toBe('fdsjkl');
+    anuncios.length = 0;
+    await pulsar(falso, 1);
+    await adelantar(CIERRE_MS + 500);
+    expect(anuncios.some((a) => /Correcto/i.test(a))).toBe(true);
+    expect(document.activeElement).toBe(correo());
+  });
+
+  it.each([
+    ['campos vacíos', null, /Escriba su correo/],
+    ['401', () => problema(401, { detail: DETALLE_401 }), DETALLE_401],
+    ['429', () => problema(429, { detail: DETALLE_429 }), DETALLE_429],
+    ['sin red', sinRed, /No se pudo conectar con el servidor/],
+  ])('218: si falla con %s, la práctica sigue igual', async (_, responder, texto) => {
+    const { api, usuario, cerrarPuerto } = await conDispositivo();
+    await vencer(api);
+    if (responder) {
+      api.responde.POST = responder;
+      await llenarYEnviar(usuario);
+    } else await usuario.click(within(otraVez()!).getByRole('button', { name: 'Entrar' }));
+    await adelantar(100);
+    expect(document.activeElement).toBe(resumen());
+    expect(enResumen().getAllByText(texto).length).toBeGreaterThan(0);
+    expect(boton(PRESENTAR)).toBeTruthy();
+    expect(cerrarPuerto).not.toHaveBeenCalled();
+    await sinFallasDeAxe();
+  });
+
+  it('190: con la voz, el aviso espera a que termine lo que suena', async () => {
+    const sintesis = instalarSintesis(new SintesisFalsa());
+    const { api } = await conAna({ modo: 'voz' });
+    await pasar(1_600);
+    expect(sintesis.sonando).toMatch(/dispositivo/);
+    const antes = sintesis.sonando;
+    await vencer(api);
+    expect(sintesis.sonando).toBe(antes);
+    sintesis.terminar();
+    await adelantar(100);
+    expect(sintesis.sonando).toBe(VENCIO);
+  });
+
+  it('190: si algo más urgente lo calla antes de oírse, se dice después', async () => {
+    const { api, usuario, anuncios } = await conDispositivo();
+    api.responde.GET = () => problema(401);
+    fireEvent(window, new Event('online'));
+    await adelantar(0);
+    await usuario.click(boton(PRESENTAR)); // reemplaza al aviso antes de que salga
+    await pasar(5_000);
+    expect(anuncios.filter((a) => a === VENCIO)).toHaveLength(1);
+  });
+
+  it('229: el foco que estaba en «Cerrar sesión» pasa a «Entrar otra vez»', async () => {
+    const { api } = await conAna();
+    cerrarSesion().focus();
+    await vencer(api);
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Entrar otra vez' }));
+  });
+
+  it('229: también si estaba en la pregunta antes de salir', async () => {
+    const { api, usuario } = await conDispositivo();
+    await usuario.click(boton(PRESENTAR));
+    await pasar(300);
+    await usuario.click(cerrarSesion());
+    await vencer(api);
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Entrar otra vez' }));
+  });
+
+  it('228: «Terminar la práctica» pregunta si hay avance, cierra el puerto y no llama a la API', async () => {
+    const { api, usuario, cerrarPuerto, anuncios } = await escribiendoAna();
+    await vencer(api);
+    await usuario.type(correo(), CORREO);
+    await usuario.click(boton('Terminar la práctica'));
+    expect(document.activeElement?.textContent).toBe(PREGUNTA_TERMINAR);
+    await sinFallasDeAxe();
+    await usuario.click(boton('Seguir practicando'));
+    expect(document.activeElement).toBe(boton('Terminar la práctica'));
+    expect(hayPractica()).toBe(true);
+
+    await usuario.click(boton('Terminar la práctica'));
+    anuncios.length = 0;
+    await usuario.click(boton('Terminar la práctica')); // el que confirma
+    await pasar(2_500);
+    expect(hayPractica()).toBe(false);
+    expect(document.activeElement).toBe(titulo());
+    expect(titulo().textContent).toBe('Entrar');
+    expect(correo().value).toBe('');
+    expect(window.location.pathname).toBe('/entrar');
+    expect(cerrarPuerto).toHaveBeenCalledTimes(1);
+    expect(api.veces('DELETE')).toBe(0);
+    expect(anuncios).toEqual(['Se terminó la práctica.']);
+  });
+
+  it('228: sin avance no pregunta', async () => {
+    const { api, usuario } = await conAna();
+    await vencer(api);
+    await usuario.click(boton('Terminar la práctica'));
+    await adelantar(0);
+    expect(titulo().textContent).toBe('Entrar');
+  });
+});
+
+it('227: consultar con la práctica abierta no la reemplaza en ningún momento', async () => {
+  const { api, anuncios } = await conDispositivo();
+  await pasar(500);
+  anuncios.length = 0;
+  const dispositivo = screen.getByRole('region', { name: 'Dispositivo' });
+  api.responde.GET = () => pendiente().promesa;
+  await consultarOtraVez();
+  await pasar(3_000);
+  expect(screen.queryByText('Comprobando la sesión…')).toBeNull();
+  api.responde.GET = sinRed;
+  await consultarOtraVez();
+  expect(screen.getByRole('region', { name: 'Dispositivo' })).toBe(dispositivo);
+  expect(screen.getByText('Ana Ruiz')).toBeTruthy();
+  await pasar(2_000);
+  expect(anuncios).toEqual([]);
+});
+
+it('196: si en otra pestaña entró otra persona, empieza su práctica', async () => {
+  const { api, anuncios } = await conAna();
+  await pasar(2_000);
+  anuncios.length = 0;
+  conSesion('Luis Peña', ID_LUIS)(api);
+  await consultarOtraVez();
+  expect(screen.getByText('Luis Peña')).toBeTruthy();
+  expect(document.activeElement).toBe(titulo());
+  expect(anuncios).toEqual(['Entró como Luis Peña.']);
+});
+
+describe('salir', () => {
+  it('197: cierra la sesión, la práctica y el puerto, y muestra la entrada limpia', async () => {
+    const { api, usuario, falso, cerrarPuerto, anuncios } = await escribiendoAna();
+    await usuario.click(cerrarSesion());
+    await usuario.click(boton('Cerrar la sesión'));
+    await adelantar(0);
+    expect(api.veces('DELETE')).toBe(1);
+    expect(titulo().textContent).toBe('Entrar'); // sin esperar a que la celda baje
+    expect(document.activeElement).toBe(titulo());
+    expect(window.location.pathname).toBe('/entrar');
+    expect(screen.queryByText('Ana Ruiz')).toBeNull();
+    expect(correo().value + contrasena().value).toBe('');
+    anuncios.length = 0;
+    await pasar(3_000);
+    expect(falso.celda).toBe(0);
+    expect(cerrarPuerto).toHaveBeenCalledTimes(1);
+    expect(anuncios).toEqual([SALIO]);
+  });
+
+  it('206: igual si la sesión ya había vencido en el servidor', async () => {
+    const { usuario, anuncios } = await conAna();
+    await usuario.click(cerrarSesion());
+    await pasar(500);
+    expect(titulo().textContent).toBe('Entrar');
+    expect(anuncios.at(-1)).toBe(SALIO);
+  });
+
+  it.each([
+    ['sin red', sinRed, /^No se pudo confirmar que la sesión se cerró/],
+    [
+      '500',
+      () => problema(500, { detail: 'interno' }),
+      /^El servidor tuvo un problema y la sesión/,
+    ],
+    ['429', () => problema(429, { detail: DETALLE_429 }), DETALLE_429],
+  ])('203: con %s la práctica sigue igual y el foco no se mueve', async (_, responder, texto) => {
+    const { api, usuario, cerrarPuerto, anuncios } = await conDispositivo();
+    api.responde.DELETE = responder;
+    await usuario.click(cerrarSesion());
+    await pasar(500);
+    expect(anuncios.at(-1)).toMatch(texto);
+    expect(document.activeElement).toBe(cerrarSesion());
+    expect(cerrarSesion().getAttribute('aria-disabled')).toBe('false');
+    expect(screen.getByText('Ana Ruiz')).toBeTruthy();
+    expect(boton(PRESENTAR)).toBeTruthy();
+    expect(cerrarPuerto).not.toHaveBeenCalled();
+    api.responde.DELETE = sinContenido;
+    await usuario.click(cerrarSesion());
+    await pasar(300);
+    expect(titulo().textContent).toBe('Entrar');
+  });
+
+  it('204 y 205: tarda y se activa dos veces: una petición, un aviso y, a los 15 s, el problema', async () => {
+    const { api, usuario, anuncios } = await conAna();
+    await pasar(2_000);
+    anuncios.length = 0;
+    api.responde.DELETE = () => pendiente().promesa;
+    await usuario.dblClick(cerrarSesion());
+    await pasar(5_000);
+    expect(api.veces('DELETE')).toBe(1);
+    expect(anuncios).toEqual(['Cerrando la sesión…']);
+    expect(document.activeElement).toBe(cerrarSesion());
+    expect(cerrarSesion().getAttribute('aria-disabled')).toBe('true');
+    await pasar(10_500);
+    expect(anuncios.at(-1)).toMatch(/^No se pudo confirmar/);
+  });
+
+  it('209: con avance pregunta antes, y al cancelar vuelve a «Cerrar sesión»', async () => {
+    const { api, usuario, anuncios } = await conDispositivo();
+    await completarLectura(usuario);
+    await pasar(300);
+    anuncios.length = 0;
+    await usuario.click(cerrarSesion());
+    expect(document.activeElement?.textContent).toBe(PREGUNTA);
+    const grupo = screen.getByRole('group', { name: PREGUNTA });
+    expect(
+      within(grupo)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Seguir practicando', 'Cerrar la sesión']);
+    await sinFallasDeAxe();
+    await pasar(300);
+    expect(anuncios).toEqual([]); // el lector la lee al recibir el foco
+    await usuario.click(boton('Seguir practicando'));
+    expect(document.activeElement).toBe(cerrarSesion());
+    expect(api.veces('DELETE')).toBe(0);
+    expect(area()).toBeTruthy();
+  });
+
+  it('214: con la voz dice la pregunta, la salida y la entrada, en ese orden', async () => {
+    const sintesis = instalarSintesis(new SintesisFalsa());
+    sintesis.terminaSola = true;
+    const { usuario } = await conDispositivo({ modo: 'voz' });
+    await usuario.click(boton(PRESENTAR));
+    await pasar(500);
+    sintesis.dichas.length = 0;
+    await usuario.click(cerrarSesion());
+    await pasar(100);
+    await usuario.click(boton('Cerrar la sesión'));
+    await pasar(3_000);
+    expect(sintesis.dichas.filter((d) => d !== 'Cerrando la sesión…')).toEqual([
+      PREGUNTA,
+      SALIO,
+      'Para entrar, escriba su correo y su contraseña.',
+    ]);
+  });
+
+  it('215: axe no reporta fallas con la sesión abierta ni vencida', async () => {
+    const { api } = await conDispositivo();
+    await sinFallasDeAxe();
+    await vencer(api);
+    await sinFallasDeAxe();
+  });
+});

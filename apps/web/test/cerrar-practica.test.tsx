@@ -82,7 +82,6 @@ function Sitio({ modo }: { modo: ModoNarracion }) {
           sonidos={sonidos}
           modoNarracion={modo}
           onElegirNarracion={() => Promise.resolve()}
-          enfocarAlEntrar={false}
         />
       )}
     </>

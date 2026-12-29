@@ -216,6 +216,17 @@ export class Narrador {
     }
   }
 
+  /** Ese mensaje dejó de ser cierto («Entrando…»): lo calla, lo descarta o lo borra. */
+  retirar(texto: string): void {
+    this.quitarDeEspera((mensaje) => mensaje.texto === texto);
+    if (this.actual?.texto === texto) {
+      this.descartar();
+      this.seguirEnseguida();
+    }
+    if (this.escrito.region === texto) this.escribir({ region: '' });
+    if (this.escrito.texto === texto) this.escribir({ texto: '' });
+  }
+
   /** Calla lo que suena y descarta lo pendiente. */
   callar(): void {
     this.numeros = null;

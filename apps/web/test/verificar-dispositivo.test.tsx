@@ -184,7 +184,7 @@ describe('RF-34: modo de desarrollo', () => {
 });
 
 describe('RF-34: accesibilidad de la pantalla sin dispositivo', () => {
-  it('no tiene violaciones de axe, anuncia una sola vez y el primer control es Conectar', async () => {
+  it('no tiene violaciones de axe, anuncia una sola vez y los primeros controles son Entrar y Conectar', async () => {
     const usuario = userEvent.setup();
     const { puerto } = puertoFalso();
     simularSerial(() => Promise.resolve(puerto));
@@ -198,6 +198,8 @@ describe('RF-34: accesibilidad de la pantalla sin dispositivo', () => {
     expect(resultado.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
     expect(anuncios).toEqual([SIN_DISPOSITIVO]);
 
+    await usuario.tab();
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Entrar' }));
     await usuario.tab();
     expect(document.activeElement).toBe(
       screen.getByRole('button', { name: NOMBRE_BOTON_CONECTAR }),

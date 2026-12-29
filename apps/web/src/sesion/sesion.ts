@@ -44,7 +44,7 @@ export type ResultadoDeSalir =
   Rechazada | { tipo: 'salió' | 'ignorada' | 'sin respuesta' | 'respuesta inválida' };
 
 interface Opciones {
-  /** Solo en desarrollo: la práctica se abre sin entrar. */
+  /** Empieza con una práctica abierta sin entrar. Solo en desarrollo (P24). */
   sinEntrar: boolean;
   /** Se llama antes de cambiar nada, para que lo pendiente ya no pueda hablar ni mover la celda. */
   cerrarPractica: () => void;
@@ -170,10 +170,9 @@ export class Sesion {
     });
   }
 
+  /** Solo en desarrollo: lo decide quien la llama. */
   practicarSinEntrar(): void {
-    if (this.opciones.sinEntrar && !this.actual.practica) {
-      this.cambiar({ practica: this.nuevaPractica(null) });
-    }
+    if (!this.actual.practica) this.cambiar({ practica: this.nuevaPractica(null) });
   }
 
   /** Cierra la práctica sin sesión para ir a la entrada (caso 226). */

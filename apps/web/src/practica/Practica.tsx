@@ -37,8 +37,6 @@ interface PropsPractica {
     modo: ModoNarracion,
     prioridad?: OpcionesMensaje['prioridad'],
   ) => Promise<void>;
-  /** true si se acaba de elegir el modo: el foco sigue en «Dispositivo», y no se pierde. */
-  enfocarAlEntrar: boolean;
 }
 
 /** Conexión del dispositivo, ajustes y práctica: todo lo que viene después de elegir el modo. */
@@ -49,7 +47,6 @@ export function Practica({
   sonidos,
   modoNarracion,
   onElegirNarracion,
-  enfocarAlEntrar,
 }: PropsPractica) {
   const estadoDelDispositivo = useDispositivo();
   const enCurso = useEjercicio();
@@ -130,7 +127,6 @@ export function Practica({
   const conexion = useConexion({
     control,
     permitirSimulador,
-    enfocarAlEntrar,
     narrador,
     estadoDelDispositivo,
     enCurso,

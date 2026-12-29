@@ -207,7 +207,7 @@ describe('RF-18: primera visita', () => {
     await esperarAnuncio(anuncios, LECTOR_ACTIVO);
     expect(guardado()).toBe('lector');
     expect(pregunta()).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Dispositivo' }));
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
     await esperarAnuncio(anuncios, SIN_DISPOSITIVO);
     await conectarDispositivo(usuario);
     expect(sintesis.pedidas).toEqual([]);
@@ -230,7 +230,7 @@ describe('RF-18: primera visita', () => {
     expect(guardado()).toBe('voz');
     expect(region.textContent).toBe('');
     expect(screen.getByText(VOZ_ACTIVA)).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Dispositivo' }));
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
     await pausa(1_800); // el aviso de «sin dispositivo» espera a que termine la confirmación
     expect(sintesis.dichas).toEqual([VOZ_ACTIVA]);
     sintesis.terminar();

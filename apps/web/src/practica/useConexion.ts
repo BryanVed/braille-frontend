@@ -24,7 +24,6 @@ import type { Respuesta } from './useRespuesta';
 interface PartesDeConexion {
   control: ControlDePractica;
   permitirSimulador: boolean;
-  enfocarAlEntrar: boolean;
   narrador: Narrador;
   estadoDelDispositivo: EstadoDelDispositivo;
   enCurso: EjercicioEnCurso;
@@ -47,7 +46,6 @@ interface PartesDeConexion {
 export function useConexion({
   control,
   permitirSimulador,
-  enfocarAlEntrar,
   narrador,
   estadoDelDispositivo,
   enCurso,
@@ -308,11 +306,6 @@ export function useConexion({
       enfocarPracticaRef.current = false;
     }
   }, [practicaDisponible, estado]);
-
-  // Al elegir el modo desaparece la pregunta, que tenía el foco: pasa a lo que sigue.
-  useEffect(() => {
-    if (enfocarAlEntrar) tituloDispositivoRef.current?.focus();
-  }, [enfocarAlEntrar]);
 
   /** Lo que mostraba el dispositivo anterior ya no aplica al nuevo. */
   function cambiarDispositivo(nuevo: DispositivoBraille) {
