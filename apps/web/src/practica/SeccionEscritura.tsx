@@ -11,7 +11,8 @@ import * as guion from '../narracion/guion';
 import { CeldaVirtual } from './CeldaVirtual';
 import type { Ejercicio } from './ejercicio';
 import { OpcionesDeSignos } from './OpcionesDeSignos';
-import { VisorCelda, type AcordeEscrito } from './VisorCelda';
+import type { AcordeEscrito } from './useEntradas';
+import { VisorCelda } from './VisorCelda';
 
 interface PropsEscritura {
   ejercicio: Ejercicio;

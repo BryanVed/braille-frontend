@@ -1,11 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   LETRA_SIN_EMPEZAR,
   MODULOS,
-  ORIENTACION_INICIAL,
-  SEGUNDOS_DE_CIERRE,
-  cambiarContexto,
-  descartarLetra,
   describirEvaluacion,
   escrituraHabilitada,
   evaluar,
@@ -32,15 +28,12 @@ import {
   DispositivoWebSerial,
   ErrorConexionCerrada,
   ErrorIncompatible,
-  SIN_ACORDE,
-  SimuladorDispositivo,
   crearLectorSeisTeclas,
   puertosSerieAutorizados,
   solicitarPuertoSerie,
   webSerialDisponible,
   type AcordeEnCurso,
   type DispositivoBraille,
-  type EstadoConexion,
   type Interrupcion,
   type LectorSeisTeclas,
   type PuertoSerie,
@@ -57,29 +50,16 @@ import type { ModoNarracion } from '../narracion/preferencia';
 import { PresentacionLetras } from '../PresentacionLetras';
 import { ESPERA_DEL_TONO_MS, type Sonidos } from '../sonido/sonidos';
 import { bit } from './bit';
-import {
-  EJERCICIO_INICIAL,
-  MODULOS_DISPONIBLES,
-  ejercicioDe,
-  moduloSiguiente,
-  siguienteObjetivo,
-  type Ejercicio,
-} from './ejercicio';
+import { MODULOS_DISPONIBLES, ejercicioDe, moduloSiguiente, siguienteObjetivo } from './ejercicio';
 import { SeccionAjustes } from './SeccionAjustes';
 import { SeccionDispositivo } from './SeccionDispositivo';
 import { SeccionEscritura } from './SeccionEscritura';
 import { SeccionLectura } from './SeccionLectura';
-import type { AcordeEscrito } from './VisorCelda';
-
-/**
- * La celda de lectura acepta órdenes. Mientras se mueve también: el adaptador Web Serial pone la
- * siguiente en cola, y así los botones no se deshabilitan (un botón con foco que se deshabilita
- * deja al lector de pantalla sin foco).
- */
-const puedeMoverCelda = (estado: EstadoConexion) => estado === 'listo' || estado === 'moviendo';
-
-/** Lo que repite la tecla Repetir del dispositivo (RF-07). */
-type Actividad = 'presentacion' | 'instruccion';
+import { useAjustes } from './useAjustes';
+import { puedeMoverCelda, useDispositivo } from './useDispositivo';
+import { useEjercicio } from './useEjercicio';
+import { useEntradas } from './useEntradas';
+import { usePedidos, type Comparacion } from './usePedidos';
 
 /** Una tecla o un punto virtual: siempre es un punto nuevo (RF-36). */
 const PUNTO_NUEVO = { nuevos: 1, repetidos: 0 };
@@ -89,32 +69,6 @@ interface OpcionesMovimiento {
   alFallar?: (motivo: string) => void;
   /** No envía la orden si, al llegar su turno, la persona ya pidió otra cosa. */
   omitirSiVieja?: boolean;
-}
-
-/**
- * Tras un error la celda muestra la letra correcta para compararla con la que se escribió (RF-16). La
- * comparación dura hasta que la celda baja para el nuevo intento o se pide otra letra.
- */
-interface Comparacion {
-  letra: Signo;
-  /** Con qué se escribió: decide cómo se vuelve a intentar. */
-  origen: OrigenAcorde;
-  /**
-   * - `invitando`: la letra sube o la invitación todavía no se oye. Un botón se ignora.
-   * - `lista`: el primer botón, tecla o punto virtual empieza el nuevo intento.
-   * - `bajando`: la celda baja para el nuevo intento. Un botón se ignora.
-   */
-  fase: 'invitando' | 'lista' | 'bajando';
-  /** El nuevo intento empezó al marcar un punto virtual: ya se está escribiendo, no hay que pedirlo. */
-  yaEscribe: boolean;
-  /** Lo que no llegó a oírse sin que se pidiera otra cosa: se repite al cambiar de modo. */
-  porDecir: string | null;
-  /** Confirmación de un ajuste que se cambió antes de la invitación: sale justo antes de ella. */
-  confirmacion: string | null;
-  /** Celda virtual que se envió: se evalúa cuando la celda termine de bajar. */
-  envio: Mascara | null;
-  /** Ya se volvió a levantar tras una interrupción: no se hace dos veces, para no entrar en un ciclo. */
-  restaurada: boolean;
 }
 
 interface PropsPractica {
@@ -140,37 +94,60 @@ export function Practica({
   onElegirNarracion,
   enfocarAlEntrar,
 }: PropsPractica) {
-  const simulador = useMemo(() => new SimuladorDispositivo(), []);
-  const [dispositivo, setDispositivo] = useState<DispositivoBraille>(simulador);
-  const [estado, setEstado] = useState<EstadoConexion>('desconectado');
-  const [ejercicio, setEjercicio] = useState(EJERCICIO_INICIAL);
-  const [celdaVirtual, setCeldaVirtual] = useState<Mascara>(0);
-  const celdaVirtualRef = useRef(celdaVirtual);
-  const actualizarCeldaVirtual = useCallback((mascara: Mascara) => {
-    celdaVirtualRef.current = mascara;
-    setCeldaVirtual(mascara);
-  }, []);
+  const {
+    simulador,
+    dispositivo,
+    setDispositivo,
+    estado,
+    setEstado,
+    practicaDisponible,
+    setPracticaDisponible,
+    interrumpidoRef,
+    botonesSinSoltarRef,
+    interrupcionesRef,
+  } = useDispositivo();
+  const { ejercicio, ejercicioRef, actualizarEjercicio, ultimaActividadRef } = useEjercicio();
+  const {
+    orientacion,
+    setOrientacion,
+    orientacionRef,
+    segundos,
+    setSegundos,
+    segundosRef,
+    conSonidos,
+    setConSonidos,
+    conNumeros,
+    setConNumeros,
+    conNumerosRef,
+    hayAudio,
+  } = useAjustes(sonidos);
+  const {
+    anunciar,
+    levantandoRef,
+    comparacionRef,
+    pedidoRef,
+    nuevoPedido,
+    anunciarYComoSeguir,
+    anunciarSinMover,
+  } = usePedidos(narrador);
+  const {
+    celdaVirtual,
+    celdaVirtualRef,
+    actualizarCeldaVirtual,
+    teclado,
+    setTeclado,
+    tecladoRef,
+    lectorRef,
+    letra,
+    letraRef,
+    cerrarSiVencioRef,
+    actualizarLetra,
+    descartarMarcados,
+    dejarLetra,
+    ultimoAcorde,
+    setUltimoAcorde,
+  } = useEntradas(narrador);
   const [celdaLevantada, setCeldaLevantada] = useState<Mascara | null>(null);
-  const [teclado, setTeclado] = useState<AcordeEnCurso>(SIN_ACORDE);
-  const tecladoRef = useRef(teclado);
-  /** Lo que se marca con los botones, punto por punto (RF-11). */
-  const [letra, setLetra] = useState<LetraEnCurso>(LETRA_SIN_EMPEZAR);
-  const [ultimoAcorde, setUltimoAcorde] = useState<AcordeEscrito | null>(null);
-  /** Orientación de los botones (RF-13). */
-  const [orientacion, setOrientacion] = useState<Orientacion>(ORIENTACION_INICIAL);
-  /** La orientación al día para los botones que llegan antes del siguiente render. */
-  const orientacionRef = useRef(orientacion);
-  /** Tiempo para cerrar la letra (RF-10). */
-  const [segundos, setSegundos] = useState<number>(SEGUNDOS_DE_CIERRE.inicial);
-  const segundosRef = useRef(segundos);
-  /** Clics y tonos (RF-36). */
-  const [conSonidos, setConSonidos] = useState(true);
-  /** El número de cada punto (RF-50). */
-  const [conNumeros, setConNumeros] = useState(true);
-  const conNumerosRef = useRef(conNumeros);
-  const hayAudio = useSyncExternalStore(sonidos.suscribir, () => sonidos.disponible);
-  /** La práctica (Lectura y Escritura) solo existe con el dispositivo listo (RF-34). */
-  const [practicaDisponible, setPracticaDisponible] = useState(false);
   /** Donde se retoma el ejercicio tras reconectar: el área de escritura o, en lectura, el botón. */
   const areaEscrituraRef = useRef<HTMLDivElement>(null);
   const presentarRef = useRef<HTMLButtonElement>(null);
@@ -183,9 +160,6 @@ export function Practica({
   const tituloDispositivoRef = useRef<HTMLHeadingElement>(null);
   /** true cuando la persona ya empezó a conectar: el aviso inicial deja de tener sentido. */
   const intentoDeConexionRef = useRef(false);
-  const lectorRef = useRef<LectorSeisTeclas | null>(null);
-  /** Lo último que hizo la persona: decide qué repite la tecla Repetir del dispositivo (RF-07). */
-  const ultimaActividadRef = useRef<Actividad>('instruccion');
   const { modulo, progreso, objetivo } = ejercicio;
   const esFisico = dispositivo !== simulador;
   /**
@@ -196,122 +170,6 @@ export function Practica({
   const celdaHabilitada = puedeMoverCelda(estado) || estado === 'conectando';
   const usandoSimulador = !esFisico && permitirSimulador;
 
-  /** El ejercicio al día para los eventos que llegan antes del siguiente render. */
-  const ejercicioRef = useRef(EJERCICIO_INICIAL);
-  const actualizarEjercicio = useCallback((cambio: Partial<Ejercicio>) => {
-    ejercicioRef.current = { ...ejercicioRef.current, ...cambio };
-    setEjercicio(ejercicioRef.current);
-  }, []);
-
-  const anunciar = useCallback(
-    (texto: string, opciones?: OpcionesMensaje) => narrador.narrar(texto, opciones),
-    [narrador],
-  );
-
-  /** La letra que se levanta para tocarla y que todavía no se narra: se presenta o se muestra (RF-06). */
-  const levantandoRef = useRef<{ pedido: number; para: 'presentar' | 'mostrar' } | null>(null);
-  /** null si no se está comparando la letra correcta (RF-16). */
-  const comparacionRef = useRef<Comparacion | null>(null);
-
-  /**
-   * Número de lo último que se pidió: una orden a la celda, otra letra, otro módulo o repetir. Lo
-   * que se pidió antes ya no se narra (RF-18), y la invitación a tocar lo que la celda mostraba se
-   * calla o se retira (RF-04). La comparación sigue y el nuevo intento queda disponible: ningún pedido
-   * deja sorda la escritura (RF-16).
-   */
-  const pedidoRef = useRef(0);
-  const nuevoPedido = useCallback(() => {
-    narrador.retirarInvitacion();
-    levantandoRef.current = null;
-    if (comparacionRef.current) {
-      Object.assign(comparacionRef.current, {
-        fase: 'lista',
-        yaEscribe: false,
-        porDecir: null,
-        confirmacion: null,
-        envio: null,
-      });
-    }
-    pedidoRef.current += 1;
-    return pedidoRef.current;
-  }, [narrador]);
-
-  /**
-   * Durante la comparación, lo que se narra en lugar de la invitación termina diciendo cómo volver a la
-   * letra pedida. Si se cambia de letra antes de que salga, ya no es cierto y se retira.
-   */
-  const anunciarYComoSeguir = useCallback(
-    (texto: string, opciones: OpcionesMensaje = {}) => {
-      const comparacion = comparacionRef.current;
-      if (!comparacion) {
-        anunciar(texto, opciones);
-        return;
-      }
-      const como = guion.comoVolverAIntentar(comparacion.letra, comparacion.origen);
-      const { siNoSuena } = opciones;
-      anunciar(`${texto} ${como}`, {
-        ...opciones,
-        sobreElObjetivo: true,
-        ...(siNoSuena !== undefined && { siNoSuena: `${siNoSuena} ${como}` }),
-      });
-    },
-    [anunciar],
-  );
-
-  /**
-   * Anuncia algo que se pidió y que no mueve la celda. Si la celda baja para un nuevo intento, sigue
-   * bajando: lo que se diga cuando termine espera a que esto se oiga completo.
-   */
-  function anunciarSinMover(texto: string) {
-    if (comparacionRef.current?.fase === 'bajando') {
-      anunciar(texto, { prioridad: 'conexion' });
-      return;
-    }
-    nuevoPedido();
-    anunciarYComoSeguir(texto);
-  }
-
-  /**
-   * La letra al día para los eventos que llegan antes del siguiente render, y el temporizador que la
-   * cierra. Manda la hora límite, con un reloj que no retrocede: el temporizador puede llegar tarde (una
-   * pestaña oculta) y solo avisa. Sin nada marcado no queda ningún número por decir (RF-50).
-   */
-  const letraRef = useRef(letra);
-  const cierreRef = useRef<number | undefined>(undefined);
-  const cerrarSiVencioRef = useRef<() => void>(() => undefined);
-  const actualizarLetra = useCallback(
-    (nueva: LetraEnCurso) => {
-      window.clearTimeout(cierreRef.current);
-      letraRef.current = nueva;
-      setLetra(nueva);
-      if (nueva.marcados === 0) narrador.olvidarPuntos();
-      if (nueva.cierraEn === null) return;
-      cierreRef.current = window.setTimeout(
-        () => cerrarSiVencioRef.current(),
-        nueva.cierraEn - performance.now(),
-      );
-    },
-    [narrador],
-  );
-  /** Otra entrada u otro pedido reemplaza lo que se marcaba con los botones. */
-  const descartarMarcados = useCallback(
-    () => actualizarLetra(descartarLetra(letraRef.current)),
-    [actualizarLetra],
-  );
-  // Al salir de la página, la letra a medias no se evalúa.
-  useEffect(() => {
-    const olvidar = () => actualizarLetra(LETRA_SIN_EMPEZAR);
-    window.addEventListener('pagehide', olvidar);
-    return () => {
-      window.removeEventListener('pagehide', olvidar);
-      window.clearTimeout(cierreRef.current);
-    };
-  }, [actualizarLetra]);
-
-  /** true mientras no se puede escribir: hasta que el dispositivo está listo y desde que se interrumpe. */
-  const interrumpidoRef = useRef(true);
-  /** Quedan botones presionados desde antes de que el dispositivo estuviera listo. */
-  const botonesSinSoltarRef = useRef(false);
   /** Qué se perdió en la última interrupción, para decirlo cuando el dispositivo vuelva. */
   const interrupcionRef = useRef<{
     motivo: Interrupcion | null;
@@ -319,8 +177,6 @@ export function Practica({
     seAviso: boolean;
   }>({ motivo: null, puntosBorrados: false, seAviso: true });
 
-  /** Sube cada vez que el dispositivo deja de estar listo (reinicio o desconexión). */
-  const interrupcionesRef = useRef(0);
   /** La última orden a la celda; termina bien aunque la orden falle. */
   const ultimaOrdenRef = useRef<Promise<unknown>>(Promise.resolve());
   /** Cuántas órdenes se han enviado: solo la última dice cómo queda la celda. */
@@ -387,7 +243,7 @@ export function Practica({
       setCeldaLevantada(mascara);
       alQuedarQuieta?.();
     },
-    [dispositivo],
+    [dispositivo, interrumpidoRef, interrupcionesRef],
   );
 
   /**
@@ -406,7 +262,7 @@ export function Practica({
         faltaAvisarRef.current = !sono && celdaRef.current === 'sin confirmar';
       },
     });
-  }, [anunciar]);
+  }, [anunciar, ejercicioRef]);
 
   /** Falló una bajada que nadie espera: se dice ahora o, si se está escribiendo, tras el resultado. */
   const fallarEnSilencio = useCallback(() => {
@@ -419,7 +275,7 @@ export function Practica({
       tecladoRef.current.acorde !== 0 ||
       celdaVirtualRef.current !== 0;
     if (!escribiendo) avisarQueNoBajo();
-  }, [avisarQueNoBajo]);
+  }, [avisarQueNoBajo, celdaVirtualRef, comparacionRef, letraRef, levantandoRef, tecladoRef]);
 
   /**
    * Mueve la celda porque se pidió. No dice nada si mientras tanto se pidió otra cosa: vale lo último
@@ -446,7 +302,14 @@ export function Practica({
         ...(omitirSiVieja && { sigueVigente: vigente }),
       });
     },
-    [anunciarYComoSeguir, descartarMarcados, fallarEnSilencio, nuevoPedido, ordenarCelda],
+    [
+      anunciarYComoSeguir,
+      descartarMarcados,
+      fallarEnSilencio,
+      nuevoPedido,
+      ordenarCelda,
+      pedidoRef,
+    ],
   );
 
   /**
@@ -458,7 +321,7 @@ export function Practica({
     if (celdaRef.current !== 'arriba' && levantandoRef.current === null) return;
     nuevoPedido();
     void ordenarCelda(0, { alFallar: fallarEnSilencio });
-  }, [fallarEnSilencio, nuevoPedido, ordenarCelda]);
+  }, [fallarEnSilencio, nuevoPedido, ordenarCelda, interrumpidoRef, levantandoRef]);
 
   /** Dice algo de la comparación. Al oírse, o si no llega a oírse, el nuevo intento queda disponible. */
   const anunciarComparacion = useCallback(
@@ -487,7 +350,7 @@ export function Practica({
         },
       });
     },
-    [anunciar],
+    [anunciar, pedidoRef],
   );
 
   /** Levanta la letra correcta y, cuando la celda quedó quieta, invita a compararla (RF-16). */
@@ -511,7 +374,7 @@ export function Practica({
       );
       comparacion.fase = 'invitando';
     },
-    [anunciarComparacion, moverCelda],
+    [anunciarComparacion, moverCelda, comparacionRef, orientacionRef],
   );
 
   /**
@@ -577,6 +440,11 @@ export function Practica({
       mostrarLaCorrecta,
       nuevoPedido,
       sonidos,
+      comparacionRef,
+      ejercicioRef,
+      interrumpidoRef,
+      setUltimoAcorde,
+      ultimaActividadRef,
     ],
   );
 
@@ -589,11 +457,11 @@ export function Practica({
     return lectorRef.current?.sinSoltar
       ? guion.soltarYEscribir(situacion, 'todas las teclas')
       : null;
-  }, []);
+  }, [botonesSinSoltarRef, ejercicioRef, lectorRef, letraRef]);
   /** Lo que hay que hacer para escribir ahora. */
   const consignaDeEscritura = useCallback(
     () => pedirSoltar() ?? guion.instruccion(ejercicioRef.current),
-    [pedirSoltar],
+    [pedirSoltar, ejercicioRef],
   );
 
   /**
@@ -644,6 +512,9 @@ export function Practica({
       moverCelda,
       narrador,
       pedirSoltar,
+      comparacionRef,
+      interrumpidoRef,
+      ultimaActividadRef,
     ],
   );
 
@@ -656,10 +527,10 @@ export function Practica({
     }
     actualizarLetra(LETRA_SIN_EMPEZAR);
     evaluarRespuesta(cerrada.marcados, 'dispositivo', cerrada.contexto!.orientacion);
-  }, [actualizarLetra, evaluarRespuesta]);
+  }, [actualizarLetra, evaluarRespuesta, letraRef]);
   useEffect(() => {
     cerrarSiVencioRef.current = cerrarSiVencio;
-  }, [cerrarSiVencio]);
+  }, [cerrarSiVencio, cerrarSiVencioRef]);
 
   /**
    * Un roce de los botones mientras se levanta una letra para tocarla no es un pedido: ni marca ni calla
@@ -667,7 +538,7 @@ export function Practica({
    */
   const esUnRoce = useCallback(
     () => levantandoRef.current !== null || narrador.diciendoPresentacion,
-    [narrador],
+    [narrador, levantandoRef],
   );
   const momentoDeEscritura = useCallback(
     (): MomentoDeEscritura => ({
@@ -675,7 +546,7 @@ export function Practica({
       acepta: comparacionRef.current === null && !esUnRoce(),
       segundos: segundosRef.current,
     }),
-    [esUnRoce],
+    [esUnRoce, comparacionRef, ejercicioRef, orientacionRef, segundosRef],
   );
 
   /** La comparación que termina si ahora se presiona un botón; null si ese botón solo se ignora. */
@@ -683,7 +554,7 @@ export function Practica({
     const comparacion = comparacionRef.current;
     const empiezaUnGrupo = !letraRef.current.ignorado;
     return comparacion?.fase === 'lista' && empiezaUnGrupo && !esUnRoce() ? comparacion : null;
-  }, [esUnRoce]);
+  }, [esUnRoce, comparacionRef, letraRef]);
 
   /** Llegó algo de los botones: devuelve false si no hay nada marcado. */
   const marcarConBotones = useCallback(
@@ -705,7 +576,16 @@ export function Practica({
       }
       return true;
     },
-    [actualizarLetra, bajarAlEscribir, narrador],
+    [
+      actualizarLetra,
+      bajarAlEscribir,
+      narrador,
+      conNumerosRef,
+      ejercicioRef,
+      lectorRef,
+      letraRef,
+      ultimaActividadRef,
+    ],
   );
 
   const manejarPulsadores = useCallback(
@@ -729,6 +609,8 @@ export function Practica({
       momentoDeEscritura,
       sonidos,
       volverAIntentar,
+      ejercicioRef,
+      letraRef,
     ],
   );
 
@@ -761,6 +643,9 @@ export function Practica({
       marcarConBotones,
       momentoDeEscritura,
       volverAIntentar,
+      ejercicioRef,
+      letraRef,
+      ultimaActividadRef,
     ],
   );
 
@@ -794,13 +679,12 @@ export function Practica({
     consignaDeEscritura,
     mostrarLaCorrecta,
     nuevoPedido,
+    comparacionRef,
+    ejercicioRef,
+    interrumpidoRef,
+    letraRef,
+    ultimaActividadRef,
   ]);
-
-  /** Se pide otra letra o con otra orientación. Lo marcado puede quedar en pausa, pero ya no se dice. */
-  function dejarLetra() {
-    narrador.olvidarPuntos();
-    actualizarLetra(cambiarContexto(letraRef.current));
-  }
 
   /** Rige de inmediato. Como todo pedido, deja sin efecto lo que se pidió antes (RF-18). */
   function elegirOrientacion(nueva: Orientacion) {
@@ -878,7 +762,7 @@ export function Practica({
     if (comparacionRef.current?.fase === 'bajando') return;
     if (ultimaActividadRef.current === 'presentacion') void presentarLetraRef.current();
     else repetirInstruccion();
-  }, [repetirInstruccion]);
+  }, [repetirInstruccion, comparacionRef, interrumpidoRef, ultimaActividadRef]);
 
   // Al entrar sin simulador se verifica el dispositivo y se anuncia el resultado. No se abre el
   // puerto sin un clic (RF-01): conectar exige un gesto de la persona.
@@ -919,7 +803,14 @@ export function Practica({
         { alResolver: () => (interrupcion.seAviso = true) },
       );
     },
-    [anunciar, mostrarLaCorrecta],
+    [
+      anunciar,
+      mostrarLaCorrecta,
+      botonesSinSoltarRef,
+      comparacionRef,
+      ejercicioRef,
+      ultimaActividadRef,
+    ],
   );
 
   /**
@@ -953,7 +844,16 @@ export function Practica({
       if (motivo === 'reinicio') celdaRef.current = 'abajo';
       else if (celdaRef.current !== 'abajo') celdaRef.current = 'arriba';
     },
-    [actualizarLetra, narrador],
+    [
+      actualizarLetra,
+      narrador,
+      comparacionRef,
+      ejercicioRef,
+      interrumpidoRef,
+      interrupcionesRef,
+      lectorRef,
+      letraRef,
+    ],
   );
 
   /**
@@ -969,7 +869,15 @@ export function Practica({
       if (narrador.usaVoz || !interrupcionRef.current.seAviso) anunciarListo();
       else anunciar(guion.soltarYEscribir(ejercicioRef.current), { sobreElObjetivo: true });
     },
-    [anunciar, anunciarListo, narrador],
+    [
+      anunciar,
+      anunciarListo,
+      narrador,
+      botonesSinSoltarRef,
+      comparacionRef,
+      ejercicioRef,
+      interrumpidoRef,
+    ],
   );
 
   // Suscripción a los eventos del dispositivo activo y conexión inicial.
@@ -1039,6 +947,10 @@ export function Practica({
     repetirUltimo,
     anunciar,
     anunciarListo,
+    interrumpidoRef,
+    setDispositivo,
+    setEstado,
+    setPracticaDisponible,
   ]);
 
   // El foco no se pierde cuando la práctica aparece o desaparece: al perder el dispositivo va a
@@ -1082,7 +994,16 @@ export function Practica({
       lectorRef.current?.descartar();
       if (comparacion.fase === 'lista') volverAIntentar(comparacion);
     },
-    [bajarAlEscribir, cerrarSiVencio, descartarMarcados, sonidos, volverAIntentar],
+    [
+      bajarAlEscribir,
+      cerrarSiVencio,
+      descartarMarcados,
+      sonidos,
+      volverAIntentar,
+      comparacionRef,
+      interrumpidoRef,
+      lectorRef,
+    ],
   );
   const escribirRef = useRef(escribir);
   const alPresionarTeclaRef = useRef(alPresionarTecla);

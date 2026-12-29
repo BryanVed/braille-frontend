@@ -1,20 +1,8 @@
-import { PUNTOS, type LetraEnCurso, type Mascara, type Orientacion } from '@braille/core';
+import { PUNTOS, type LetraEnCurso, type Mascara } from '@braille/core';
 import type { AcordeEnCurso } from '@braille/device';
 import * as guion from '../narracion/guion';
-import type { OrigenAcorde } from '../narracion/guion';
 import { bit } from './bit';
-
-/**
- * Lo que el intento guardará de una respuesta (RF-23). Todavía no se guarda ninguno: solo se
- * conserva el último, para mostrarlo.
- */
-export interface AcordeEscrito {
-  /** Puntos marcados, ya traducidos según la orientación. */
-  mascara: Mascara;
-  origen: OrigenAcorde;
-  /** La efectiva: con el teclado y la celda virtual, siempre directa (RF-14). */
-  orientacion: Orientacion;
-}
+import type { AcordeEscrito } from './useEntradas';
 
 type EstadoPunto = 'presionado' | 'soltado' | 'escrito' | 'vacio';
 
