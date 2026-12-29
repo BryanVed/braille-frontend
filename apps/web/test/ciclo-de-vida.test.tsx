@@ -5,10 +5,12 @@ import { StrictMode } from 'react';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DispositivoWebSerial } from '@braille/device';
+import { DispositivoWebSerial, SimuladorDispositivo } from '@braille/device';
 import { App } from '../src/App';
+import { Narrador } from '../src/narracion/narrador';
 import {
   CIERRE_MS,
+  MASCARAS_A_J,
   NOMBRE_BOTON_RECONECTAR,
   adelantar,
   completarLectura,
@@ -30,7 +32,15 @@ import {
   pasar,
   pulsar,
 } from './ayudas-escritura';
-import { PRESENTAR, SIGUIENTE, boton, cerrarLetra, escritura, montar } from './ayudas-modulo';
+import {
+  PRESENTAR,
+  SIGUIENTE,
+  boton,
+  cerrarLetra,
+  escribir,
+  escritura,
+  montar,
+} from './ayudas-modulo';
 import { instalarAudio, type AudioFalso } from './audio-falso';
 import { instalarSintesis } from './sintesis-falsa';
 
@@ -48,13 +58,12 @@ const AVISOS = [
 type Aviso = (typeof AVISOS)[number];
 
 /** Cuenta, para cada aviso del dispositivo, cuántas veces se pidió y cuántas siguen activas. */
-function contarSuscripciones() {
+function contarSuscripciones(
+  dispositivo: typeof DispositivoWebSerial | typeof SimuladorDispositivo = DispositivoWebSerial,
+) {
   const hechas = Object.fromEntries(AVISOS.map((a) => [a, 0])) as Record<Aviso, number>;
   const activas = { ...hechas };
-  const clase = DispositivoWebSerial.prototype as unknown as Record<
-    Aviso,
-    (oyente: unknown) => () => void
-  >;
+  const clase = dispositivo.prototype as unknown as Record<Aviso, (oyente: unknown) => () => void>;
   for (const aviso of AVISOS) {
     const original = clase[aviso];
     vi.spyOn(clase, aviso).mockImplementation(function (this: unknown, oyente) {
@@ -97,10 +106,12 @@ async function cambiarAjustes(usuario: Usuario) {
 }
 
 describe('la suscripción al dispositivo', () => {
-  it('no se repite al practicar ni al cambiar ajustes', async () => {
+  it('no se repite al practicar, al cambiar ajustes ni al pasar de módulo', async () => {
     instalarSintesis();
     const cuenta = contarSuscripciones();
+    const conectar = vi.spyOn(DispositivoWebSerial.prototype, 'conectar');
     const { usuario, falso } = await escribiendo();
+    await escribir(falso, MASCARAS_A_J); // aprueba el módulo 1
 
     await cambiarAjustes(usuario);
     await usuario.click(boton(PRESENTAR));
@@ -112,8 +123,12 @@ describe('la suscripción al dispositivo', () => {
     await enviarVirtual(usuario, 1, 4);
     await adelantar(500);
     await usuario.click(boton(/^Módulo 1/));
-    await usuario.click(boton(/^Módulo 2/)); // cerrado
+    await usuario.click(boton(/^Módulo 3/)); // cerrado
+    await usuario.click(boton(/^Módulo 2/));
+    await adelantar(100);
 
+    expect(screen.getByRole('status').textContent).toMatch(/^Módulo 2, Serie 2/);
+    expect(conectar).toHaveBeenCalledTimes(1);
     expect(cuenta.hechas).toEqual(cadaUna(1));
     expect(cuenta.activas).toEqual(cadaUna(1));
   });
@@ -166,6 +181,7 @@ describe('al desmontar', () => {
     await pulsar(falso, 1, 2);
     await adelantar(300);
     const antes = { sonidos: audio.sonidos, dichas: [...sintesis.dichas], ordenes: ordenes(falso) };
+    const numeros = [...sintesis.numeros];
     expect(antes.sonidos.length).toBeGreaterThan(0);
 
     cleanup();
@@ -175,6 +191,7 @@ describe('al desmontar', () => {
 
     expect(audio.sonidos).toEqual(antes.sonidos);
     expect(sintesis.dichas).toEqual(antes.dichas);
+    expect(sintesis.numeros).toEqual(numeros);
     expect(ordenes(falso)).toEqual(antes.ordenes);
     expect(cuenta.activas).toEqual(cadaUna(0));
   });
@@ -186,21 +203,23 @@ describe('al desmontar', () => {
     if (modo === null) localStorage.clear();
     else localStorage.setItem('braille.narracion', modo);
     const sintesis = instalarSintesis();
-    const { container } = render(<App permitirSimulador={false} />);
-    const anuncios = registrarCadaAnuncio(within(container).getByRole('status'));
+    // Desmontada, la región ya no cambia: lo que quedó pendiente solo se ve en lo que se manda a narrar.
+    const narrar = vi.spyOn(Narrador.prototype, 'narrar');
+    render(<App permitirSimulador={false} />);
     await adelantar(1_000);
 
     cleanup();
     await adelantar(2_000);
 
     expect(sintesis.pedidas).toEqual([]);
-    expect(anuncios).toEqual([]);
+    expect(narrar).not.toHaveBeenCalled();
   });
 });
 
 describe('con StrictMode, como en `main.tsx`', () => {
   it('escucha una sola vez, abre el puerto una vez y avisa una vez', async () => {
     const cuenta = contarSuscripciones();
+    const simulador = contarSuscripciones(SimuladorDispositivo);
     const usuario = userEvent.setup();
     const { puerto, abrir } = puertoFalso();
     simularSerial(() => Promise.resolve(puerto), [puerto]);
@@ -211,6 +230,8 @@ describe('con StrictMode, como en `main.tsx`', () => {
     );
     const anuncios = registrarCadaAnuncio(screen.getByRole('status'));
     await pasar(2_000);
+    expect(simulador.hechas).toEqual(cadaUna(2)); // el montaje doble
+    expect(simulador.activas).toEqual(cadaUna(1));
     await conectarDispositivo(usuario);
     await pasar(500);
 
@@ -220,6 +241,7 @@ describe('con StrictMode, como en `main.tsx`', () => {
     ]);
     expect(abrir).toHaveBeenCalledTimes(1);
     expect(cuenta.activas).toEqual(cadaUna(1));
+    expect(simulador.activas).toEqual(cadaUna(0));
 
     cleanup();
     expect(cuenta.activas).toEqual(cadaUna(0));

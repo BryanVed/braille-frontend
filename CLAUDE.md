@@ -41,10 +41,12 @@ Arduino, ArduinoJson 7 y ESP32Servo 3.
 ## Estructura actual
 
 ```text
-apps/web/                 @braille/web: Vite + React; estilos.css, main.tsx, App.tsx (narración, región de avisos y
-│                         pregunta inicial) y los controles que solo dibujan (ListaModulos, Elegir…)
-├── src/practica/         Practica.tsx (la pantalla: todo su estado), sus secciones y visores (sin efectos), los hooks
-│                         `use…` (un dueño por estado) y ejercicio.ts (qué letra sigue)
+apps/web/                 @braille/web: Vite + React; estilos.css, main.tsx, App.tsx (narración y región de
+│                         avisos), PreguntaNarracion.tsx (primera visita, con su foco) y los controles que solo
+│                         dibujan (ListaModulos, PresentacionLetras, Elegir…)
+├── src/practica/         Practica.tsx (la pantalla), los hooks `use…` con su estado (un dueño por cada uno), sus
+│                         secciones, sin efectos ni estado (salvo el signo elegido en SeccionLectura), y
+│                         ejercicio.ts (qué letra sigue)
 ├── src/sonido/           sonidos.ts: clics y tonos con Web Audio; único que usa el audio (RF-36)
 └── src/narracion/        guion.ts (textos), narrador.ts (qué suena y qué espera), voz.ts (speechSynthesis),
                           preferencia.ts (modo guardado en el navegador)
@@ -78,8 +80,8 @@ Los paquetes exportan su `src/index.ts` directamente (sin paso de compilación).
   (`packages/device/src/puerto.ts`). Adaptadores: `SimuladorDispositivo` (solo desarrollo y pruebas, ADR-0012; `test/contrato-dispositivo.test.ts` lo compara con el real) y `DispositivoWebSerial`;
   a futuro, Bluetooth.
 - **Escritura con los botones (RF-11, ADR-0019):** la app suma `press.p`, `press.m` y `chord.m` en
-  `letra-por-puntos.ts` (puntos marcados y hora límite, sin reloj propio); `useBotones` pone el reloj y
-  `useEntradas`, el temporizador; manda la hora límite, no el temporizador. Un `chord` no es una respuesta: solo empieza
+  `letra-por-puntos.ts` (puntos marcados y hora límite, sin reloj propio); los hooks de `src/practica/`
+  le pasan la hora y `useEntradas` pone el temporizador; manda la hora límite, no el temporizador. Un `chord` no es una respuesta: solo empieza
   la cuenta. El teclado y la celda virtual responden de una vez. Las pruebas que escriben con los botones
   usan `usarRelojSimulado` y `cerrarLetra` (`apps/web/test/`).
 - **Qué muestra la celda al escribir (RF-16, ADR-0019):** nunca lo escrito. Tras un acierto no se mueve.
