@@ -214,7 +214,7 @@ describe('RF-36: el clic de cada punto', () => {
     expect(audio.sonidos).toEqual(['clic']);
     tecla('keyUp', 'd');
     await pasar(1_000);
-    expect(anuncios.at(-1)).toMatch(/^Escribió/);
+    expect(anuncios.at(-1)).toMatch(/^Marcó el punto 2\./);
     tecla('keyDown', 'f');
     tecla('keyDown', 'd');
     expect(audio.sonidos).toEqual(['clic', 'otra vez']);
