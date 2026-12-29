@@ -1,5 +1,10 @@
 /** Cuánto se espera a que la celda confirme que bajó antes de cerrar el puerto de todos modos. */
 export const ESPERA_DE_BAJADA_MS = 1_500;
+/**
+ * Cuánto espera una conexión nueva a que se cierre el puerto anterior. Un puerto que dejó de responder puede
+ * no cerrarse nunca: después se intenta conectar y, si sigue ocupado, sale el aviso de siempre.
+ */
+export const ESPERA_DEL_CIERRE_MS = 3_000;
 
 /** Lo que la práctica en pantalla deja hacer desde fuera. */
 export interface AccionesDePractica {
@@ -20,7 +25,7 @@ export class ControlDePractica {
   private acciones: AccionesDePractica | null = null;
   private cierreEnCurso: Promise<void> = Promise.resolve();
 
-  /** Termina cuando el puerto de la práctica anterior queda cerrado. Nunca falla. */
+  /** Termina cuando el puerto de la práctica anterior queda cerrado, o al agotarse la espera. Nunca falla. */
   get cierre(): Promise<void> {
     return this.cierreEnCurso;
   }
@@ -40,7 +45,7 @@ export class ControlDePractica {
     if (!acciones) return;
     const anterior = this.cierreEnCurso;
     const actual = acciones.cerrar().catch(() => undefined);
-    this.cierreEnCurso = Promise.all([anterior, actual]).then(() => undefined);
+    this.cierreEnCurso = conLimite(Promise.all([anterior, actual]));
   }
 
   hayAvance(): boolean {
@@ -50,4 +55,14 @@ export class ControlDePractica {
   enfocarEjercicio(): void {
     this.acciones?.enfocarEjercicio();
   }
+}
+
+function conLimite(cierre: Promise<unknown>): Promise<void> {
+  return new Promise((seguir) => {
+    const limite = setTimeout(seguir, ESPERA_DEL_CIERRE_MS);
+    void cierre.then(() => {
+      clearTimeout(limite);
+      seguir();
+    });
+  });
 }

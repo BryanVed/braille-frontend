@@ -8,7 +8,11 @@ import type { PuertoSerie } from '@braille/device';
 import { Narrador, type Escrito } from '../src/narracion/narrador';
 import type { ModoNarracion } from '../src/narracion/preferencia';
 import { VozDelNavegador } from '../src/narracion/voz';
-import { ControlDePractica, ESPERA_DE_BAJADA_MS } from '../src/practica/ControlDePractica';
+import {
+  ControlDePractica,
+  ESPERA_DE_BAJADA_MS,
+  ESPERA_DEL_CIERRE_MS,
+} from '../src/practica/ControlDePractica';
 import { Practica } from '../src/practica/Practica';
 import { Sonidos } from '../src/sonido/sonidos';
 import {
@@ -312,6 +316,25 @@ describe('198: volver a conectar', () => {
     await pasar(500);
     expect(anuncios.at(-1)).toMatch(/^Dispositivo listo\./);
     expect(cerrarPuerto).toHaveBeenCalledTimes(1);
+  });
+
+  it('si el puerto anterior nunca termina de cerrarse, conecta de todos modos y dice qué pasó', async () => {
+    const { usuario, abrir, cerrarPuerto, anuncios } = await conectada();
+    // Como el puerto real: mientras se cierra, `open` y otro `close` se rechazan.
+    cerrarPuerto.mockImplementation(() =>
+      Promise.reject(new DOMException('', 'InvalidStateError')),
+    );
+    cerrarPuerto.mockImplementationOnce(() => new Promise(() => undefined));
+    await alSalir(anuncios);
+    expect(cerrarPuerto).toHaveBeenCalledTimes(1);
+    await act(async () => entrar());
+    abrir.mockRejectedValue(new DOMException('The port is already open.', 'InvalidStateError'));
+    await usuario.click(boton(NOMBRE_BOTON_CONECTAR));
+    await adelantar(500);
+    expect(abrir).toHaveBeenCalledTimes(1); // todavía lo espera
+    await pasar(ESPERA_DEL_CIERRE_MS);
+    expect(abrir).toHaveBeenCalledTimes(2);
+    expect(anuncios.at(-1)).toMatch(/^No se pudo conectar: El puerto ya estaba abierto/);
   });
 });
 
