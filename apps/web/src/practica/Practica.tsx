@@ -87,6 +87,7 @@ export function Practica({
     descartarMarcados,
     dejarLetra,
     ultimoAcorde,
+    setUltimoAcorde,
   } = entradas;
   const { celdaLevantada } = celda;
   const { repetirInstruccion } = respuesta;
@@ -204,6 +205,7 @@ export function Practica({
     comparacionRef.current = null;
     if (nuevo !== actual.modulo) {
       descartarMarcados();
+      setUltimoAcorde(null);
       actualizarEjercicio(ejercicioDe(nuevo, actual.progreso));
       actualizarCeldaVirtual(0);
     }
@@ -214,10 +216,13 @@ export function Practica({
    * Fija la letra del módulo que se va a escribir. Con la voz del sitio dice la nueva instrucción,
    * que es lo último que se pidió (RF-18). Con el lector de pantalla no anuncia nada: el cuadro
    * combinado ya dice la letra al cambiarla, y así recorrerlo con las flechas no llena la región live.
+   * El visor se vacía con cualquier letra: si lo hiciera solo con la que se acaba de escribir, daría una
+   * pista (RF-35, caso 267).
    */
   function dictarLetra(id: string) {
     comparacionRef.current = null;
     dejarLetra();
+    setUltimoAcorde(null);
     actualizarEjercicio({ objetivo: signoPorId(id)! });
     if (narrador.usaVoz) {
       repetirInstruccion();

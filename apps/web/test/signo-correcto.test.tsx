@@ -40,7 +40,7 @@ import { SintesisFalsa, instalarSintesis } from './sintesis-falsa';
 vi.setConfig({ testTimeout: 20_000 });
 usarRelojSimulado();
 
-const ERROR = 'Escribió la be. Sobra el punto 2.';
+const ERROR = 'Escribió la be. Sobró el punto 2.';
 const COMPARE = 'Esta es la a. Toque la celda y compare.';
 const CON_BOTONES =
   'Para intentarlo otra vez, presione cualquier botón de puntos y espere a que le pida escribir.';
@@ -122,9 +122,9 @@ describe('RF-16: respuesta y celda', () => {
 
   it.each([
     ['espejo', [4], 'Marcó el punto 4. Es la a, pero invertida.', 'a', 1],
-    ['faltante', [1], 'Escribió la a. Falta el punto 4.', 'c', 9],
+    ['faltante', [1], 'Escribió la a. Faltó el punto 4.', 'c', 9],
     ['sobrante', [1, 2], ERROR, 'a', 1],
-    ['mixto', [1, 2], 'Escribió la be. Falta el punto 4 y sobra el punto 2.', 'c', 9],
+    ['mixto', [1, 2], 'Escribió la be. Faltó el punto 4 y sobró el punto 2.', 'c', 9],
   ] as const)(
     '36: con un error de %s sube la letra pedida',
     async (_tipo, puntos, texto, id, m) => {

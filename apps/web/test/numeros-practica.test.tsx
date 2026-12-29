@@ -484,7 +484,7 @@ describe('RF-50: la casilla del número en «Ajustes»', () => {
     await adelantar(400);
     await usuario.click(casillaDelNumero());
     await confirmar(falso);
-    expect(sintesis.sonando).toBe('Escribió la be. Sobra el punto 2.');
+    expect(sintesis.sonando).toBe('Escribió la be. Sobró el punto 2.');
     sintesis.terminar();
     await adelantar(100);
     expect(sintesis.sonando).toBe('Listo. Ya no se dirá el número de cada punto.');

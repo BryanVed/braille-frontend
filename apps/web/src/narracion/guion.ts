@@ -10,6 +10,7 @@ import {
   SEGUNDOS_DE_CIERRE,
   describirPresentacion,
   describirPuntos,
+  esLetra,
   escrituraHabilitada,
   letrasDeModulo,
   nombreConArticulo,
@@ -392,7 +393,7 @@ const TEXTO_ORIGEN: Record<OrigenAcorde, string> = {
   dispositivo: 'con el dispositivo',
 };
 
-export const SIN_PUNTOS_ESCRITOS = 'Todavía no ha presionado ningún punto.';
+export const SIN_PUNTOS_ESCRITOS = 'Sin puntos escritos para esta letra.';
 
 export function acordeEnCurso({ presionados, acorde }: AcordeEnCurso, origen: OrigenAcorde) {
   const sueltos = acorde & ~presionados;
@@ -406,11 +407,19 @@ export const marcadosConElDispositivo = (mascara: Mascara) =>
   `Marcados con el dispositivo: ${describirPuntos(mascara)}.`;
 export const marcandoEnCeldaVirtual = (mascara: Mascara) =>
   `Marcando en la celda virtual: ${describirPuntos(mascara)}.`;
-/** La orientación solo se dice con los botones: el teclado y la celda virtual son siempre directos. */
-export const ultimoAcorde = (mascara: Mascara, origen: OrigenAcorde, orientacion: Orientacion) =>
-  (origen === 'dispositivo'
-    ? `Última letra ${TEXTO_ORIGEN[origen]}, en ${orientacion}`
-    : `Último acorde ${TEXTO_ORIGEN[origen]}`) + `: ${puntosYSigno(mascara)}`;
+/**
+ * La orientación solo se dice con los botones: el teclado y la celda virtual son siempre directos. Aquí se
+ * escriben letras: cualquier otro signo se dice solo por sus puntos, como en el resultado (F7, P35).
+ */
+export function ultimoAcorde(mascara: Mascara, origen: OrigenAcorde, orientacion: Orientacion) {
+  const signo = signoPorMascara(mascara);
+  const cual = signo && esLetra(signo) ? nombreConArticulo(signo) : 'que no es ninguna letra';
+  const entrada =
+    origen === 'dispositivo'
+      ? `Última letra ${TEXTO_ORIGEN[origen]}, en ${orientacion}`
+      : `Último acorde ${TEXTO_ORIGEN[origen]}`;
+  return `${entrada}: ${describirPuntos(mascara)}, ${cual}.`;
+}
 
 // ───────────────────────── celda de lectura ─────────────────────────
 
@@ -423,18 +432,13 @@ export const notaLectura = (esFisico: boolean) =>
 
 const YA_PUEDE_TOCAR = 'Ya puede tocar la celda.';
 
+/** «la ce», pero «coma»: la tabla no dice qué artículo lleva un signo que no es letra. */
+const nombrar = (signo: Signo) => (esLetra(signo) ? nombreConArticulo(signo) : signo.nombre);
+
 function describirSigno(signo: Signo): string {
   const figura = signo.figura ? ` Figura: ${signo.figura}.` : '';
-  return `${mayuscula(nombreConArticulo(signo))}: ${describirPuntos(signo.mascara)}.${figura}`;
+  return `${mayuscula(nombrar(signo))}: ${describirPuntos(signo.mascara)}.${figura}`;
 }
-
-const puntosYSigno = (mascara: Mascara) => {
-  const signo = signoPorMascara(mascara);
-  return (
-    describirPuntos(mascara) +
-    (signo ? `, ${nombreConArticulo(signo)}.` : ', que no corresponde a ningún signo.')
-  );
-};
 
 export const letraMostrada = (signo: Signo) =>
   `${describirSigno(signo)} Tóquela y luego escríbala.`;
@@ -445,5 +449,7 @@ export const puntoLevantado = (mascara: Mascara) =>
 export function celdaLevantada(mascara: Mascara | null): string {
   if (mascara === null) return 'Todavía no se ha levantado nada con este dispositivo.';
   if (mascara === 0) return PUNTOS_ABAJO;
-  return `En la celda: ${puntosYSigno(mascara)}`;
+  const signo = signoPorMascara(mascara);
+  const cual = signo ? nombrar(signo) : 'que no corresponde a ningún signo';
+  return `En la celda: ${describirPuntos(mascara)}, ${cual}.`;
 }

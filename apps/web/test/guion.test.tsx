@@ -3,7 +3,16 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mascaraAPuntos, type Punto } from '@braille/core';
+import {
+  MODULOS,
+  describirEvaluacion,
+  evaluar,
+  letrasDeModulo,
+  mascaraAPuntos,
+  mascaraDesdeCadena,
+  signoPorId,
+  type Punto,
+} from '@braille/core';
 import { App } from '../src/App';
 import * as guion from '../src/narracion/guion';
 import { ESPERA, NOMBRE_BOTON_CONECTAR, puertoFalso, simularSerial } from './ayudas';
@@ -19,7 +28,7 @@ describe('RF-18: guion en «usted»', () => {
     [guion.CELDA_VIRTUAL_VACIA, 'La celda está vacía: marque al menos un punto.'],
     [guion.noConfirmoQueBajo(true), 'La celda no confirmó que bajó. Puede seguir escribiendo.'],
     [guion.noConfirmoQueBajo(false), 'La celda no confirmó que bajó.'],
-    [guion.SIN_PUNTOS_ESCRITOS, 'Todavía no ha presionado ningún punto.'],
+    [guion.SIN_PUNTOS_ESCRITOS, 'Sin puntos escritos para esta letra.'],
     [
       guion.acordeEnCurso({ presionados: 1, acorde: 3 }, 'teclado'),
       'Escribiendo con el teclado: puntos 1 y 2. Ya soltó punto 2, pero sigue en el acorde.',
@@ -96,6 +105,16 @@ describe('RF-18: guion en «usted»', () => {
     expect(ajenos.filter(esNumero)).toEqual([]);
   });
 
+  it('258: ningún resultado se confunde con el número de un punto', () => {
+    const resultados = MODULOS.flatMap(letrasDeModulo).flatMap((letra) =>
+      Array.from({ length: 64 }, (_, mascara) =>
+        describirEvaluacion(evaluar(letra.mascara, mascara), letra),
+      ),
+    );
+    expect(resultados).toHaveLength(27 * 64);
+    expect(resultados.filter(esNumero)).toEqual([]);
+  });
+
   it('la falla del puerto ocupado también', async () => {
     const usuario = userEvent.setup();
     const { puerto } = puertoFalso({ puertoOcupado: true });
@@ -108,5 +127,58 @@ describe('RF-18: guion en «usted»', () => {
     expect(aviso.textContent).toBe(
       'No se pudo conectar: El puerto está ocupado o no responde. Cierre el monitor serie o la otra pestaña que lo use y vuelva a intentarlo.',
     );
+  });
+});
+
+describe('RF-15: cómo se nombra lo que no es una letra', () => {
+  const m = mascaraDesdeCadena;
+  const signo = (id: string) => signoPorId(id)!;
+
+  it.each([
+    [
+      '254',
+      guion.ultimoAcorde(m('14'), 'dispositivo', 'pizarra'),
+      'Última letra con el dispositivo, en pizarra: puntos 1 y 4, la ce.',
+    ],
+    [
+      '254: con tilde también es letra',
+      guion.ultimoAcorde(m('346'), 'teclado', 'pizarra'),
+      'Último acorde con el teclado: puntos 3, 4 y 6, la o con tilde.',
+    ],
+    [
+      '255: la coma, con los botones',
+      guion.ultimoAcorde(m('2'), 'dispositivo', 'pizarra'),
+      'Última letra con el dispositivo, en pizarra: punto 2, que no es ninguna letra.',
+    ],
+    [
+      '255: ni siquiera es un signo, con el teclado',
+      guion.ultimoAcorde(m('4'), 'teclado', 'pizarra'),
+      'Último acorde con el teclado: punto 4, que no es ninguna letra.',
+    ],
+    [
+      '255: el signo de mayúscula, con la celda virtual',
+      guion.ultimoAcorde(m('46'), 'celda virtual', 'directa'),
+      'Último acorde con la celda virtual: puntos 4 y 6, que no es ninguna letra.',
+    ],
+    ['256', guion.signoLevantado(signo('coma')), 'Coma: punto 2. Ya puede tocar la celda.'],
+    [
+      '256: con una letra no cambia',
+      guion.signoLevantado(signo('c')),
+      'La ce: puntos 1 y 4. Ya puede tocar la celda.',
+    ],
+    ['256', guion.celdaLevantada(m('2')), 'En la celda: punto 2, coma.'],
+    ['256', guion.celdaLevantada(m('46')), 'En la celda: puntos 4 y 6, signo de mayúscula.'],
+    [
+      '256: con una letra no cambia',
+      guion.celdaLevantada(m('14')),
+      'En la celda: puntos 1 y 4, la ce.',
+    ],
+    [
+      '256: sin signo no cambia',
+      guion.celdaLevantada(m('4')),
+      'En la celda: punto 4, que no corresponde a ningún signo.',
+    ],
+  ])('%s: «%s»', (_caso, texto, esperado) => {
+    expect(texto).toBe(esperado);
   });
 });

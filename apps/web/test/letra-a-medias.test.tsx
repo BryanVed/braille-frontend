@@ -120,7 +120,7 @@ describe('RF-02: interrupciones con la letra a medias', () => {
     tecla('keyDown', 'd');
     tecla('keyUp', 'd');
     await adelantar(100);
-    expect(anuncios.at(-1)).toMatch(/^Marcó el punto 2\.|^Escribió el coma\./);
+    expect(anuncios.at(-1)).toMatch(/^Marcó el punto 2\./);
   });
 
   it.each([
@@ -324,7 +324,7 @@ describe('RF-11: cambios con la letra a medias', () => {
       await volver(usuario);
       await soltar(falso, 1);
       await cerrarLetra();
-      expect(anuncios.at(-1)).toMatch(/^Escribió la ele\. Sobran los puntos 2 y 3\./);
+      expect(anuncios.at(-1)).toMatch(/^Escribió la ele\. Sobraron los puntos 2 y 3\./);
     },
   );
 

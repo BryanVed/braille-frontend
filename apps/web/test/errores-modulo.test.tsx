@@ -298,9 +298,7 @@ describe('RF-48: la letra dictada cambia con pulsadores presionados', () => {
 
     expect(anuncios).toEqual([]);
     expect(celdas(falso)).toHaveLength(11); // las diez presentadas y la letra correcta
-    expect(
-      escritura().getByText(/^Última letra con el dispositivo, en pizarra: punto 2/),
-    ).toBeTruthy();
+    expect(escritura().getByText('Sin puntos escritos para esta letra.')).toBeTruthy();
     expect(escritura().getByText('Faltan 10 letras por escribir.')).toBeTruthy();
     expect(listaDeLetras().value).toBe('c');
     expect(document.activeElement).toBe(listaDeLetras());
@@ -344,7 +342,7 @@ describe('RF-48: la letra dictada cambia con pulsadores presionados', () => {
 
     await soltar(falso, 1);
 
-    await esperarAnuncio('Escribió la be. Sobra el punto 2.');
+    await esperarAnuncio('Escribió la be. Sobró el punto 2.');
   });
 
   it.each(['el teclado', 'la celda virtual'])(

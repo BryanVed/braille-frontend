@@ -409,7 +409,7 @@ describe('RF-16: la celda no confirma que bajó (75 y 90)', () => {
     await confirmar(falso);
     await pasar(2_000);
     expect(anuncios).toEqual([
-      'Escribió la be. Sobra el punto 2.',
+      'Escribió la be. Sobró el punto 2.',
       expect.stringMatching(/^Esta es la a\./),
     ]);
   });

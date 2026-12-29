@@ -151,7 +151,7 @@ describe('RF-04: retroalimentación al escribir', () => {
 
     emitirAcorde(falso, 2); // la letra pedida es la a (punto 1): se escribe mal
     await cerrarLetra();
-    await screen.findByText(/^Escribió el coma\./, {}, ESPERA);
+    await screen.findByText(/^Marcó el punto 2\./, {}, ESPERA);
 
     const correcta = await esperarOrdenCell(falso, 1);
     expect(correcta).toMatchObject({ m: 1 }); // la pedida, no la escrita (ADR-0019)

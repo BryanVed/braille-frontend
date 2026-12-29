@@ -69,7 +69,7 @@ export function SeccionLectura({
         <label className="campo">
           Signo
           <select value={idSigno} onChange={(e) => setIdSigno(e.target.value)}>
-            <OpcionesDeSignos grupos={GRUPOS_DE_SIGNOS} />
+            <OpcionesDeSignos grupos={GRUPOS_DE_SIGNOS} conPuntos />
           </select>
         </label>
         <div className="acciones">
