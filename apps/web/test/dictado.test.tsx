@@ -190,8 +190,15 @@ describe('RF-35: el visor no muestra la respuesta de la letra que se dicta', () 
   );
 
   it('267: cambiar de módulo vacía el visor, y tocar el mismo módulo no', async () => {
-    const { usuario, falso } = await escribiendo();
+    const { usuario, falso, anuncios } = await escribiendo();
     await escribir(falso, MASCARAS_A_J);
+    // Tras un acierto, tocar el mismo módulo conserva lo escrito.
+    await usuario.click(boton(/^Módulo 1/));
+    await pasarVentana();
+    expect(visor()).toEqual({
+      texto: 'Última letra con el dispositivo, en pizarra: puntos 2, 4 y 5, la jota.',
+      dibujados: '245',
+    });
     await pulsar(falso, 1, 3); // la ka, por error
     await cerrarLetra();
     await cerrarLetra();
@@ -200,8 +207,16 @@ describe('RF-35: el visor no muestra la respuesta de la letra que se dicta', () 
     await pasarVentana();
     expect(visor().texto).toMatch(/: puntos 1 y 3, la ka\.$/);
 
+    const dichos = [...anuncios];
+    const movidos = ordenes(falso);
     await usuario.click(boton(/^Módulo 2/));
     await pasarVentana();
+    // Solo se oye la entrada al módulo, como siempre, y la celda no se mueve.
+    expect(anuncios).toEqual([
+      ...dichos,
+      'Módulo 2, Serie 2: de la ka a la te. Faltan 10 letras por presentar.',
+    ]);
+    expect(ordenes(falso)).toEqual(movidos);
     await completarLectura(usuario);
 
     expect(listaDeLetras().value).toBe('k');
