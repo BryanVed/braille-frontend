@@ -393,7 +393,7 @@ const TEXTO_ORIGEN: Record<OrigenAcorde, string> = {
   dispositivo: 'con el dispositivo',
 };
 
-export const SIN_PUNTOS_ESCRITOS = 'Todavía no ha presionado ningún punto.';
+export const SIN_PUNTOS_ESCRITOS = 'Sin puntos escritos para esta letra.';
 
 export function acordeEnCurso({ presionados, acorde }: AcordeEnCurso, origen: OrigenAcorde) {
   const sueltos = acorde & ~presionados;

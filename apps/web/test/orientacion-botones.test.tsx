@@ -247,7 +247,7 @@ describe('RF-13: cambiar la orientación durante la práctica', () => {
 
     expect(anuncios).toEqual([CONFIRMACION.directa]);
     expect(levantadas(falso)).toEqual([]);
-    expect(escritura().getByText('Todavía no ha presionado ningún punto.')).toBeTruthy();
+    expect(escritura().getByText('Sin puntos escritos para esta letra.')).toBeTruthy();
     expect(escritura().getByText('Faltan 10 letras por escribir.')).toBeTruthy();
 
     await pulsar(falso, 1);

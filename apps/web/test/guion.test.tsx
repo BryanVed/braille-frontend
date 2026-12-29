@@ -28,7 +28,7 @@ describe('RF-18: guion en «usted»', () => {
     [guion.CELDA_VIRTUAL_VACIA, 'La celda está vacía: marque al menos un punto.'],
     [guion.noConfirmoQueBajo(true), 'La celda no confirmó que bajó. Puede seguir escribiendo.'],
     [guion.noConfirmoQueBajo(false), 'La celda no confirmó que bajó.'],
-    [guion.SIN_PUNTOS_ESCRITOS, 'Todavía no ha presionado ningún punto.'],
+    [guion.SIN_PUNTOS_ESCRITOS, 'Sin puntos escritos para esta letra.'],
     [
       guion.acordeEnCurso({ presionados: 1, acorde: 3 }, 'teclado'),
       'Escribiendo con el teclado: puntos 1 y 2. Ya soltó punto 2, pero sigue en el acorde.',

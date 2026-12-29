@@ -18,8 +18,9 @@ interface PropsVisor {
 /**
  * Visor de la celda: muestra los puntos de lo que se está escribiendo (teclado de seis teclas, botones
  * del dispositivo o celda virtual) y, cuando no hay nada en curso, lo último que se escribió desde
- * cualquier entrada. Con los botones se dibuja todo lo marcado, también lo que ya se soltó. El texto no
- * es región live: los anuncios siguen saliendo por una sola voz.
+ * cualquier entrada, hasta que se elige otra letra u otro módulo (RF-35). Con los botones se dibuja todo
+ * lo marcado, también lo que ya se soltó. El texto no es región live: los anuncios siguen saliendo por una
+ * sola voz.
  */
 export function VisorCelda({ teclado, letra, celdaVirtual, ultimo }: PropsVisor) {
   let enCurso: AcordeEnCurso | null = null;

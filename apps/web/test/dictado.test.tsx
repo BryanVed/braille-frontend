@@ -6,16 +6,20 @@ import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MODULOS, letrasDeModulo } from '@braille/core';
 import { OpcionesDeSignos } from '../src/practica/OpcionesDeSignos';
-import { completarLectura, pasarVentana, usarRelojSimulado } from './ayudas';
+import { MASCARAS_A_J, completarLectura, pasarVentana, usarRelojSimulado } from './ayudas';
 import {
+  MARCADOS,
   dictar,
   enviarVirtual,
   escribiendo,
   listaDeLetras,
+  ordenes,
+  presionar,
   pulsar,
+  soltar,
   tecla,
 } from './ayudas-escritura';
-import { boton, cerrarLetra, escritura, montar } from './ayudas-modulo';
+import { boton, cerrarLetra, escribir, escritura, montar } from './ayudas-modulo';
 
 vi.setConfig({ testTimeout: 20_000 });
 usarRelojSimulado();
@@ -116,4 +120,109 @@ describe('RF-15: la misma explicación con las cuatro entradas', () => {
       expect(escritura().getByText('Faltan 10 letras por escribir.')).toBeTruthy();
     },
   );
+});
+
+describe('RF-35: el visor no muestra la respuesta de la letra que se dicta', () => {
+  type Contexto = Awaited<ReturnType<typeof escribiendo>>;
+  const VACIO = 'Sin puntos escritos para esta letra.';
+  const ULTIMO = /^Últim[ao] (letra|acorde)/;
+  /** Lo que se lee en el visor y los puntos que dibuja. */
+  const visor = () => {
+    const seccion = screen.getByRole('region', { name: 'Visor de la celda' });
+    const dibujados = [...seccion.querySelectorAll('[data-estado]:not([data-estado="vacio"])')];
+    return {
+      texto: seccion.querySelector('.estado-celda')?.textContent,
+      dibujados: dibujados.map((punto) => punto.textContent).join(''),
+    };
+  };
+  const ENTRADAS: [string, (contexto: Contexto) => Promise<void>][] = [
+    [
+      'los botones',
+      async ({ falso }) => {
+        await pulsar(falso, 1, 4);
+        await cerrarLetra();
+      },
+    ],
+    [
+      'el teclado',
+      async () => {
+        for (const t of ['f', 'j']) tecla('keyDown', t);
+        for (const t of ['f', 'j']) tecla('keyUp', t);
+        await pasarVentana();
+      },
+    ],
+    [
+      'la celda virtual',
+      async ({ usuario }) => {
+        await enviarVirtual(usuario, 1, 4);
+        await pasarVentana();
+      },
+    ],
+  ];
+  const RESPUESTAS = ENTRADAS.flatMap(([entrada, escribirLaCe]) => [
+    { entrada, escribirLaCe, resultado: 'un acierto', dictada: 'c', otra: 'c' },
+    { entrada, escribirLaCe, resultado: 'un acierto', dictada: 'c', otra: 'h' },
+    { entrada, escribirLaCe, resultado: 'un error', dictada: 'd', otra: 'c' },
+    { entrada, escribirLaCe, resultado: 'un error', dictada: 'd', otra: 'h' },
+  ]);
+
+  it.each(RESPUESTAS)(
+    '267: con $entrada, tras $resultado escribiendo la c, elegir la $otra vacía el visor',
+    async ({ escribirLaCe, dictada, otra }) => {
+      const contexto = await escribiendo();
+      await dictar(contexto.usuario, dictada);
+      await escribirLaCe(contexto);
+      await cerrarLetra(); // también la invitación a comparar
+      // Sin cambiar de letra, lo que se escribió se sigue viendo.
+      expect(visor().texto).toMatch(ULTIMO);
+      expect(visor().texto).toMatch(/: puntos 1 y 4, la ce\.$/);
+      expect(visor().dibujados).toBe('14');
+      const dichos = [...contexto.anuncios];
+      const movidos = ordenes(contexto.falso);
+
+      await dictar(contexto.usuario, otra);
+      await pasarVentana();
+
+      expect(visor()).toEqual({ texto: VACIO, dibujados: '' });
+      expect(contexto.anuncios).toEqual(dichos);
+      expect(ordenes(contexto.falso)).toEqual(movidos);
+    },
+  );
+
+  it('267: cambiar de módulo vacía el visor, y tocar el mismo módulo no', async () => {
+    const { usuario, falso } = await escribiendo();
+    await escribir(falso, MASCARAS_A_J);
+    await pulsar(falso, 1, 3); // la ka, por error
+    await cerrarLetra();
+    await cerrarLetra();
+    expect(visor().texto).toMatch(/: puntos 1 y 3, la ka\.$/);
+    await usuario.click(boton(/^Módulo 1/));
+    await pasarVentana();
+    expect(visor().texto).toMatch(/: puntos 1 y 3, la ka\.$/);
+
+    await usuario.click(boton(/^Módulo 2/));
+    await pasarVentana();
+    await completarLectura(usuario);
+
+    expect(listaDeLetras().value).toBe('k');
+    expect(visor()).toEqual({ texto: VACIO, dibujados: '' });
+  });
+
+  it('267: lo que se está marcando al elegir otra letra se sigue viendo', async () => {
+    const { usuario, falso } = await escribiendo();
+    await pulsar(falso, 1);
+    await cerrarLetra();
+    await presionar(falso, 1, 2);
+    expect(visor().texto).toMatch(MARCADOS);
+
+    await dictar(usuario, 'f');
+
+    expect(visor()).toEqual({
+      texto: 'Marcados con el dispositivo: puntos 1 y 2.',
+      dibujados: '12',
+    });
+    await soltar(falso, 1, 2);
+    await cerrarLetra();
+    expect(visor()).toEqual({ texto: VACIO, dibujados: '' });
+  });
 });

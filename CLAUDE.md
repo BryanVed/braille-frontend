@@ -105,7 +105,8 @@ Los paquetes exportan su `src/index.ts` directamente (sin paso de compilación).
 - **Dictar y explicar el error (RF-15):** la clase sale de `evaluar` (`braille-core`) en el orden de RN-53, el mismo de
   `resultadoDeEscritura` en la API: si cambia uno, cambia el otro y sus pruebas. Al responder solo se nombran letras;
   cualquier otro signo se dice por sus puntos. Los puntos de la letra que se dicta son la respuesta: no van en la
-  consigna ni en la lista (`OpcionesDeSignos` los oculta salvo con `conPuntos`).
+  consigna ni en la lista (`OpcionesDeSignos` los oculta salvo con `conPuntos`). El visor se vacía al elegir cualquier otra letra o módulo
+  (`setUltimoAcorde(null)`), no solo si coincide con lo escrito: eso daría una pista.
 - **Clics y tonos (RF-36, ADR-0025):** si suena un clic, el botón contó: mirar antes todo lo que lo ignora.
   Las pulsaciones que llegan en los 50 ms siguientes a un clic no agregan otro, y ninguno se programa para
   después.
