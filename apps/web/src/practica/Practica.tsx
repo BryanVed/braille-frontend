@@ -1,0 +1,310 @@
+import { useCallback, useRef } from 'react';
+import { MODULOS, moduloAbierto, signoPorId, type Modulo } from '@braille/core';
+import { ListaModulos } from '../ListaModulos';
+import * as guion from '../narracion/guion';
+import type { Narrador, OpcionesMensaje } from '../narracion/narrador';
+import type { ModoNarracion } from '../narracion/preferencia';
+import { PresentacionLetras } from '../PresentacionLetras';
+import type { Sonidos } from '../sonido/sonidos';
+import { MODULOS_DISPONIBLES, ejercicioDe } from './ejercicio';
+import { SeccionAjustes } from './SeccionAjustes';
+import { SeccionDispositivo } from './SeccionDispositivo';
+import { SeccionEscritura } from './SeccionEscritura';
+import { SeccionLectura } from './SeccionLectura';
+import { useAjustes, useCambiarAjustes } from './useAjustes';
+import { useBotones } from './useBotones';
+import { useCelda } from './useCelda';
+import { useConexion } from './useConexion';
+import { puedeMoverCelda, useDispositivo } from './useDispositivo';
+import { useEjercicio } from './useEjercicio';
+import { useEntradas } from './useEntradas';
+import { useEscrituraEnPantalla } from './useEscrituraEnPantalla';
+import { useLectura } from './useLectura';
+import { usePedidos } from './usePedidos';
+import { useRespuesta } from './useRespuesta';
+
+interface PropsPractica {
+  permitirSimulador: boolean;
+  narrador: Narrador;
+  sonidos: Sonidos;
+  modoNarracion: ModoNarracion;
+  /** `prioridad`: la de la confirmación del modo. */
+  onElegirNarracion: (
+    modo: ModoNarracion,
+    prioridad?: OpcionesMensaje['prioridad'],
+  ) => Promise<void>;
+  /** true si se acaba de elegir el modo: el foco sigue en «Dispositivo», y no se pierde. */
+  enfocarAlEntrar: boolean;
+}
+
+/** Conexión del dispositivo, ajustes y práctica: todo lo que viene después de elegir el modo. */
+export function Practica({
+  permitirSimulador,
+  narrador,
+  sonidos,
+  modoNarracion,
+  onElegirNarracion,
+  enfocarAlEntrar,
+}: PropsPractica) {
+  const estadoDelDispositivo = useDispositivo();
+  const enCurso = useEjercicio();
+  const ajustes = useAjustes(sonidos);
+  const pedidos = usePedidos(narrador);
+  const entradas = useEntradas(narrador);
+  const celda = useCelda({ estadoDelDispositivo, enCurso, pedidos, entradas });
+  const respuesta = useRespuesta({
+    narrador,
+    sonidos,
+    estadoDelDispositivo,
+    enCurso,
+    ajustes,
+    pedidos,
+    entradas,
+    celda,
+  });
+  const botones = useBotones({
+    narrador,
+    sonidos,
+    enCurso,
+    ajustes,
+    pedidos,
+    entradas,
+    celda,
+    respuesta,
+  });
+  const { simulador, dispositivo, estado, practicaDisponible, interrumpidoRef } =
+    estadoDelDispositivo;
+  const { ejercicio, ejercicioRef, actualizarEjercicio, ultimaActividadRef } = enCurso;
+  const { orientacion, segundos, conSonidos, conNumeros, hayAudio } = ajustes;
+  const { anunciar, comparacionRef, nuevoPedido, anunciarSinMover } = pedidos;
+  const {
+    celdaVirtual,
+    actualizarCeldaVirtual,
+    teclado,
+    letra,
+    descartarMarcados,
+    dejarLetra,
+    ultimoAcorde,
+  } = entradas;
+  const { celdaLevantada } = celda;
+  const { repetirInstruccion } = respuesta;
+  const { modulo, progreso } = ejercicio;
+  const esFisico = dispositivo !== simulador;
+  /**
+   * Con la práctica en pantalla, `conectando` es un reinicio del dispositivo que se recupera solo.
+   * Los botones siguen habilitados para no perder el foco: lo que se pida entonces se cancela y lo
+   * explica el aviso de conexión.
+   */
+  const celdaHabilitada = puedeMoverCelda(estado) || estado === 'conectando';
+  const usandoSimulador = !esFisico && permitirSimulador;
+
+  const { elegirOrientacion, elegirSegundos, elegirNumeros, elegirSonidos, elegirNarracion } =
+    useCambiarAjustes({
+      narrador,
+      sonidos,
+      modoNarracion,
+      onElegirNarracion,
+      ajustes,
+      pedidos,
+      entradas,
+      respuesta,
+    });
+
+  /** Se reemplaza en cada render: así la tecla Repetir presenta la letra actual, no una vieja. */
+  const presentarLetraRef = useRef<() => Promise<void>>(() => Promise.resolve());
+
+  /** Tecla Repetir del dispositivo: repite lo último, la presentación o la instrucción (RF-07). */
+  const repetirUltimo = useCallback(() => {
+    if (interrumpidoRef.current) return; // lo explica el aviso de conexión
+    // Mientras la celda baja para un nuevo intento, es la misma espera, aunque se cambiara de letra.
+    if (comparacionRef.current?.fase === 'bajando') return;
+    if (ultimaActividadRef.current === 'presentacion') void presentarLetraRef.current();
+    else repetirInstruccion();
+  }, [repetirInstruccion, comparacionRef, interrumpidoRef, ultimaActividadRef]);
+
+  const {
+    areaEscrituraRef,
+    presentarRef,
+    reconectarRef,
+    tituloDispositivoRef,
+    conectarUsb,
+    reconectar,
+    volverAlSimulador,
+  } = useConexion({
+    permitirSimulador,
+    enfocarAlEntrar,
+    narrador,
+    estadoDelDispositivo,
+    enCurso,
+    pedidos,
+    entradas,
+    celda,
+    respuesta,
+    botones,
+    repetirUltimo,
+  });
+
+  const { lector, alternarPunto, enviarCeldaVirtual } = useEscrituraEnPantalla({
+    sonidos,
+    estadoDelDispositivo,
+    pedidos,
+    entradas,
+    celda,
+    respuesta,
+  });
+  const {
+    presentarLetra,
+    siguienteLetra,
+    mostrarEnCelda,
+    levantarSigno,
+    levantarPunto,
+    bajarCelda,
+  } = useLectura({
+    estadoDelDispositivo,
+    enCurso,
+    ajustes,
+    pedidos,
+    entradas,
+    celda,
+    respuesta,
+    presentarLetraRef,
+  });
+
+  function elegirModulo(nuevo: Modulo) {
+    const actual = ejercicioRef.current;
+    const posicion = MODULOS_DISPONIBLES.indexOf(nuevo);
+    if (posicion === -1) {
+      anunciarSinMover(guion.moduloNoDisponible(nuevo));
+      return;
+    }
+    if (!moduloAbierto(actual.progreso, nuevo, MODULOS_DISPONIBLES)) {
+      const anterior = MODULOS_DISPONIBLES[posicion - 1]!;
+      anunciarSinMover(guion.moduloCerrado(nuevo, anterior));
+      return;
+    }
+    ultimaActividadRef.current = 'instruccion';
+    if (nuevo === actual.modulo && comparacionRef.current) {
+      anunciarSinMover(guion.letrasDelModulo(nuevo)); // la comparación sigue: todavía no se escribe
+      return;
+    }
+    nuevoPedido();
+    comparacionRef.current = null;
+    if (nuevo !== actual.modulo) {
+      descartarMarcados();
+      actualizarEjercicio(ejercicioDe(nuevo, actual.progreso));
+      actualizarCeldaVirtual(0);
+    }
+    anunciar(guion.entradaAlModulo(ejercicioRef.current));
+  }
+
+  /**
+   * Fija la letra del módulo que se va a escribir. Con la voz del sitio dice la nueva instrucción,
+   * que es lo último que se pidió (RF-18). Con el lector de pantalla no anuncia nada: el cuadro
+   * combinado ya dice la letra al cambiarla, y así recorrerlo con las flechas no llena la región live.
+   */
+  function dictarLetra(id: string) {
+    comparacionRef.current = null;
+    dejarLetra();
+    actualizarEjercicio({ objetivo: signoPorId(id)! });
+    if (narrador.usaVoz) {
+      repetirInstruccion();
+      return;
+    }
+    ultimaActividadRef.current = 'instruccion';
+    narrador.retirarConsigna();
+  }
+
+  return (
+    <>
+      <SeccionDispositivo
+        estado={estado}
+        esFisico={esFisico}
+        usandoSimulador={usandoSimulador}
+        permitirSimulador={permitirSimulador}
+        refTitulo={tituloDispositivoRef}
+        refReconectar={reconectarRef}
+        onConectar={conectarUsb}
+        onReconectar={reconectar}
+        onVolverAlSimulador={volverAlSimulador}
+      />
+
+      <SeccionAjustes
+        modoNarracion={modoNarracion}
+        onElegirNarracion={elegirNarracion}
+        orientacion={orientacion}
+        onElegirOrientacion={elegirOrientacion}
+        segundos={segundos}
+        onElegirSegundos={elegirSegundos}
+        numeros={conNumeros}
+        onElegirNumeros={elegirNumeros}
+        sonidos={conSonidos}
+        onElegirSonidos={elegirSonidos}
+        hayAudio={hayAudio}
+      />
+
+      {practicaDisponible && (
+        <ListaModulos
+          modulos={MODULOS}
+          disponibles={MODULOS_DISPONIBLES}
+          progreso={progreso}
+          actual={modulo}
+          onElegir={elegirModulo}
+        />
+      )}
+
+      {practicaDisponible && (
+        <div className="zonas">
+          <section aria-labelledby="t-aprender" className="zona">
+            <h2 id="t-aprender" className="zona-titulo">
+              Aprender: lectura
+            </h2>
+            <PresentacionLetras
+              habilitada={celdaHabilitada}
+              refPresentar={presentarRef}
+              onPresentar={presentarLetra}
+              onSiguiente={siguienteLetra}
+            />
+          </section>
+
+          <section aria-labelledby="t-practicar" className="zona">
+            <h2 id="t-practicar" className="zona-titulo">
+              Practicar: escritura
+            </h2>
+            <SeccionEscritura
+              ejercicio={ejercicio}
+              segundos={segundos}
+              celdaHabilitada={celdaHabilitada}
+              teclado={teclado}
+              letra={letra}
+              celdaVirtual={celdaVirtual}
+              ultimoAcorde={ultimoAcorde}
+              refArea={areaEscrituraRef}
+              lector={lector}
+              onDictar={dictarLetra}
+              onRepetir={repetirInstruccion}
+              onMostrar={mostrarEnCelda}
+              onAlternarPunto={alternarPunto}
+              onEnviarCelda={enviarCeldaVirtual}
+            />
+          </section>
+
+          {permitirSimulador && (
+            <section aria-labelledby="t-herramientas" className="zona zona-herramientas">
+              <h2 id="t-herramientas" className="zona-titulo">
+                Herramientas de prueba
+              </h2>
+              <SeccionLectura
+                levantada={celdaLevantada}
+                esFisico={esFisico}
+                habilitada={celdaHabilitada}
+                onLevantar={levantarSigno}
+                onLevantarPunto={levantarPunto}
+                onBajar={bajarCelda}
+              />
+            </section>
+          )}
+        </div>
+      )}
+    </>
+  );
+}

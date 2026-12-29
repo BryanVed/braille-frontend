@@ -11,7 +11,7 @@ interface PropsListaModulos {
 
 /**
  * Módulos en orden de enseñanza (RF-08, RF-48). Los cerrados también reciben el foco, con
- * `aria-disabled` en lugar de `disabled`: así se llega a ellos con Tab y, al activarlos, `App`
+ * `aria-disabled` en lugar de `disabled`: así se llega a ellos con Tab y, al activarlos, `Practica`
  * narra cómo se abren.
  */
 export function ListaModulos({

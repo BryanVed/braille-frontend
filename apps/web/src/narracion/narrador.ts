@@ -78,6 +78,12 @@ function resolver(mensaje: Mensaje | null, sono: boolean): void {
   avisar(sono);
 }
 
+/**
+ * Al cargar la página NVDA está leyendo el título y descarta un aviso de la región en vivo que
+ * llega enseguida (N-24). El aviso inicial espera a que termine esa lectura.
+ */
+export const RETARDO_AVISO_INICIAL_MS = 1_500;
+
 /** Vaciar primero la región permite repetir un mensaje idéntico. */
 const RETARDO_REGION_MS = 60;
 /** Entre dos mensajes seguidos en la región: que el lector alcance a tomar el primero. */
