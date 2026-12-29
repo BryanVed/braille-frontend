@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { Link } from 'react-router';
-import { BarraDeSesion } from './entrada/BarraDeSesion';
+import { BarraDeSesion, SesionSinConfirmar } from './entrada/BarraDeSesion';
 import { Comprobando, Entrada, EntrarOtraVez } from './entrada/Entrada';
 import { useAlPerderElFoco } from './entrada/useAlPerderElFoco';
 import { RUTA_DE_ENTRADA, pantallaDe, useDireccion, useTituloYFoco } from './entrada/usePantalla';
@@ -59,6 +59,7 @@ export function Principal({
 
   const enPractica = pantalla === 'práctica' && practica !== null;
   const abierta = estado.tipo === 'abierta';
+  const alPerderElFoco = () => (entrarOtraVezRef.current ?? tituloRef.current)?.focus();
 
   return (
     <main>
@@ -81,7 +82,14 @@ export function Principal({
             nombre={estado.persona.nombre}
             narrador={narrador}
             control={control}
-            onPerderElFoco={() => (entrarOtraVezRef.current ?? tituloRef.current)?.focus()}
+            onPerderElFoco={alPerderElFoco}
+          />
+        )}
+        {enPractica && abierta && estado.porConfirmar && estado.porConfirmar !== 'consultando' && (
+          <SesionSinConfirmar
+            sesion={sesion}
+            comprobando={estado.porConfirmar === 'pedida'}
+            onPerderElFoco={alPerderElFoco}
           />
         )}
         {enPractica && !abierta && practica.de === null && (

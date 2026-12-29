@@ -77,7 +77,7 @@ Los paquetes exportan su `src/index.ts` directamente (sin paso de compilación).
 - **La sesión y la práctica (RF-56, ADR-0027):** la pantalla la decide `Sesion`, no la dirección, que se corrige
   después. Que la sesión venza o que falle una consulta nunca desmonta la práctica: solo la quitan salir, terminarla u
   otra persona. Con `pagehide` el nombre se oculta (`porConfirmar`) hasta que la API lo
-  confirme. `Principal` es una sola ruta para todas las direcciones, y `Practica` va siempre en el mismo lugar: no
+  confirme; si falla, `SesionSinConfirmar` ocupa el lugar de la barra (caso 230). `Principal` es una sola ruta para todas las direcciones, y `Practica` va siempre en el mismo lugar: no
   envolverla ni moverla. Una ruta fuera de `Principal` la desmontaría con el puerto abierto.
 - **Cerrar la práctica:** solo con `ControlDePractica.cerrar()`, antes de quitarla de la pantalla. Nunca en la
   limpieza de un efecto: StrictMode cortaría una conexión buena. Lo que quede en camino en `useConexion` debe

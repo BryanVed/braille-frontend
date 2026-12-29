@@ -102,6 +102,9 @@ export const FALLO_EL_SERVIDOR_AL_SALIR =
 /** No dice «venció»: pudo cerrarse en otra pestaña o al cambiar la contraseña. */
 export const SESION_CERRADA =
   'Su sesión ya no está abierta. Puede seguir practicando. Para usar su cuenta, entre otra vez.';
+/** El navegador recuperó la página y no se sabe de quién es la sesión: no se dice ningún nombre (caso 230). */
+export const SESION_SIN_CONFIRMAR =
+  'No se pudo comprobar su sesión. Puede seguir practicando. Para cerrar la sesión, vuelva a comprobarla.';
 
 // ───────────────────────── orientación de los botones ─────────────────────────
 

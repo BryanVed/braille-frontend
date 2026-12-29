@@ -11,9 +11,15 @@ import {
 } from '../api/sesion-acceso';
 import type { Rechazada } from '../api/cliente';
 
+/**
+ * El navegador recuperó la página guardada y todavía no se sabe de quién es la sesión: el nombre no se ve
+ * (casos 208 y 230). Primero se consulta en silencio; si falla se avisa, y la persona puede pedirla otra vez.
+ */
+export type PorConfirmar = 'consultando' | 'falló' | 'pedida';
+
 export type EstadoDeSesion =
   | { tipo: 'consultando' }
-  | { tipo: 'abierta'; persona: SesionDeAcceso['usuario']; porConfirmar?: true }
+  | { tipo: 'abierta'; persona: SesionDeAcceso['usuario']; porConfirmar?: PorConfirmar }
   | { tipo: 'sin sesión' }
   /** Nunca se supone «sin sesión» porque falló la red. */
   | { tipo: 'sin respuesta'; motivo: 'red' | 'servidor' };
@@ -35,7 +41,9 @@ export type Novedad =
   | { tipo: 'entró' | 'salió'; nombre: string }
   /** Una consulta encontró una sesión: puede ser de otra persona. */
   | { tipo: 'había'; nombre: string }
-  | { tipo: 'venció' };
+  | { tipo: 'venció' }
+  /** Una consulta que la persona espera no dijo de quién es la sesión (caso 230). */
+  | { tipo: 'sin confirmar' };
 
 /** `ignorada`: ya se estaba entrando o saliendo. */
 export type ResultadoDeEntrar =
@@ -128,6 +136,14 @@ export class Sesion {
     return respuesta;
   }
 
+  /** La persona pide comprobar otra vez de quién es la sesión (caso 230). */
+  volverAComprobar(): void {
+    const { estado } = this.actual;
+    if (estado.tipo !== 'abierta' || estado.porConfirmar !== 'falló') return;
+    this.cambiar({ estado: { ...estado, porConfirmar: 'pedida' } });
+    void this.consultar();
+  }
+
   /** `trasUnIntento`: no se sabe si se alcanzó a entrar. */
   private async preguntar(trasUnIntento: boolean): Promise<'abierta' | 'otra' | 'descartada'> {
     this.cancelarConsulta();
@@ -147,10 +163,14 @@ export class Sesion {
       return 'otra';
     }
     // Lo que ya se sabía sigue valiendo; se vuelve a consultar al volver la red o la pestaña.
-    const { tipo } = this.actual.estado;
-    if (tipo === 'consultando' || tipo === 'sin respuesta') {
+    const { estado } = this.actual;
+    if (estado.tipo === 'consultando' || estado.tipo === 'sin respuesta') {
       const motivo = resultado.tipo === 'sin respuesta' ? 'red' : 'servidor';
       this.cambiar({ estado: { tipo: 'sin respuesta', motivo } });
+    } else if (estado.tipo === 'abierta' && estado.porConfirmar) {
+      const yaSeDijo = estado.porConfirmar === 'falló';
+      this.cambiar({ estado: { ...estado, porConfirmar: 'falló' } });
+      if (!yaSeDijo) this.opciones.alOcurrir({ tipo: 'sin confirmar' });
     }
     return 'otra';
   }
@@ -251,7 +271,8 @@ export class Sesion {
   private guardarPagina(): void {
     this.cancelarConsulta(); // lo que responda ya no sirve para confirmar a nadie
     const { estado } = this.actual;
-    if (estado.tipo === 'abierta') this.cambiar({ estado: { ...estado, porConfirmar: true } });
+    if (estado.tipo === 'abierta')
+      this.cambiar({ estado: { ...estado, porConfirmar: 'consultando' } });
   }
 
   private cancelarConsulta(): void {
