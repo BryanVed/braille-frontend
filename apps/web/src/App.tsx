@@ -5,6 +5,8 @@
  * importan la semántica y la accesibilidad.
  */
 import { useEffect, useRef, useState } from 'react';
+import { BrowserRouter, Route, Routes, useLocation } from 'react-router';
+import { RUTA_DE_ENTRADA } from './entrada/usePantalla';
 import * as guion from './narracion/guion';
 import {
   Narrador,
@@ -14,8 +16,9 @@ import {
 } from './narracion/narrador';
 import { guardarPreferencia, leerPreferencia, type ModoNarracion } from './narracion/preferencia';
 import { VozDelNavegador } from './narracion/voz';
-import { Practica } from './practica/Practica';
-import { PreguntaNarracion } from './PreguntaNarracion';
+import { ControlDePractica } from './practica/ControlDePractica';
+import { Principal } from './Principal';
+import { useSesion } from './sesion/useSesion';
 import { Sonidos } from './sonido/sonidos';
 
 interface PropsApp {
@@ -24,9 +27,25 @@ interface PropsApp {
    * dispositivo. Por defecto solo se permite con `pnpm dev` y en las pruebas.
    */
   permitirSimulador?: boolean;
+  /** Practicar sin una cuenta. Solo en desarrollo y en las pruebas: en el build hay que entrar (P24). */
+  permitirSinEntrar?: boolean;
 }
 
-export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
+export function App({
+  permitirSimulador = import.meta.env.DEV,
+  permitirSinEntrar = import.meta.env.DEV,
+}: PropsApp) {
+  return (
+    // Sin transiciones: React no aplaza el cambio de dirección, y el foco se mueve cuando ya se ve.
+    <BrowserRouter useTransitions={false}>
+      <Sitio permitirSimulador={permitirSimulador} permitirSinEntrar={permitirSinEntrar} />
+    </BrowserRouter>
+  );
+}
+
+/** Los dueños que no se desmontan al cambiar de dirección: la narración, los sonidos y la sesión. */
+function Sitio({ permitirSimulador, permitirSinEntrar }: Required<PropsApp>) {
+  const { pathname } = useLocation();
   const [modo, setModo] = useState(leerPreferencia);
   /** El modo con que se abrió el sitio; null si hubo que preguntar. */
   const [modoInicial] = useState(modo);
@@ -34,6 +53,12 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
   const [voz] = useState(() => new VozDelNavegador());
   const [narrador] = useState(() => new Narrador(voz, setEscrito, modo));
   const [sonidos] = useState(() => new Sonidos());
+  const [control] = useState(() => new ControlDePractica());
+  const { sesion, instantanea } = useSesion({
+    narrador,
+    control,
+    sinEntrar: permitirSinEntrar && pathname !== RUTA_DE_ENTRADA,
+  });
   /** La última elección: la voz puede tardar en estar lista y entretanto elegirse el lector. */
   const eleccionRef = useRef(0);
 
@@ -88,42 +113,27 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
     narrador.narrar(guion.narracionActiva(nuevo, guardarPreferencia(nuevo)), { prioridad });
   }
 
+  const principal = (
+    <Principal
+      permitirSimulador={permitirSimulador}
+      permitirSinEntrar={permitirSinEntrar}
+      sesion={sesion}
+      instantanea={instantanea}
+      narrador={narrador}
+      sonidos={sonidos}
+      control={control}
+      escrito={escrito}
+      modo={modo}
+      onElegirNarracion={elegirNarracion}
+    />
+  );
   return (
-    <main>
-      <header className="cabecera">
-        <div className="titulo">
-          <h1>Práctica de lectoescritura Braille</h1>
-          <p className="etiqueta-prueba">Versión de prueba</p>
-        </div>
-        <p className="nota">
-          Sirve para probar el núcleo Braille y el dispositivo. Todavía faltan las entidades de la
-          base de datos, el backend y el diseño final.
-        </p>
-      </header>
-
-      {/* Con la voz del sitio la región queda vacía: el mismo mensaje nunca sale por las dos. */}
-      <div
-        role="status"
-        aria-live="polite"
-        aria-atomic="true"
-        className={modo === 'voz' && escrito.region === '' ? undefined : 'anuncio'}
-      >
-        {escrito.region}
-      </div>
-      {modo === 'voz' && <p className="anuncio">{escrito.texto}</p>}
-
-      {modo === null ? (
-        <PreguntaNarracion onElegir={elegirNarracion} />
-      ) : (
-        <Practica
-          permitirSimulador={permitirSimulador}
-          narrador={narrador}
-          sonidos={sonidos}
-          modoNarracion={modo}
-          onElegirNarracion={elegirNarracion}
-          enfocarAlEntrar={modoInicial === null}
-        />
-      )}
-    </main>
+    <Routes>
+      <Route element={principal}>
+        <Route path="/" element={null} />
+        <Route path={RUTA_DE_ENTRADA} element={null} />
+        <Route path="*" element={null} />
+      </Route>
+    </Routes>
   );
 }

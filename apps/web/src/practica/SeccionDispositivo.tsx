@@ -15,7 +15,7 @@ interface PropsDispositivo {
   esFisico: boolean;
   usandoSimulador: boolean;
   permitirSimulador: boolean;
-  /** Para llevar el foco aquí al terminar la pregunta inicial. */
+  /** Donde sigue el ejercicio si no hay práctica en pantalla (RF-56). */
   refTitulo: Ref<HTMLHeadingElement>;
   /** Para llevar el foco aquí al perder el dispositivo. */
   refReconectar: Ref<HTMLButtonElement>;

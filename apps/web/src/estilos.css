@@ -495,3 +495,94 @@ select {
     border-style: dashed;
   }
 }
+
+/* ───────────── Entrar y cerrar la sesión ───────────── */
+
+.barra-de-sesion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin: 1rem 0;
+}
+
+.barra-de-sesion p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.barra-de-sesion a {
+  display: inline-block;
+  min-height: 44px;
+  padding: 0.5rem 0;
+}
+
+.terminar-practica {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--linea);
+}
+
+.entrada {
+  max-width: 32rem;
+}
+
+input[type='email'],
+input[type='password'],
+input[type='text'] {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.5rem;
+  font: inherit;
+  color: var(--texto);
+  background: var(--fondo);
+  border: 2px solid var(--borde);
+  border-radius: 8px;
+}
+
+/* El borde acompaña al texto del error; nunca lo reemplaza. */
+input[aria-invalid='true'] {
+  border-color: var(--error);
+  border-width: 3px;
+}
+
+.error-de-campo {
+  margin: 0;
+  color: var(--error);
+}
+
+.resumen-de-errores {
+  max-width: 32rem;
+  margin: 1rem 0;
+  padding: 0.75rem 1rem;
+  border: 3px solid var(--error);
+  border-radius: 8px;
+}
+
+.resumen-de-errores :is(h2, h3) {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.resumen-de-errores :is(p, ul) {
+  margin: 0.5rem 0 0;
+}
+
+.resumen-de-errores a {
+  display: inline-block;
+  min-height: 24px;
+}
+
+a {
+  color: var(--acento);
+}
+
+button[aria-disabled='true'] {
+  border-style: dashed;
+  cursor: not-allowed;
+}
+
+.entrada button[aria-pressed='true'] {
+  border-width: 4px;
+  font-weight: 700;
+}

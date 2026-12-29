@@ -57,6 +57,55 @@ export const SIN_VOZ_EN_ESPANOL =
 export const FALLO_LA_VOZ =
   'La voz del sitio no funcionó. Active «Usar la voz del sitio» para intentarlo otra vez, o «Usar mi lector de pantalla».';
 
+// ───────────────────────── entrar y cerrar la sesión ─────────────────────────
+
+/** Títulos de las pantallas: el del encabezado principal y el de la pestaña. */
+export const TITULO_DE_LA_PRACTICA = 'Práctica de lectoescritura Braille';
+export const TITULO_DE_LA_ENTRADA = 'Entrar';
+export const PESTANA_DE_LA_PRACTICA = 'Práctica Braille · Versión de prueba';
+export const PESTANA_DE_LA_ENTRADA = `Entrar · ${PESTANA_DE_LA_PRACTICA}`;
+
+export const COMPROBANDO = 'Comprobando la sesión…';
+/** Solo con la voz del sitio: el lector de pantalla ya lee el título. */
+export const PANTALLA_DE_ENTRADA = 'Para entrar, escriba su correo y su contraseña.';
+export const sinSaberDeLaSesion = (motivo: 'red' | 'servidor') =>
+  `${motivo === 'red' ? 'El servidor no respondió.' : 'El servidor tuvo un problema.'} No se pudo comprobar si hay una sesión abierta. Puede intentar otra vez o entrar con su cuenta.`;
+
+export const ENTRANDO = 'Entrando…';
+export const entro = (nombre: string) => `Entró como ${nombre}.`;
+export const haySesionDe = (nombre: string) => `Hay una sesión abierta de ${nombre}.`;
+export const NO_SE_PUDO_ENTRAR = 'No se pudo entrar';
+export const FALTA_EL_CORREO = 'Escriba su correo.';
+export const FALTA_LA_CONTRASENA = 'Escriba su contraseña.';
+export const SIN_CONEXION_AL_ENTRAR =
+  'No se pudo conectar con el servidor. Revise la conexión a internet y vuelva a intentarlo.';
+export const FALLO_EL_SERVIDOR =
+  'El servidor tuvo un problema. Espere un momento y vuelva a intentarlo.';
+/** Con la voz del sitio, que no lee el resumen: sus textos seguidos. */
+export const problemaParaOir = (textos: readonly string[]) =>
+  `${NO_SE_PUDO_ENTRAR}. ${textos.join(' ')}`;
+/** Nunca dice la contraseña, solo si se ve. */
+export const contrasenaVisible = (visible: boolean) =>
+  visible ? 'La contraseña se ve en la pantalla.' : 'La contraseña está oculta.';
+
+export const CERRANDO_LA_SESION = 'Cerrando la sesión…';
+export const salio = (nombre: string) => `Se cerró la sesión de ${nombre} en este navegador.`;
+export const CONFIRMAR_SALIDA =
+  '¿Quiere cerrar la sesión? Si la cierra, perderá su avance en el ejercicio.';
+export const CONFIRMAR_TERMINAR =
+  '¿Quiere terminar la práctica? Si la termina, perderá su avance en el ejercicio.';
+export const PRACTICA_TERMINADA = 'Se terminó la práctica.';
+export const NO_SE_CONFIRMO_LA_SALIDA =
+  'No se pudo confirmar que la sesión se cerró: puede seguir abierta en este computador. Revise la conexión y vuelva a intentarlo.';
+export const FALLO_EL_SERVIDOR_AL_SALIR =
+  'El servidor tuvo un problema y la sesión puede seguir abierta en este computador. Espere un momento y vuelva a intentarlo.';
+/** No dice «venció»: pudo cerrarse en otra pestaña o al cambiar la contraseña. */
+export const SESION_CERRADA =
+  'Su sesión ya no está abierta. Puede seguir practicando. Para usar su cuenta, entre otra vez.';
+/** El navegador recuperó la página y no se sabe de quién es la sesión: no se dice ningún nombre (caso 230). */
+export const SESION_SIN_CONFIRMAR =
+  'No se pudo comprobar su sesión. Puede seguir practicando. Para cerrar la sesión, vuelva a comprobarla.';
+
 // ───────────────────────── orientación de los botones ─────────────────────────
 
 export const NOTA_ORIENTACION =
