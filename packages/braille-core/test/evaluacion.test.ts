@@ -151,37 +151,38 @@ describe('RF-15: todas las letras contra las 64 combinaciones', () => {
   });
 
   it('250: el resultado solo nombra letras y dice exactamente los puntos que faltaron y sobraron', () => {
-    const lista = (texto: string | undefined) => (texto?.match(/\d/g) ?? []).map(Number);
-    const mal = PARES.flatMap(({ letra, esperados, mascara, marcados, caso }) => {
-      const evaluacion = evaluar(letra.mascara, mascara);
-      const texto = describirEvaluacion(evaluacion, letra);
-      if (evaluacion.tipo === 'acierto') {
-        return texto === `Correcto: la ${letra.nombre}.` ? [] : [`${caso}: ${texto}`];
-      }
+    // Las frases se arman aquí otra vez, completas: así falla cualquier palabra, punto o plural de más.
+    const enumerar = (puntos: readonly number[]) => puntos.join(', ').replace(/, (\d)$/, ' y $1');
+    const conVerbo = (uno: string, varios: string, puntos: readonly number[]) =>
+      puntos.length === 0
+        ? []
+        : [
+            `${puntos.length === 1 ? `${uno} el punto` : `${varios} los puntos`} ${enumerar(puntos)}`,
+          ];
+    const segunLaRegla = PARES.map(({ letra, esperados, mascara, marcados, caso }) => {
+      const clase = claseSegunLaRegla(esperados, marcados);
+      if (clase === 'acierto') return `${caso}: Correcto: la ${letra.nombre}.`;
       const escrita = TABLA.find(
         (s) => s.mascara === mascara && ['letra', 'letra-especial'].includes(s.categoria),
       );
-      const [primera = '', ...resto] = texto.split('. ');
-      const explicacion = marcados.length === 0 ? texto : resto.join('. ');
-      const loEscrito =
-        marcados.length === 0 ||
-        (escrita
-          ? primera === `Escribió la ${escrita.nombre}`
-          : /^Marcó (el punto|los puntos) \d/.test(primera) && mismos(lista(primera), marcados));
-      const laExplicacion =
-        evaluacion.tipo === 'espejo'
-          ? explicacion === `Es la ${letra.nombre}, pero invertida.`
-          : mismos(
-              lista(/falt(?:ó|aron)[^a-z]*(?:el|los) puntos? ([\d, y]+)/i.exec(explicacion)?.[1]),
-              menos(esperados, marcados),
-            ) &&
-            mismos(
-              lista(/sobr(?:ó|aron)[^a-z]*(?:el|los) puntos? ([\d, y]+)/i.exec(explicacion)?.[1]),
-              menos(marcados, esperados),
-            );
-      return loEscrito && laExplicacion ? [] : [`${caso}: ${texto}`];
+      const loEscrito = escrita
+        ? [`Escribió la ${escrita.nombre}`]
+        : conVerbo('Marcó', 'Marcó', marcados);
+      const diferencias = [
+        ...conVerbo('faltó', 'faltaron', menos(esperados, marcados)),
+        ...conVerbo('sobró', 'sobraron', menos(marcados, esperados)),
+      ].join(' y ');
+      const explicacion =
+        clase === 'espejo'
+          ? `Es la ${letra.nombre}, pero invertida`
+          : diferencias.charAt(0).toUpperCase() + diferencias.slice(1);
+      return `${caso}: ${[...loEscrito, explicacion].join('. ')}.`;
     });
-    expect(mal).toEqual([]);
+    const segunElCodigo = PARES.map(
+      ({ letra, mascara, caso }) =>
+        `${caso}: ${describirEvaluacion(evaluar(letra.mascara, mascara), letra)}`,
+    );
+    expect(segunElCodigo).toEqual(segunLaRegla);
   });
 });
 
