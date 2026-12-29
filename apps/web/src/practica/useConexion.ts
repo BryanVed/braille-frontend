@@ -12,6 +12,7 @@ import {
 } from '@braille/device';
 import * as guion from '../narracion/guion';
 import { RETARDO_AVISO_INICIAL_MS, type Narrador } from '../narracion/narrador';
+import type { ControlDePractica } from './ControlDePractica';
 import type { Botones } from './useBotones';
 import type { Celda } from './useCelda';
 import { puedeMoverCelda, type EstadoDelDispositivo } from './useDispositivo';
@@ -21,6 +22,7 @@ import type { Pedidos } from './usePedidos';
 import type { Respuesta } from './useRespuesta';
 
 interface PartesDeConexion {
+  control: ControlDePractica;
   permitirSimulador: boolean;
   enfocarAlEntrar: boolean;
   narrador: Narrador;
@@ -43,6 +45,7 @@ interface PartesDeConexion {
  * que ser estable entre renders.
  */
 export function useConexion({
+  control,
   permitirSimulador,
   enfocarAlEntrar,
   narrador,
@@ -86,6 +89,10 @@ export function useConexion({
   const tituloDispositivoRef = useRef<HTMLHeadingElement>(null);
   /** true cuando la persona ya empezó a conectar: el aviso inicial deja de tener sentido. */
   const intentoDeConexionRef = useRef(false);
+  /** true desde que se cierra la práctica: lo que esté en camino ya no abre el puerto ni se anuncia (RF-56). */
+  const cerradaRef = useRef(false);
+  /** Quita la suscripción actual al dispositivo; se puede llamar más de una vez. */
+  const cancelarSuscripcionRef = useRef<() => void>(() => undefined);
 
   /** Qué se perdió en la última interrupción, para decirlo cuando el dispositivo vuelva. */
   const interrupcionRef = useRef<{
@@ -214,6 +221,7 @@ export function useConexion({
 
   // Suscripción a los eventos del dispositivo activo y conexión inicial.
   useEffect(() => {
+    if (cerradaRef.current) return;
     let anterior = dispositivo.estado;
     let reiniciado = false;
     const cancelar = [
@@ -244,14 +252,17 @@ export function useConexion({
         if (tecla === 'repeat') repetirUltimo();
       }),
     ];
+    cancelarSuscripcionRef.current = () => cancelar.forEach((c) => c());
     if (dispositivo.estado === 'desconectado' && (dispositivo !== simulador || permitirSimulador)) {
       dispositivo
         .conectar()
         .then((info) => {
+          if (cerradaRef.current) return;
           anunciarListo(info.firmware === 'simulador');
           reconectandoRef.current = false;
         })
         .catch((error: Error) => {
+          if (cerradaRef.current) return;
           anunciar(
             error instanceof ErrorIncompatible
               ? guion.ACTUALIZACION
@@ -320,8 +331,12 @@ export function useConexion({
     intentoDeConexionRef.current = true;
     narrador.callar(); // el aviso de conectar ya se atendió
     try {
-      cambiarDispositivo(new DispositivoWebSerial(await obtenerPuerto()));
+      const puerto = await obtenerPuerto(); // primero: el navegador exige que siga al clic
+      await control.cierre; // puede ser el mismo puerto, que la práctica anterior todavía cierra
+      if (cerradaRef.current) return;
+      cambiarDispositivo(new DispositivoWebSerial(puerto));
     } catch (error) {
+      if (cerradaRef.current) return;
       reconectandoRef.current = false;
       enfocarPracticaRef.current = false;
       anunciar(guion.noSeAbrioPuerto((error as Error).message));
@@ -344,8 +359,15 @@ export function useConexion({
 
   async function volverAlSimulador() {
     await dispositivo.desconectar();
+    if (cerradaRef.current) return;
     cambiarDispositivo(simulador);
   }
+
+  /** La práctica se cierra: nada de lo que haga el dispositivo se atiende desde ahora. */
+  const dejarDeAtender = useCallback(() => {
+    cerradaRef.current = true;
+    cancelarSuscripcionRef.current();
+  }, []);
 
   return {
     areaEscrituraRef,
@@ -355,5 +377,8 @@ export function useConexion({
     conectarUsb,
     reconectar,
     volverAlSimulador,
+    dejarDeAtender,
   };
 }
+
+export type Conexion = ReturnType<typeof useConexion>;

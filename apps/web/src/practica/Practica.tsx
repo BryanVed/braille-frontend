@@ -6,6 +6,7 @@ import type { Narrador, OpcionesMensaje } from '../narracion/narrador';
 import type { ModoNarracion } from '../narracion/preferencia';
 import { PresentacionLetras } from '../PresentacionLetras';
 import type { Sonidos } from '../sonido/sonidos';
+import type { ControlDePractica } from './ControlDePractica';
 import { MODULOS_DISPONIBLES, ejercicioDe } from './ejercicio';
 import { SeccionAjustes } from './SeccionAjustes';
 import { SeccionDispositivo } from './SeccionDispositivo';
@@ -14,6 +15,7 @@ import { SeccionLectura } from './SeccionLectura';
 import { useAjustes, useCambiarAjustes } from './useAjustes';
 import { useBotones } from './useBotones';
 import { useCelda } from './useCelda';
+import { useCierre } from './useCierre';
 import { useConexion } from './useConexion';
 import { puedeMoverCelda, useDispositivo } from './useDispositivo';
 import { useEjercicio } from './useEjercicio';
@@ -24,6 +26,8 @@ import { usePedidos } from './usePedidos';
 import { useRespuesta } from './useRespuesta';
 
 interface PropsPractica {
+  /** Con qué se cierra desde fuera al cerrar la sesión (RF-56). */
+  control: ControlDePractica;
   permitirSimulador: boolean;
   narrador: Narrador;
   sonidos: Sonidos;
@@ -39,6 +43,7 @@ interface PropsPractica {
 
 /** Conexión del dispositivo, ajustes y práctica: todo lo que viene después de elegir el modo. */
 export function Practica({
+  control,
   permitirSimulador,
   narrador,
   sonidos,
@@ -122,15 +127,8 @@ export function Practica({
     else repetirInstruccion();
   }, [repetirInstruccion, comparacionRef, interrumpidoRef, ultimaActividadRef]);
 
-  const {
-    areaEscrituraRef,
-    presentarRef,
-    reconectarRef,
-    tituloDispositivoRef,
-    conectarUsb,
-    reconectar,
-    volverAlSimulador,
-  } = useConexion({
+  const conexion = useConexion({
+    control,
     permitirSimulador,
     enfocarAlEntrar,
     narrador,
@@ -142,6 +140,25 @@ export function Practica({
     respuesta,
     botones,
     repetirUltimo,
+  });
+  const {
+    areaEscrituraRef,
+    presentarRef,
+    reconectarRef,
+    tituloDispositivoRef,
+    conectarUsb,
+    reconectar,
+    volverAlSimulador,
+  } = conexion;
+  useCierre({
+    control,
+    narrador,
+    estadoDelDispositivo,
+    enCurso,
+    pedidos,
+    entradas,
+    celda,
+    conexion,
   });
 
   const { lector, alternarPunto, enviarCeldaVirtual } = useEscrituraEnPantalla({

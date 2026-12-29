@@ -14,6 +14,7 @@ import {
 } from './narracion/narrador';
 import { guardarPreferencia, leerPreferencia, type ModoNarracion } from './narracion/preferencia';
 import { VozDelNavegador } from './narracion/voz';
+import { ControlDePractica } from './practica/ControlDePractica';
 import { Practica } from './practica/Practica';
 import { PreguntaNarracion } from './PreguntaNarracion';
 import { Sonidos } from './sonido/sonidos';
@@ -34,6 +35,7 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
   const [voz] = useState(() => new VozDelNavegador());
   const [narrador] = useState(() => new Narrador(voz, setEscrito, modo));
   const [sonidos] = useState(() => new Sonidos());
+  const [control] = useState(() => new ControlDePractica());
   /** La última elección: la voz puede tardar en estar lista y entretanto elegirse el lector. */
   const eleccionRef = useRef(0);
 
@@ -116,6 +118,7 @@ export function App({ permitirSimulador = import.meta.env.DEV }: PropsApp) {
         <PreguntaNarracion onElegir={elegirNarracion} />
       ) : (
         <Practica
+          control={control}
           permitirSimulador={permitirSimulador}
           narrador={narrador}
           sonidos={sonidos}
