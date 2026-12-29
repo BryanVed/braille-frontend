@@ -5,17 +5,24 @@ export interface GrupoDeSignos {
   signos: readonly Signo[];
 }
 
-/** "d: puntos 1, 4 y 5" o "signo de mayúscula: puntos 4 y 6". */
-function etiquetaDeSigno(signo: Signo): string {
-  return `${esLetra(signo) ? signo.id : signo.nombre}: ${describirPuntos(signo.mascara)}`;
+interface PropsOpciones {
+  grupos: readonly GrupoDeSignos[];
+  /** Solo donde no se pide escribir el signo: al dictar, los puntos son la respuesta (RF-35). */
+  conPuntos?: boolean;
 }
 
-export function OpcionesDeSignos({ grupos }: { grupos: readonly GrupoDeSignos[] }) {
+/** "d" o "signo de mayúscula"; con sus puntos, "d: puntos 1, 4 y 5". */
+function etiquetaDeSigno(signo: Signo, conPuntos: boolean): string {
+  const nombre = esLetra(signo) ? signo.id : signo.nombre;
+  return conPuntos ? `${nombre}: ${describirPuntos(signo.mascara)}` : nombre;
+}
+
+export function OpcionesDeSignos({ grupos, conPuntos = false }: PropsOpciones) {
   return grupos.map(({ titulo, signos }) => (
     <optgroup key={titulo} label={titulo}>
       {signos.map((s) => (
         <option key={s.id} value={s.id}>
-          {etiquetaDeSigno(s)}
+          {etiquetaDeSigno(s, conPuntos)}
         </option>
       ))}
     </optgroup>

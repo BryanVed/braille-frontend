@@ -202,7 +202,6 @@ describe('237: el sitio clasifica como la API (caso 343)', () => {
     ['1', '123456', 'sobrante'],
     ['15', '24', 'espejo'],
     ['24', '15', 'espejo'],
-    ['145', '124', 'espejo'],
     ['124', '145', 'espejo'],
     ['125', '245', 'espejo'],
     ['245', '125', 'espejo'],

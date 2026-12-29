@@ -38,6 +38,7 @@ Cada `release/*` mueve lo de "Sin publicar" a su versión.
 
 ### Cambiado
 
+- «Letra que se dicta» muestra solo la letra, sin sus puntos (RF-15, RF-35): «c» y no «c: puntos 1 y 4», que era la respuesta. La lista «Signo» de las herramientas de prueba los conserva. Caso N-88.
 - Si lo marcado es un signo que no es letra, el resultado dice los puntos (RF-15): «Marcó el punto 2.» y no «Escribió el coma.» El visor de la celda dice «punto 2, que no es ninguna letra». En las herramientas de prueba, esos signos se nombran sin artículo: «Coma: punto 2.» Casos N-86 y N-87.
 - Los puntos de un error se dicen en pasado (RF-15): «Escribió la ce. Faltó el punto 5.» y no «Falta el punto 5.» Ese intento ya terminó, y en presente podía entenderse como una orden de agregar el punto.
 - La celda ya no levanta lo que se escribió (RF-16, ADR-0019): tras un acierto no se mueve y tras un error muestra la letra correcta. El resultado de un error ya no termina en «Intente de nuevo la a»: lo reemplaza la invitación a comparar. Los mensajes del protocolo, `proto` y el firmware no cambian.

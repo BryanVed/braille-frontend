@@ -1,9 +1,12 @@
 // RF-15: qué se ve y qué se oye al dictar una letra y al responderla (F7). La clasificación de cada
 // respuesta se prueba en `packages/braille-core/test/evaluacion.test.ts`. Los números son los de los casos
 // aprobados.
-import { cleanup, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { pasarVentana, usarRelojSimulado } from './ayudas';
+import { MODULOS, letrasDeModulo } from '@braille/core';
+import { OpcionesDeSignos } from '../src/practica/OpcionesDeSignos';
+import { completarLectura, pasarVentana, usarRelojSimulado } from './ayudas';
 import {
   dictar,
   enviarVirtual,
@@ -12,7 +15,7 @@ import {
   pulsar,
   tecla,
 } from './ayudas-escritura';
-import { boton, cerrarLetra, escritura } from './ayudas-modulo';
+import { boton, cerrarLetra, escritura, montar } from './ayudas-modulo';
 
 vi.setConfig({ testTimeout: 20_000 });
 usarRelojSimulado();
@@ -21,6 +24,49 @@ afterEach(() => {
   cleanup();
   localStorage.clear();
   vi.unstubAllGlobals();
+});
+
+const opcionesDe = (lista: HTMLElement) =>
+  within(lista)
+    .getAllByRole('option')
+    .map((o) => o.textContent);
+
+describe('RF-15 y RF-35: dictar no da la respuesta', () => {
+  it('231 y 232: ni la consigna ni la lista «Letra que se dicta» dicen los puntos', async () => {
+    const { usuario, anuncios } = await escribiendo();
+    expect(opcionesDe(listaDeLetras())).toEqual([...'abcdefghij']);
+
+    await dictar(usuario, 'c');
+
+    expect(screen.getByRole('option', { name: 'c', selected: true })).toBeTruthy();
+    const ejercicio = within(screen.getByRole('region', { name: 'Ejercicio' }));
+    expect(ejercicio.getByText((_, e) => e?.textContent === 'Escriba la ce.')).toBeTruthy();
+    await usuario.click(boton('Repetir instrucción'));
+    await pasarVentana();
+    expect(anuncios).toEqual(['Escriba la ce.']);
+    const resultados = await axe.run(document.body);
+    expect(resultados.violations.map((v) => v.id)).toEqual([]);
+  });
+
+  it('232: ninguna de las 27 letras de los módulos se muestra con sus puntos', () => {
+    const letras = MODULOS.flatMap(letrasDeModulo);
+    render(
+      <select aria-label="Letras">
+        <OpcionesDeSignos grupos={[{ titulo: 'Todas', signos: letras }]} />
+      </select>,
+    );
+    expect(opcionesDe(screen.getByLabelText('Letras')).join('')).toBe(
+      'abcdefghijklmnopqrstuvxyzñw',
+    );
+  });
+
+  it('234: la lista «Signo» de la herramienta de prueba conserva los puntos', async () => {
+    const { usuario } = await montar({}, true);
+    await completarLectura(usuario);
+    const opciones = opcionesDe(screen.getByLabelText('Signo'));
+    expect(opciones).toContain('d: puntos 1, 4 y 5');
+    expect(opciones).toContain('signo de mayúscula: puntos 4 y 6');
+  });
 });
 
 describe('RF-15: la misma explicación con las cuatro entradas', () => {
