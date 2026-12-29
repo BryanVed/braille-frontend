@@ -137,7 +137,7 @@ describe('RF-13: qué punto marca cada botón', () => {
     const { usuario, falso, anuncios } = await escribiendo();
     await dictar(usuario, 'e');
     await pulsar(falso, 4);
-    await esperarQueDijo(anuncios, 'Escribió la a. Falta el punto 5.');
+    await esperarQueDijo(anuncios, 'Escribió la a. Faltó el punto 5.');
   });
 
   it('5: el visor dibuja y dice los puntos traducidos, también los que ya se soltaron', async () => {

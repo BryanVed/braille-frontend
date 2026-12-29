@@ -67,6 +67,9 @@ function frasePuntos(verboSingular: string, verboPlural: string, puntos: readonl
 /**
  * Mensaje breve en español para la retroalimentación por voz o ARIA live.
  * Ejemplo: "Escribió la efe. Es la de, pero invertida."
+ *
+ * Los puntos van en pasado («Faltó») porque ese intento ya terminó: en presente se entiende como una
+ * orden de agregar el punto, y el siguiente botón solo baja la celda (F7, P33).
  */
 export function describirEvaluacion(evaluacion: Evaluacion, esperado: Signo): string {
   const { tipo, faltantes, sobrantes } = evaluacion;
@@ -79,10 +82,10 @@ export function describirEvaluacion(evaluacion: Evaluacion, esperado: Signo): st
     case 'espejo':
       return `${escribio}Es ${nombreConArticulo(esperado)}, pero invertida.`;
     case 'faltante':
-      return `${escribio}${frasePuntos('Falta', 'Faltan', faltantes)}.`;
+      return `${escribio}${frasePuntos('Faltó', 'Faltaron', faltantes)}.`;
     case 'sobrante':
-      return `${escribio}${frasePuntos('Sobra', 'Sobran', sobrantes)}.`;
+      return `${escribio}${frasePuntos('Sobró', 'Sobraron', sobrantes)}.`;
     case 'mixto':
-      return `${escribio}${frasePuntos('Falta', 'Faltan', faltantes)} y ${frasePuntos('sobra', 'sobran', sobrantes)}.`;
+      return `${escribio}${frasePuntos('Faltó', 'Faltaron', faltantes)} y ${frasePuntos('sobró', 'sobraron', sobrantes)}.`;
   }
 }

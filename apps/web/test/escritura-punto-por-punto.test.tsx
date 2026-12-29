@@ -76,7 +76,7 @@ describe('RF-11: marcar los puntos', () => {
     await presionar(falso, 3);
     await soltar(falso, 2, 3);
     await cerrarLetra();
-    expect(anuncios).toEqual(['Escribió la ele. Sobran los puntos 2 y 3.']);
+    expect(anuncios).toEqual(['Escribió la ele. Sobraron los puntos 2 y 3.']);
   });
 
   it('8 y 9: un press o un chord perdidos no pierden los puntos', async () => {

@@ -58,34 +58,34 @@ describe('mensajes de retroalimentación', () => {
 
   it('70: lo marcado no es ninguna letra: dice primero qué puntos se marcaron', () => {
     expect(mensaje('a', 0b011000)).toBe(
-      'Marcó los puntos 4 y 5. Falta el punto 1 y sobran los puntos 4 y 5.',
+      'Marcó los puntos 4 y 5. Faltó el punto 1 y sobraron los puntos 4 y 5.',
     );
     expect(mensaje('c', 0b011000)).toBe(
-      'Marcó los puntos 4 y 5. Falta el punto 1 y sobra el punto 5.',
+      'Marcó los puntos 4 y 5. Faltó el punto 1 y sobró el punto 5.',
     );
   });
 
   it('sin ningún punto no dice qué se marcó', () => {
-    expect(mensaje('a', 0)).toBe('Falta el punto 1.');
+    expect(mensaje('a', 0)).toBe('Faltó el punto 1.');
   });
 
   it('faltante', () => {
-    expect(mensaje('d', s('c').mascara)).toBe('Escribió la ce. Falta el punto 5.');
+    expect(mensaje('d', s('c').mascara)).toBe('Escribió la ce. Faltó el punto 5.');
   });
 
   it('sobrante con varios puntos', () => {
-    expect(mensaje('a', s('m').mascara)).toBe('Escribió la eme. Sobran los puntos 3 y 4.');
+    expect(mensaje('a', s('m').mascara)).toBe('Escribió la eme. Sobraron los puntos 3 y 4.');
   });
 
   it('mixto', () => {
     expect(mensaje('c', s('b').mascara)).toBe(
-      'Escribió la be. Falta el punto 4 y sobra el punto 2.',
+      'Escribió la be. Faltó el punto 4 y sobró el punto 2.',
     );
   });
 
   it('sin signo reconocido no inventa una letra', () => {
     expect(mensaje('a', 0b111111)).toBe(
-      'Marcó los puntos 1, 2, 3, 4, 5 y 6. Sobran los puntos 2, 3, 4, 5 y 6.',
+      'Marcó los puntos 1, 2, 3, 4, 5 y 6. Sobraron los puntos 2, 3, 4, 5 y 6.',
     );
   });
 });

@@ -38,7 +38,7 @@ vi.setConfig({ testTimeout: 30_000 });
 usarRelojSimulado();
 
 const ACIERTO = 'Correcto: la a. Ahora escriba la be.';
-const ERROR = 'Escribió la be. Sobra el punto 2.';
+const ERROR = 'Escribió la be. Sobró el punto 2.';
 const INVITACION = /^Esta es la a\. Toque la celda y compare\./;
 const DESACTIVADOS = 'Listo. Los clics y los tonos están apagados. La voz sigue igual.';
 const ACTIVADOS = 'Listo. Sonarán los clics al marcar y los tonos del resultado.';
@@ -281,9 +281,9 @@ describe('RF-36: el tono del resultado', () => {
 
   it.each([
     ['espejo', 'd', 25, [1, 2, 4], /Es la de, pero invertida/],
-    ['faltante', 'c', 9, [1], /Falta el punto 4/],
-    ['sobrante', 'a', 1, [1, 2], /Sobra el punto 2/],
-    ['mixto', 'c', 9, [2, 6], /Faltan.* y sobran/],
+    ['faltante', 'c', 9, [1], /Faltó el punto 4/],
+    ['sobrante', 'a', 1, [1, 2], /Sobró el punto 2/],
+    ['mixto', 'c', 9, [2, 6], /Faltaron.* y sobraron/],
   ])(
     '116 y 118: error %s: el mismo tono, sin esperar a la celda',
     async (_tipo, letra, mascara, puntos, texto) => {

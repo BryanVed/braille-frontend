@@ -344,7 +344,7 @@ describe('RF-48: la letra dictada cambia con pulsadores presionados', () => {
 
     await soltar(falso, 1);
 
-    await esperarAnuncio('Escribió la be. Sobra el punto 2.');
+    await esperarAnuncio('Escribió la be. Sobró el punto 2.');
   });
 
   it.each(['el teclado', 'la celda virtual'])(
