@@ -1,0 +1,245 @@
+/**
+ * Único dueño de lo que el sitio sabe de la sesión y de quién es la práctica (ADR-0027). Decide cuándo
+ * consultar y descarta lo que llega tarde. No narra ni dibuja: avisa con `alOcurrir`.
+ */
+import {
+  consultarSesion,
+  entrar,
+  salir,
+  type DatosDeEntrada,
+  type SesionDeAcceso,
+} from '../api/sesion-acceso';
+import type { Rechazada } from '../api/cliente';
+
+export type EstadoDeSesion =
+  | { tipo: 'consultando' }
+  | { tipo: 'abierta'; persona: SesionDeAcceso['usuario'] }
+  | { tipo: 'sin sesión' }
+  /** Nunca se supone «sin sesión» porque falló la red. */
+  | { tipo: 'sin respuesta'; motivo: 'red' | 'servidor' };
+
+export interface Practica {
+  /** Cambia con cada práctica nueva: la pantalla lo usa para no mezclar dos. */
+  numero: number;
+  /** El `id` de la persona; null si se practica sin entrar (P24). */
+  de: string | null;
+}
+
+export interface Instantanea {
+  estado: EstadoDeSesion;
+  /** Sigue aunque la sesión venza (ADR-0021): solo la quitan la salida y otra persona. */
+  practica: Practica | null;
+}
+
+export type Novedad =
+  | { tipo: 'entró' | 'salió'; nombre: string }
+  /** Una consulta encontró una sesión: puede ser de otra persona. */
+  | { tipo: 'había'; nombre: string }
+  | { tipo: 'venció' };
+
+/** `ignorada`: ya se estaba entrando o saliendo. */
+export type ResultadoDeEntrar =
+  Rechazada | { tipo: 'entró' | 'ignorada' | 'sin respuesta' | 'respuesta inválida' };
+export type ResultadoDeSalir =
+  Rechazada | { tipo: 'salió' | 'ignorada' | 'sin respuesta' | 'respuesta inválida' };
+
+interface Opciones {
+  /** Solo en desarrollo: la práctica se abre sin entrar. */
+  sinEntrar: boolean;
+  /** Se llama antes de cambiar nada, para que lo pendiente ya no pueda hablar ni mover la celda. */
+  cerrarPractica: () => void;
+  alOcurrir: (novedad: Novedad) => void;
+}
+
+const SIN_SESION: EstadoDeSesion = { tipo: 'sin sesión' };
+
+export class Sesion {
+  private actual: Instantanea;
+  private practicas = 0;
+  private readonly oyentes = new Set<() => void>();
+  private consulta: AbortController | null = null;
+  private vencimiento: ReturnType<typeof setTimeout> | undefined;
+  /** Se está entrando o saliendo: manda esa respuesta, no la de una consulta. */
+  private ocupada = false;
+  private consultarDespues = false;
+
+  constructor(private readonly opciones: Opciones) {
+    this.actual = {
+      estado: { tipo: 'consultando' },
+      practica: opciones.sinEntrar ? this.nuevaPractica(null) : null,
+    };
+  }
+
+  /** Para `useSyncExternalStore`: es el mismo objeto mientras no cambie nada. */
+  get instantanea(): Instantanea {
+    return this.actual;
+  }
+
+  readonly suscribir = (oyente: () => void) => {
+    this.oyentes.add(oyente);
+    return () => {
+      this.oyentes.delete(oyente);
+    };
+  };
+
+  /** Consulta y se queda atenta a la pestaña y a la red. Devuelve cómo dejar de hacerlo. */
+  iniciar(): () => void {
+    const consultar = () => void this.consultar();
+    const alMostrar = () => document.visibilityState === 'visible' && consultar();
+    const alRecuperar = (evento: PageTransitionEvent) => evento.persisted && consultar();
+    document.addEventListener('visibilitychange', alMostrar);
+    window.addEventListener('online', consultar);
+    window.addEventListener('pageshow', alRecuperar);
+    consultar();
+    return () => {
+      document.removeEventListener('visibilitychange', alMostrar);
+      window.removeEventListener('online', consultar);
+      window.removeEventListener('pageshow', alRecuperar);
+      this.cancelarConsulta();
+      clearTimeout(this.vencimiento);
+    };
+  }
+
+  async consultar(): Promise<void> {
+    if (this.ocupada) {
+      this.consultarDespues = true;
+      return;
+    }
+    await this.preguntar(false);
+  }
+
+  /** `trasUnIntento`: no se sabe si se alcanzó a entrar. Devuelve true si hay una sesión abierta. */
+  private async preguntar(trasUnIntento: boolean): Promise<boolean> {
+    this.cancelarConsulta();
+    const consulta = new AbortController();
+    this.consulta = consulta;
+    const resultado = await consultarSesion(consulta.signal);
+    if (this.consulta !== consulta) return false; // después se pidió otra cosa
+    this.consulta = null;
+    if (resultado.tipo === 'bien') {
+      this.abrir(resultado.datos, trasUnIntento ? 'había' : this.comoSeDice(resultado.datos));
+      return true;
+    }
+    if (resultado.tipo === 'rechazada' && resultado.estado === 401) {
+      const vencio = this.actual.estado.tipo === 'abierta';
+      this.cambiar({ estado: SIN_SESION });
+      if (vencio) this.opciones.alOcurrir({ tipo: 'venció' });
+      return false;
+    }
+    // Lo que ya se sabía sigue valiendo; se vuelve a consultar al volver la red o la pestaña.
+    const { tipo } = this.actual.estado;
+    if (tipo === 'consultando' || tipo === 'sin respuesta') {
+      const motivo = resultado.tipo === 'sin respuesta' ? 'red' : 'servidor';
+      this.cambiar({ estado: { tipo: 'sin respuesta', motivo } });
+    }
+    return false;
+  }
+
+  async entrar(datos: DatosDeEntrada): Promise<ResultadoDeEntrar> {
+    if (this.ocupada) return { tipo: 'ignorada' };
+    return this.ocupar(async () => {
+      const resultado = await entrar(datos);
+      if (resultado.tipo === 'bien') {
+        this.abrir(resultado.datos, 'entró');
+        return { tipo: 'entró' };
+      }
+      if (resultado.tipo === 'rechazada') {
+        // La API ya responde: se averigua lo que antes no se pudo saber.
+        if (this.actual.estado.tipo === 'sin respuesta') this.consultarDespues = true;
+        return resultado;
+      }
+      if (await this.preguntar(true)) return { tipo: 'entró' };
+      return { tipo: resultado.tipo === 'respuesta inválida' ? resultado.tipo : 'sin respuesta' };
+    });
+  }
+
+  /** Primero el servidor (P25): hasta que confirma, la práctica no cambia. */
+  async salir(): Promise<ResultadoDeSalir> {
+    const { estado } = this.actual;
+    if (this.ocupada || estado.tipo !== 'abierta') return { tipo: 'ignorada' };
+    return this.ocupar(async () => {
+      const resultado = await salir();
+      if (resultado.tipo === 'rechazada') return resultado;
+      if (resultado.tipo !== 'bien') return { tipo: 'sin respuesta' };
+      clearTimeout(this.vencimiento);
+      this.consultarDespues = false;
+      this.opciones.cerrarPractica();
+      this.cambiar({ estado: SIN_SESION, practica: null });
+      this.opciones.alOcurrir({ tipo: 'salió', nombre: estado.persona.nombre });
+      return { tipo: 'salió' };
+    });
+  }
+
+  practicarSinEntrar(): void {
+    if (this.opciones.sinEntrar && !this.actual.practica) {
+      this.cambiar({ practica: this.nuevaPractica(null) });
+    }
+  }
+
+  /** Cierra la práctica sin sesión para ir a la entrada (caso 226). */
+  dejarPractica(): void {
+    if (!this.actual.practica) return;
+    this.opciones.cerrarPractica();
+    this.cambiar({ practica: null });
+  }
+
+  private async ocupar<T>(hacer: () => Promise<T>): Promise<T> {
+    this.ocupada = true;
+    this.cancelarConsulta();
+    try {
+      return await hacer();
+    } finally {
+      this.ocupada = false;
+      if (this.consultarDespues) {
+        this.consultarDespues = false;
+        void this.consultar();
+      }
+    }
+  }
+
+  private abrir(sesion: SesionDeAcceso, novedad: 'entró' | 'había' | null): void {
+    const { id, nombre } = sesion.usuario;
+    let { practica } = this.actual;
+    if (practica && practica.de !== null && practica.de !== id) {
+      this.opciones.cerrarPractica();
+      practica = null;
+    }
+    if (practica === null) practica = this.nuevaPractica(id);
+    else if (practica.de === null) practica = { ...practica, de: id };
+    this.programarVencimiento(sesion);
+    this.cambiar({ estado: { tipo: 'abierta', persona: { id, nombre } }, practica });
+    if (novedad) this.opciones.alOcurrir({ tipo: novedad, nombre });
+  }
+
+  /** Qué se dice de una sesión que encontró una consulta; null si no es una novedad. */
+  private comoSeDice({ usuario }: SesionDeAcceso): 'entró' | 'había' | null {
+    const { estado, practica } = this.actual;
+    if (estado.tipo === 'consultando') return null; // al abrir el sitio
+    if (estado.tipo === 'abierta' && estado.persona.id === usuario.id) return null;
+    return practica?.de ? 'entró' : 'había';
+  }
+
+  /** La API redondea los segundos hacia abajo: con uno más, nunca se consulta antes ni sin parar. */
+  private programarVencimiento(sesion: SesionDeAcceso): void {
+    clearTimeout(this.vencimiento);
+    const segundos = Math.min(sesion.segundosParaInactividad, sesion.segundosParaLimite);
+    this.vencimiento = setTimeout(() => void this.consultar(), (Math.max(segundos, 0) + 1) * 1_000);
+  }
+
+  private cancelarConsulta(): void {
+    this.consulta?.abort();
+    this.consulta = null;
+  }
+
+  private nuevaPractica(de: string | null): Practica {
+    this.practicas += 1;
+    return { numero: this.practicas, de };
+  }
+
+  private cambiar(cambio: Partial<Instantanea>): void {
+    const nueva = { ...this.actual, ...cambio };
+    if (JSON.stringify(nueva) === JSON.stringify(this.actual)) return;
+    this.actual = nueva;
+    this.oyentes.forEach((oyente) => oyente());
+  }
+}
