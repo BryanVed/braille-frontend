@@ -65,6 +65,13 @@ describe('cuando la API acepta', () => {
     expect((await consultarSesion()).tipo).toBe('bien');
   });
 
+  it('salir solo está bien con 204: otra respuesta no confirma que se cerró', async () => {
+    for (const estado of [200, 202]) {
+      api.responde.DELETE = () => new Response(null, { status: estado });
+      expect((await salir()).tipo).toBe('respuesta inválida');
+    }
+  });
+
   it('salir no espera un cuerpo', async () => {
     expect((await salir()).tipo).toBe('bien');
   });

@@ -40,7 +40,7 @@ interface Peticion<T> {
   metodo: 'GET' | 'POST' | 'DELETE';
   ruta: string;
   cuerpo?: unknown;
-  /** null: la respuesta no trae nada que leer. */
+  /** null: solo está bien un `204`, que no trae nada que leer. */
   esquema: z.ZodType<T> | null;
   senal?: AbortSignal | undefined;
 }
@@ -86,7 +86,11 @@ export async function pedir<T = null>({
         errores: data?.errores ?? [],
       };
     }
-    if (esquema === null) return { tipo: 'bien', datos: null as T };
+    if (esquema === null) {
+      return respuesta.status === 204
+        ? { tipo: 'bien', datos: null as T }
+        : { tipo: 'respuesta inválida' };
+    }
     const leida = esquema.safeParse(contenido);
     return leida.success ? { tipo: 'bien', datos: leida.data } : { tipo: 'respuesta inválida' };
   } catch {

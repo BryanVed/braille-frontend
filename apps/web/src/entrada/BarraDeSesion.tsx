@@ -29,6 +29,7 @@ export function BarraDeSesion({ sesion, nombre, narrador, control, onPerderElFoc
     const resultado = await sesion.salir();
     cerrandoRef.current = false;
     setCerrando(false);
+    if (resultado.tipo === 'ignorada') narrador.retirar(guion.CERRANDO_LA_SESION);
     const problema = problemaAlSalir(resultado);
     if (problema !== null) narrador.narrar(problema, { prioridad: 'resultado' });
   }

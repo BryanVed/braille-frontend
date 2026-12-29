@@ -431,9 +431,44 @@ it('222: entrar cancela la consulta en camino, y su respuesta tardía no cambia 
   expect(screen.getByText('Ana Ruiz')).toBeTruthy();
 });
 
+it('222: reintentar y enseguida entrar no repite el aviso de la consulta cancelada', async () => {
+  const { api, usuario, anuncios } = await enLaEntrada({ api: (a) => (a.responde.GET = sinRed) });
+  await pasar(2_000);
+  await usuario.type(correo(), CORREO);
+  await usuario.type(contrasena(), 'x');
+  anuncios.length = 0;
+  api.responde.GET = () => pendiente().promesa;
+  api.responde.POST = () => pendiente().promesa;
+  fireEvent.click(boton('Intentar otra vez'));
+  fireEvent.click(botonEntrar());
+  await pasar(1_000);
+  expect(anuncios).toEqual([ENTRANDO]);
+});
+
+describe('el aviso inicial, a los 1,5 s, no sale si ya no corresponde', () => {
+  it('171: la respuesta llegó antes', async () => {
+    const { api, usuario, anuncios } = await enLaEntrada({ api: (a) => (a.responde.GET = sinRed) });
+    api.responde.GET = sinSesion;
+    await usuario.click(boton('Intentar otra vez'));
+    await pasar(3_000);
+    expect(anuncios).toEqual([]);
+  });
+
+  it('214: con la voz, ya se envió el formulario y se dice el problema', async () => {
+    const sintesis = instalarSintesis(new SintesisFalsa());
+    const { usuario } = await enLaEntrada({ modo: 'voz' });
+    await usuario.click(botonEntrar());
+    await pasar(3_000);
+    expect(sintesis.pedidas).toEqual([
+      'No se pudo entrar. Escriba su correo. Escriba su contraseña.',
+    ]);
+  });
+});
+
 it('215: axe no reporta fallas en la entrada, sin respuesta ni comprobando', async () => {
   const { api } = await enLaEntrada({ api: (a) => (a.responde.GET = () => pendiente().promesa) });
   await sinFallasDeAxe();
+  await pasar(1_100); // antes se comparte la consulta que está en camino
   api.responde.GET = sinRed;
   fireEvent(window, new Event('online'));
   await adelantar(200);

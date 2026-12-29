@@ -253,6 +253,26 @@ describe('con la sesión abierta', () => {
     expect(novedades).toEqual([]);
   });
 
+  it('194: si la hora de vencer, la red y la pestaña coinciden, consulta una sola vez', async () => {
+    await conAna(60);
+    const lenta = pendiente();
+    api.responde.GET = () => lenta.promesa;
+    await pasar(61_000);
+    window.dispatchEvent(new Event('online'));
+    await volverALaPestana();
+    expect(api.veces('GET')).toBe(2);
+  });
+
+  it('si la consulta en camino se quedó sin respuesta, al volver la red se hace otra', async () => {
+    const { sesion } = await conAna();
+    api.responde.GET = () => pendiente().promesa;
+    void sesion.consultar();
+    await pasar(2_000);
+    window.dispatchEvent(new Event('online'));
+    await pasar();
+    expect(api.veces('GET')).toBe(3);
+  });
+
   it('195 y 220: sin red al vencer no dice nada; al volver la red, consulta una vez', async () => {
     const { estado, novedades } = await conAna(60);
     api.responde.GET = sinRed;

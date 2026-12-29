@@ -15,6 +15,10 @@ interface PropsFormulario {
   narrador: Narrador;
   /** Nivel del título del resumen: sigue al del encabezado que tiene encima. */
   nivel: 2 | 3;
+  /** Se activó «Entrar», aunque falten datos. */
+  onIntentar?: () => void;
+  /** Empezó o terminó de enviar. */
+  onEnviando?: (enviando: boolean) => void;
 }
 
 const CAMPOS: readonly Campo[] = ['correo', 'contrasena'];
@@ -24,7 +28,13 @@ const ETIQUETAS: Record<Campo, string> = { correo: 'Correo', contrasena: 'Contra
  * Entrar con correo y contraseña (RF-56). Lo escrito solo vive en los campos: no pasa por el estado de React
  * ni por la dirección (caso 189).
  */
-export function FormularioDeEntrada({ sesion, narrador, nivel }: PropsFormulario) {
+export function FormularioDeEntrada({
+  sesion,
+  narrador,
+  nivel,
+  onIntentar,
+  onEnviando,
+}: PropsFormulario) {
   const id = useId();
   const [problema, setProblema] = useState<Problema | null>(null);
   const [enviando, setEnviando] = useState(false);
@@ -48,6 +58,7 @@ export function FormularioDeEntrada({ sesion, narrador, nivel }: PropsFormulario
   async function enviar(evento: FormEvent) {
     evento.preventDefault();
     if (enviandoRef.current) return;
+    onIntentar?.();
     const campoDeContrasena = contrasenaRef.current!; // al entrar, el formulario ya no está en pantalla
     const datos = { correo: correoRef.current!.value, contrasena: campoDeContrasena.value };
     setVisible(false);
@@ -59,10 +70,12 @@ export function FormularioDeEntrada({ sesion, narrador, nivel }: PropsFormulario
     setProblema(null);
     enviandoRef.current = true;
     setEnviando(true);
+    onEnviando?.(true);
     narrador.narrar(guion.ENTRANDO);
     const resultado = await sesion.entrar(datos);
     enviandoRef.current = false;
     setEnviando(false);
+    onEnviando?.(false);
     if (borraLaContrasena(resultado)) campoDeContrasena.value = '';
     const nuevo = problemaAlEntrar(resultado);
     if (!nuevo) return;

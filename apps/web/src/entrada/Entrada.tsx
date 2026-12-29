@@ -34,14 +34,18 @@ export function Entrada({
     // El lector de pantalla ya lee el título. La voz del sitio no sabe dónde está el foco (E4-07).
     return narrador.usaVoz ? guion.PANTALLA_DE_ENTRADA : null;
   });
+  const [motivoInicial] = useState(motivo);
+  /** Ya se envió el formulario o se reintentó: lo que se dice es eso, no el aviso inicial. */
+  const [seIntento, setSeIntento] = useState(false);
+  const vigente = !seIntento && motivo === motivoInicial;
   useEffect(() => {
-    if (alMostrar === null) return;
+    if (alMostrar === null || !vigente) return;
     const temporizador = window.setTimeout(
       () => narrador.narrar(alMostrar),
       RETARDO_AVISO_INICIAL_MS,
     );
     return () => window.clearTimeout(temporizador);
-  }, [alMostrar, narrador]);
+  }, [alMostrar, narrador, vigente]);
 
   return (
     <>
@@ -51,9 +55,15 @@ export function Entrada({
           motivo={motivo}
           narrador={narrador}
           enfocarTitulo={enfocarTitulo}
+          onIntentar={() => setSeIntento(true)}
         />
       )}
-      <FormularioDeEntrada sesion={sesion} narrador={narrador} nivel={2} />
+      <FormularioDeEntrada
+        sesion={sesion}
+        narrador={narrador}
+        nivel={2}
+        onIntentar={() => setSeIntento(true)}
+      />
       <section aria-labelledby="t-ajustes" className="barra-ajustes">
         <h2 id="t-ajustes">Ajustes</h2>
         <h3 id="t-narracion">Cómo quiere oír el sitio</h3>
@@ -72,10 +82,11 @@ interface PropsSinRespuesta {
   motivo: 'red' | 'servidor';
   narrador: Narrador;
   enfocarTitulo: () => void;
+  onIntentar: () => void;
 }
 
 /** No se sabe si hay una sesión: nunca se dice que no la hay (caso 171). */
-function SinRespuesta({ sesion, motivo, narrador, enfocarTitulo }: PropsSinRespuesta) {
+function SinRespuesta({ sesion, motivo, narrador, enfocarTitulo, onIntentar }: PropsSinRespuesta) {
   const parteRef = useAlPerderElFoco<HTMLDivElement>(enfocarTitulo);
   const consultandoRef = useRef(false);
   const [consultando, setConsultando] = useState(false);
@@ -83,11 +94,13 @@ function SinRespuesta({ sesion, motivo, narrador, enfocarTitulo }: PropsSinRespu
   async function intentarOtraVez() {
     if (consultandoRef.current) return;
     consultandoRef.current = true;
+    onIntentar();
     setConsultando(true);
     narrador.narrar(guion.COMPROBANDO);
-    await sesion.consultar();
+    const respondio = await sesion.consultar();
     consultandoRef.current = false;
     setConsultando(false);
+    if (!respondio) return; // se empezó a entrar: ya se dice otra cosa
     const { estado } = sesion.instantanea;
     if (estado.tipo === 'sin respuesta') narrador.narrar(guion.sinSaberDeLaSesion(estado.motivo));
     else narrador.retirar(guion.COMPROBANDO);
@@ -129,6 +142,8 @@ interface PropsEntrarOtraVez {
 /** La sesión venció con la práctica abierta: el ejercicio sigue y el formulario aparece arriba (caso 190). */
 export function EntrarOtraVez({ sesion, narrador, control, refTitulo }: PropsEntrarOtraVez) {
   const parteRef = useAlPerderElFoco<HTMLElement>(() => control.enfocarEjercicio());
+  /** Mientras se entra no se puede terminar: la respuesta abriría otra práctica, o su problema se perdería. */
+  const [entrando, setEntrando] = useState(false);
 
   function terminar() {
     sesion.dejarPractica(); // ya no hay sesión que cerrar en el servidor (caso 228)
@@ -141,7 +156,7 @@ export function EntrarOtraVez({ sesion, narrador, control, refTitulo }: PropsEnt
         Entrar otra vez
       </h2>
       <p>{guion.SESION_CERRADA}</p>
-      <FormularioDeEntrada sesion={sesion} narrador={narrador} nivel={3} />
+      <FormularioDeEntrada sesion={sesion} narrador={narrador} nivel={3} onEnviando={setEntrando} />
       <div className="terminar-practica">
         <AccionConPregunta
           narrador={narrador}
@@ -149,6 +164,7 @@ export function EntrarOtraVez({ sesion, narrador, control, refTitulo }: PropsEnt
           pregunta={guion.CONFIRMAR_TERMINAR}
           confirmacion="Terminar la práctica"
           hayQuePreguntar={() => control.hayAvance()}
+          ocupada={entrando}
           onHacer={terminar}
         />
       </div>

@@ -34,6 +34,8 @@ import {
   titulo,
   vencer,
 } from './ayudas-sesion';
+import { Narrador } from '../src/narracion/narrador';
+import { Sesion } from '../src/sesion/sesion';
 import { instalarAudio } from './audio-falso';
 import { SintesisFalsa, instalarSintesis } from './sintesis-falsa';
 
@@ -176,6 +178,20 @@ describe('con la sesión vencida', () => {
     expect(anuncios.filter((a) => a === VENCIO)).toHaveLength(1);
   });
 
+  it('190: si el sitio se cierra antes de repetirlo, no queda nada programado', async () => {
+    const narrar = vi.spyOn(Narrador.prototype, 'narrar');
+    const { api, usuario } = await conDispositivo();
+    api.responde.GET = () => problema(401);
+    fireEvent(window, new Event('online'));
+    await adelantar(0);
+    await usuario.click(boton(PRESENTAR));
+    await adelantar(100);
+    expect(narrar.mock.calls.filter(([texto]) => texto === VENCIO)).toHaveLength(1);
+    cleanup();
+    await pasar(5_000);
+    expect(narrar.mock.calls.filter(([texto]) => texto === VENCIO)).toHaveLength(1);
+  });
+
   it('229: el foco que estaba en «Cerrar sesión» pasa a «Entrar otra vez»', async () => {
     const { api } = await conAna();
     cerrarSesion().focus();
@@ -215,6 +231,33 @@ describe('con la sesión vencida', () => {
     expect(cerrarPuerto).toHaveBeenCalledTimes(1);
     expect(api.veces('DELETE')).toBe(0);
     expect(anuncios).toEqual(['Se terminó la práctica.']);
+  });
+
+  it('228: mientras se entra otra vez no se puede terminar, y el problema no se pierde', async () => {
+    const { api, usuario } = await conAna();
+    await vencer(api);
+    const lenta = pendiente();
+    api.responde.POST = () => lenta.promesa;
+    await llenarYEnviar(usuario);
+    const terminar = boton('Terminar la práctica');
+    expect(terminar.getAttribute('aria-disabled')).toBe('true');
+    await usuario.click(terminar);
+    expect(hayPractica()).toBe(true);
+    lenta.resolver(problema(401, { detail: DETALLE_401 }));
+    await adelantar(100);
+    expect(document.activeElement).toBe(resumen());
+    expect(terminar.getAttribute('aria-disabled')).toBe('false');
+  });
+
+  it('228: si la pregunta ya estaba abierta al enviar, confirmar tampoco termina', async () => {
+    const { api, usuario } = await escribiendoAna();
+    await vencer(api);
+    await usuario.click(boton('Terminar la práctica'));
+    api.responde.POST = () => pendiente().promesa;
+    await llenarYEnviar(usuario);
+    await usuario.click(boton('Terminar la práctica'));
+    await adelantar(0);
+    expect(hayPractica()).toBe(true);
   });
 
   it('228: sin avance no pregunta', async () => {
@@ -319,6 +362,18 @@ describe('salir', () => {
     expect(cerrarSesion().getAttribute('aria-disabled')).toBe('true');
     await pasar(10_500);
     expect(anuncios.at(-1)).toMatch(/^No se pudo confirmar/);
+  });
+
+  it('204: si el intento se ignora, no queda dicho «Cerrando la sesión…»', async () => {
+    vi.spyOn(Sesion.prototype, 'salir').mockResolvedValue({ tipo: 'ignorada' });
+    const sintesis = instalarSintesis(new SintesisFalsa());
+    const { usuario } = await conAna({ modo: 'voz' });
+    await pasar(1_600);
+    sintesis.terminar();
+    await usuario.click(cerrarSesion());
+    await adelantar(200);
+    expect(screen.queryByText('Cerrando la sesión…')).toBeNull();
+    expect(sintesis.sonando).not.toBe('Cerrando la sesión…');
   });
 
   it('209: con avance pregunta antes, y al cancelar vuelve a «Cerrar sesión»', async () => {

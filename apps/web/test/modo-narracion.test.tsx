@@ -1046,15 +1046,16 @@ describe('RF-18 y RNF-01: accesibilidad', () => {
     ).toEqual([USAR_VOZ, USAR_LECTOR]);
     (document.activeElement as HTMLElement | null)?.blur();
     const recorrido: string[] = [];
-    for (let i = 0; i < 9; i += 1) {
+    for (let i = 0; i < 10; i += 1) {
       await usuario.tab();
       const foco = document.activeElement;
       if (foco instanceof HTMLSelectElement) recorrido.push(foco.value);
       else if (foco instanceof HTMLInputElement) recorrido.push(foco.labels![0]!.textContent);
       else recorrido.push(foco?.textContent ?? '');
     }
-    // El quinto es la lista del tiempo para cerrar la letra, con su valor.
-    expect(recorrido.slice(0, 7)).toEqual([
+    // El primero es el enlace de la cabecera, que solo existe en desarrollo (RF-56). El sexto es la lista del tiempo para cerrar la letra, con su valor.
+    expect(recorrido.slice(0, 8)).toEqual([
+      'Entrar',
       USAR_VOZ,
       USAR_LECTOR,
       PIZARRA,
@@ -1063,7 +1064,7 @@ describe('RF-18 y RNF-01: accesibilidad', () => {
       'Decir el número de cada punto',
       'Reproducir clics y tonos',
     ]);
-    expect(recorrido[7]).toMatch(/^Módulo 0/);
+    expect(recorrido[8]).toMatch(/^Módulo 0/);
     niveles()
       .slice(1)
       .forEach((n, i) => expect(n).toBeLessThanOrEqual(niveles()[i]! + 1));

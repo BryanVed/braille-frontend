@@ -67,7 +67,9 @@ export function AccionConPregunta({
         </button>
         <button
           type="button"
+          aria-disabled={ocupada}
           onClick={() => {
+            if (ocupada) return;
             setPreguntando(false);
             onHacer();
           }}

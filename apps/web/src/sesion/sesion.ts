@@ -51,6 +51,9 @@ interface Opciones {
   alOcurrir: (novedad: Novedad) => void;
 }
 
+/** Vencer, volver a la pestaña y recuperar la red suelen coincidir al despertar el equipo: basta una consulta. */
+const CONSULTAS_JUNTAS_MS = 1_000;
+
 const SIN_SESION: EstadoDeSesion = { tipo: 'sin sesión' };
 
 export class Sesion {
@@ -58,6 +61,8 @@ export class Sesion {
   private practicas = 0;
   private readonly oyentes = new Set<() => void>();
   private consulta: AbortController | null = null;
+  /** La última consulta pedida desde fuera, para no repetirla si acaba de salir. */
+  private reciente: { desde: number; respuesta: Promise<boolean> } | null = null;
   private vencimiento: ReturnType<typeof setTimeout> | undefined;
   /** Se está entrando o saliendo: manda esa respuesta, no la de una consulta. */
   private ocupada = false;
@@ -100,31 +105,38 @@ export class Sesion {
     };
   }
 
-  async consultar(): Promise<void> {
+  /** Devuelve false si se descartó, porque después se pidió otra cosa: su resultado no dice nada. */
+  async consultar(): Promise<boolean> {
     if (this.ocupada) {
       this.consultarDespues = true;
-      return;
+      return false;
     }
-    await this.preguntar(false);
+    const ahora = performance.now();
+    if (this.consulta && this.reciente && ahora - this.reciente.desde < CONSULTAS_JUNTAS_MS) {
+      return this.reciente.respuesta;
+    }
+    const respuesta = this.preguntar(false).then((resultado) => resultado !== 'descartada');
+    this.reciente = { desde: ahora, respuesta };
+    return respuesta;
   }
 
-  /** `trasUnIntento`: no se sabe si se alcanzó a entrar. Devuelve true si hay una sesión abierta. */
-  private async preguntar(trasUnIntento: boolean): Promise<boolean> {
+  /** `trasUnIntento`: no se sabe si se alcanzó a entrar. */
+  private async preguntar(trasUnIntento: boolean): Promise<'abierta' | 'otra' | 'descartada'> {
     this.cancelarConsulta();
     const consulta = new AbortController();
     this.consulta = consulta;
     const resultado = await consultarSesion(consulta.signal);
-    if (this.consulta !== consulta) return false; // después se pidió otra cosa
+    if (this.consulta !== consulta) return 'descartada'; // después se pidió otra cosa
     this.consulta = null;
     if (resultado.tipo === 'bien') {
       this.abrir(resultado.datos, trasUnIntento ? 'había' : this.comoSeDice(resultado.datos));
-      return true;
+      return 'abierta';
     }
     if (resultado.tipo === 'rechazada' && resultado.estado === 401) {
       const vencio = this.actual.estado.tipo === 'abierta';
       this.cambiar({ estado: SIN_SESION });
       if (vencio) this.opciones.alOcurrir({ tipo: 'venció' });
-      return false;
+      return 'otra';
     }
     // Lo que ya se sabía sigue valiendo; se vuelve a consultar al volver la red o la pestaña.
     const { tipo } = this.actual.estado;
@@ -132,7 +144,7 @@ export class Sesion {
       const motivo = resultado.tipo === 'sin respuesta' ? 'red' : 'servidor';
       this.cambiar({ estado: { tipo: 'sin respuesta', motivo } });
     }
-    return false;
+    return 'otra';
   }
 
   async entrar(datos: DatosDeEntrada): Promise<ResultadoDeEntrar> {
@@ -148,7 +160,7 @@ export class Sesion {
         if (this.actual.estado.tipo === 'sin respuesta') this.consultarDespues = true;
         return resultado;
       }
-      if (await this.preguntar(true)) return { tipo: 'entró' };
+      if ((await this.preguntar(true)) === 'abierta') return { tipo: 'entró' };
       return { tipo: resultado.tipo === 'respuesta inválida' ? resultado.tipo : 'sin respuesta' };
     });
   }
