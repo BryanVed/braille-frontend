@@ -9,24 +9,19 @@ import {
   LETRA_SIN_EMPEZAR,
   MODULOS,
   ORIENTACION_INICIAL,
-  PROGRESO_INICIAL,
   PUNTOS,
   SEGUNDOS_DE_CIERRE,
   TABLA,
   cambiarContexto,
   descartarLetra,
   describirEvaluacion,
-  describirPuntos,
   escrituraHabilitada,
-  esLetra,
   evaluar,
   letrasDeModulo,
   mascaraAPuntos,
   moduloAbierto,
   moduloAprobado,
   nombreConArticulo,
-  pendientesDeEscribir,
-  pendientesDePresentar,
   presionarBotones,
   puntosPulsados,
   puntosRecienMarcados,
@@ -42,7 +37,6 @@ import {
   type Modulo,
   type MomentoDeEscritura,
   type Orientacion,
-  type Progreso,
   type Serie,
   type Signo,
 } from '@braille/core';
@@ -69,19 +63,22 @@ import { ElegirSonidos } from './ElegirSonidos';
 import { ElegirTiempoDeCierre } from './ElegirTiempoDeCierre';
 import { ListaModulos } from './ListaModulos';
 import * as guion from './narracion/guion';
-import type { OrigenAcorde, SituacionDelEjercicio } from './narracion/guion';
+import type { OrigenAcorde } from './narracion/guion';
 import { Narrador, type Escrito, type OpcionesMensaje } from './narracion/narrador';
 import { guardarPreferencia, leerPreferencia, type ModoNarracion } from './narracion/preferencia';
 import { VozDelNavegador } from './narracion/voz';
+import { bit } from './practica/bit';
+import {
+  EJERCICIO_INICIAL,
+  MODULOS_DISPONIBLES,
+  ejercicioDe,
+  moduloSiguiente,
+  siguienteObjetivo,
+  type Ejercicio,
+} from './practica/ejercicio';
+import { OpcionesDeSignos, type GrupoDeSignos } from './practica/OpcionesDeSignos';
 import { PresentacionLetras } from './PresentacionLetras';
 import { ESPERA_DEL_TONO_MS, Sonidos } from './sonido/sonidos';
-
-/**
- * Módulos que ya se pueden practicar. El 0 no tiene contenido hasta RF-44: se ofrece como «todavía
- * no disponible», no cuenta como aprobado y no bloquea el 1. Al construirlo, esta lista pasa a ser
- * `MODULOS`.
- */
-const MODULOS_DISPONIBLES: readonly Modulo[] = MODULOS.filter((m) => m.tipo === 'nucleo');
 
 /** Series del código generador, en el orden en que se enseñan. */
 const SERIES: readonly { serie: Serie; rango: string }[] = [
@@ -110,11 +107,6 @@ const TEXTO_ESTADO: Record<EstadoConexion, string> = {
  * deja al lector de pantalla sin foco).
  */
 const puedeMoverCelda = (estado: EstadoConexion) => estado === 'listo' || estado === 'moviendo';
-
-interface GrupoDeSignos {
-  titulo: string;
-  signos: readonly Signo[];
-}
 
 const GRUPOS_DE_SERIES: readonly GrupoDeSignos[] = SERIES.map(({ serie, rango }) => ({
   titulo: `Serie ${serie} (${rango})`,
@@ -147,40 +139,6 @@ interface AcordeEscrito {
   orientacion: Orientacion;
 }
 
-/** Módulo en curso y lo avanzado en él. Vive solo en memoria: recargar la página lo reinicia. */
-interface Ejercicio extends SituacionDelEjercicio {
-  /** Posición, dentro del módulo, de la letra que se presenta (RF-06). */
-  indicePresentacion: number;
-}
-
-/** Al entrar a un módulo se sigue en la primera letra pendiente de cada fase. */
-function ejercicioDe(modulo: Modulo, progreso: Progreso): Ejercicio {
-  const letras = letrasDeModulo(modulo);
-  const sinPresentar = pendientesDePresentar(progreso, modulo)[0] ?? letras[0]!;
-  return {
-    modulo,
-    progreso,
-    objetivo: pendientesDeEscribir(progreso, modulo)[0] ?? letras[0]!,
-    indicePresentacion: letras.indexOf(sinPresentar),
-  };
-}
-
-const EJERCICIO_INICIAL = ejercicioDe(MODULOS_DISPONIBLES[0]!, PROGRESO_INICIAL);
-
-/** El módulo que se abre al aprobar este, si hay. */
-const moduloSiguiente = (modulo: Modulo): Modulo | undefined =>
-  MODULOS_DISPONIBLES[MODULOS_DISPONIBLES.indexOf(modulo) + 1];
-
-/** La siguiente letra sin acierto, en orden y volviendo al principio; si no quedan, la que sigue. */
-function siguienteObjetivo(modulo: Modulo, progreso: Progreso, actual: Signo): Signo {
-  const letras = letrasDeModulo(modulo);
-  const desde = letras.indexOf(actual) + 1;
-  const enOrden = [...letras.slice(desde), ...letras.slice(0, desde)];
-  const pendientes = pendientesDeEscribir(progreso, modulo);
-  return enOrden.find((s) => pendientes.includes(s)) ?? enOrden[0]!;
-}
-
-const bit = (punto: number) => 1 << (punto - 1);
 /** Una tecla o un punto virtual: siempre es un punto nuevo (RF-36). */
 const PUNTO_NUEVO = { nuevos: 1, repetidos: 0 };
 
@@ -236,23 +194,6 @@ function VisorCelda({ teclado, letra, celdaVirtual, ultimo }: PropsVisor) {
       <p className="estado-celda">{texto}</p>
     </section>
   );
-}
-
-/** "d: puntos 1, 4 y 5" o "signo de mayúscula: puntos 4 y 6". */
-function etiquetaDeSigno(signo: Signo): string {
-  return `${esLetra(signo) ? signo.id : signo.nombre}: ${describirPuntos(signo.mascara)}`;
-}
-
-function OpcionesDeSignos({ grupos }: { grupos: readonly GrupoDeSignos[] }) {
-  return grupos.map(({ titulo, signos }) => (
-    <optgroup key={titulo} label={titulo}>
-      {signos.map((s) => (
-        <option key={s.id} value={s.id}>
-          {etiquetaDeSigno(s)}
-        </option>
-      ))}
-    </optgroup>
-  ));
 }
 
 interface PropsLectura {
