@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import {
-  LETRA_SIN_EMPEZAR,
   MODULOS,
-  escrituraHabilitada,
   letrasDeModulo,
   moduloAbierto,
   registrarPresentacion,
@@ -12,26 +10,11 @@ import {
   type Orientacion,
   type Signo,
 } from '@braille/core';
-import {
-  DispositivoWebSerial,
-  ErrorIncompatible,
-  crearLectorSeisTeclas,
-  puertosSerieAutorizados,
-  solicitarPuertoSerie,
-  webSerialDisponible,
-  type DispositivoBraille,
-  type Interrupcion,
-  type LectorSeisTeclas,
-  type PuertoSerie,
-} from '@braille/device';
+import { crearLectorSeisTeclas, type LectorSeisTeclas } from '@braille/device';
 import { ListaModulos } from '../ListaModulos';
 import * as guion from '../narracion/guion';
 import type { OrigenAcorde } from '../narracion/guion';
-import {
-  RETARDO_AVISO_INICIAL_MS,
-  type Narrador,
-  type OpcionesMensaje,
-} from '../narracion/narrador';
+import type { Narrador, OpcionesMensaje } from '../narracion/narrador';
 import type { ModoNarracion } from '../narracion/preferencia';
 import { PresentacionLetras } from '../PresentacionLetras';
 import type { Sonidos } from '../sonido/sonidos';
@@ -44,6 +27,7 @@ import { SeccionLectura } from './SeccionLectura';
 import { useAjustes } from './useAjustes';
 import { useBotones } from './useBotones';
 import { useCelda, type OpcionesMovimiento } from './useCelda';
+import { useConexion } from './useConexion';
 import { puedeMoverCelda, useDispositivo } from './useDispositivo';
 import { useEjercicio } from './useEjercicio';
 import { useEntradas } from './useEntradas';
@@ -92,7 +76,7 @@ export function Practica({
     entradas,
     celda,
   });
-  const { manejarPulsadores, manejarAcorde } = useBotones({
+  const botones = useBotones({
     narrador,
     sonidos,
     enCurso,
@@ -102,18 +86,8 @@ export function Practica({
     celda,
     respuesta,
   });
-  const {
-    simulador,
-    dispositivo,
-    setDispositivo,
-    estado,
-    setEstado,
-    practicaDisponible,
-    setPracticaDisponible,
-    interrumpidoRef,
-    botonesSinSoltarRef,
-    interrupcionesRef,
-  } = estadoDelDispositivo;
+  const { simulador, dispositivo, estado, practicaDisponible, interrumpidoRef } =
+    estadoDelDispositivo;
   const { ejercicio, ejercicioRef, actualizarEjercicio, ultimaActividadRef } = enCurso;
   const {
     orientacion,
@@ -147,20 +121,11 @@ export function Practica({
     tecladoRef,
     lectorRef,
     letra,
-    letraRef,
-    actualizarLetra,
     descartarMarcados,
     dejarLetra,
     ultimoAcorde,
   } = entradas;
-  const {
-    celdaLevantada,
-    setCeldaLevantada,
-    celdaRef,
-    faltaAvisarRef,
-    moverCelda,
-    bajarAlEscribir,
-  } = celda;
+  const { celdaLevantada, moverCelda, bajarAlEscribir } = celda;
   const {
     anunciarComparacion,
     mostrarLaCorrecta,
@@ -169,18 +134,6 @@ export function Practica({
     cerrarSiVencio,
     repetirInstruccion,
   } = respuesta;
-  /** Donde se retoma el ejercicio tras reconectar: el área de escritura o, en lectura, el botón. */
-  const areaEscrituraRef = useRef<HTMLDivElement>(null);
-  const presentarRef = useRef<HTMLButtonElement>(null);
-  /** true mientras se reconecta tras una desconexión (RF-02); lo apaga el resultado del intento. */
-  const reconectandoRef = useRef(false);
-  /** Al volver la práctica tras reconectar, el foco va a donde se retoma el ejercicio. */
-  const enfocarPracticaRef = useRef(false);
-  const reconectarRef = useRef<HTMLButtonElement>(null);
-  const practicaAnteriorRef = useRef(false);
-  const tituloDispositivoRef = useRef<HTMLHeadingElement>(null);
-  /** true cuando la persona ya empezó a conectar: el aviso inicial deja de tener sentido. */
-  const intentoDeConexionRef = useRef(false);
   const { modulo, progreso, objetivo } = ejercicio;
   const esFisico = dispositivo !== simulador;
   /**
@@ -190,13 +143,6 @@ export function Practica({
    */
   const celdaHabilitada = puedeMoverCelda(estado) || estado === 'conectando';
   const usandoSimulador = !esFisico && permitirSimulador;
-
-  /** Qué se perdió en la última interrupción, para decirlo cuando el dispositivo vuelva. */
-  const interrupcionRef = useRef<{
-    motivo: Interrupcion | null;
-    puntosBorrados: boolean;
-    seAviso: boolean;
-  }>({ motivo: null, puntosBorrados: false, seAviso: true });
 
   /** Rige de inmediato. Como todo pedido, deja sin efecto lo que se pidió antes (RF-18). */
   function elegirOrientacion(nueva: Orientacion) {
@@ -276,214 +222,27 @@ export function Practica({
     else repetirInstruccion();
   }, [repetirInstruccion, comparacionRef, interrumpidoRef, ultimaActividadRef]);
 
-  // Al entrar sin simulador se verifica el dispositivo y se anuncia el resultado. No se abre el
-  // puerto sin un clic (RF-01): conectar exige un gesto de la persona.
-  useEffect(() => {
-    if (permitirSimulador) return;
-    const temporizador = window.setTimeout(() => {
-      if (intentoDeConexionRef.current) return;
-      anunciar(webSerialDisponible() ? guion.SIN_DISPOSITIVO : guion.SIN_WEB_SERIAL);
-    }, RETARDO_AVISO_INICIAL_MS);
-    return () => window.clearTimeout(temporizador);
-  }, [permitirSimulador, anunciar]);
-
-  /** El dispositivo volvió: qué se perdió y qué hay que hacer ahora. */
-  const anunciarListo = useCallback(
-    (esSimulador = false) => {
-      const interrupcion = interrupcionRef.current;
-      // Lo último narrado es la instrucción: Repetir debe repetirla (RF-07).
-      ultimaActividadRef.current = 'instruccion';
-      const comparacion = comparacionRef.current;
-      if (comparacion) {
-        comparacion.restaurada = true;
-        // La invitación llega cuando la celda confirma: no debe cortar este aviso.
-        anunciar(guion.soloListo(esSimulador), {
-          prioridad: 'conexion',
-          alResolver: () => (interrupcion.seAviso = true),
-        });
-        mostrarLaCorrecta(comparacion);
-        return;
-      }
-      anunciar(
-        guion.dispositivoListo(ejercicioRef.current, {
-          esSimulador,
-          puntosBorrados: interrupcion.puntosBorrados,
-          botonesSinSoltar: botonesSinSoltarRef.current,
-        }),
-        // Cuenta como dicho cuando sale, no cuando se pide: otra interrupción puede callarlo antes. Si lo
-        // calla la persona al pedir otra cosa, ya no hace falta.
-        { alResolver: () => (interrupcion.seAviso = true) },
-      );
-    },
-    [
-      anunciar,
-      mostrarLaCorrecta,
-      botonesSinSoltarRef,
-      comparacionRef,
-      ejercicioRef,
-      ultimaActividadRef,
-    ],
-  );
-
-  /**
-   * El dispositivo se interrumpió. Se atiende aquí, y no al cambiar el estado, porque el puerto puede
-   * tardar en cerrarse y la letra a medias se cerraría sola entretanto.
-   */
-  const manejarInterrupcion = useCallback(
-    (motivo: Interrupcion) => {
-      const { progreso: avance, modulo: actual } = ejercicioRef.current;
-      const seBorran = letraRef.current.marcados !== 0 && escrituraHabilitada(avance, actual);
-      const anterior = interrupcionRef.current;
-      interrupcionRef.current = {
-        motivo,
-        // Si se interrumpe otra vez antes de avisar, lo de la primera sigue sin decirse.
-        puntosBorrados: seBorran || (!anterior.seAviso && anterior.puntosBorrados),
-        seAviso: false,
-      };
-      interrupcionesRef.current += 1;
-      interrumpidoRef.current = true;
-      actualizarLetra(LETRA_SIN_EMPEZAR);
-      // Una tecla que se suelte con el área ya fuera de la pantalla quedaría como presionada.
-      lectorRef.current?.reiniciar();
-      narrador.callar();
-      const comparacion = comparacionRef.current;
-      if (comparacion?.restaurada || comparacion?.fase === 'bajando') comparacionRef.current = null;
-      // La invitación que se calló ya no vale: al volver se levanta otra vez la letra.
-      else if (comparacion) Object.assign(comparacion, { porDecir: null, confirmacion: null });
-      faltaAvisarRef.current = false;
-      // Al reiniciarse, la placa baja la celda. Si solo se perdió la conexión, lo que estaba arriba, o no
-      // terminó de bajar, puede seguir arriba.
-      if (motivo === 'reinicio') celdaRef.current = 'abajo';
-      else if (celdaRef.current !== 'abajo') celdaRef.current = 'arriba';
-    },
-    [
-      actualizarLetra,
-      narrador,
-      comparacionRef,
-      ejercicioRef,
-      interrumpidoRef,
-      interrupcionesRef,
-      lectorRef,
-      letraRef,
-      celdaRef,
-      faltaAvisarRef,
-    ],
-  );
-
-  /**
-   * Botones presionados desde antes de estar listo. Si se sabe cuando el aviso ya salió, se agrega lo que
-   * falta; con la voz del sitio se dice completo, porque lo nuevo corta lo que suena.
-   */
-  const manejarBotonesSinSoltar = useCallback(
-    (sinSoltar: boolean) => {
-      botonesSinSoltarRef.current = sinSoltar;
-      const { progreso: avance, modulo: actual } = ejercicioRef.current;
-      if (!sinSoltar || interrumpidoRef.current || !escrituraHabilitada(avance, actual)) return;
-      if (comparacionRef.current) return; // todavía no se pide escribir
-      if (narrador.usaVoz || !interrupcionRef.current.seAviso) anunciarListo();
-      else anunciar(guion.soltarYEscribir(ejercicioRef.current), { sobreElObjetivo: true });
-    },
-    [
-      anunciar,
-      anunciarListo,
-      narrador,
-      botonesSinSoltarRef,
-      comparacionRef,
-      ejercicioRef,
-      interrumpidoRef,
-    ],
-  );
-
-  // Suscripción a los eventos del dispositivo activo y conexión inicial.
-  useEffect(() => {
-    let anterior = dispositivo.estado;
-    let reiniciado = false;
-    const cancelar = [
-      dispositivo.onEstado((nuevo) => {
-        setEstado(nuevo);
-        if (nuevo === 'listo') interrumpidoRef.current = false;
-        if (nuevo === 'conectando' && puedeMoverCelda(anterior)) {
-          // Se reinició estando listo: el firmware bajó la celda y la orden en curso se perdió. Nada
-          // de lo anterior vale, y menos una invitación a tocarla (RF-04).
-          reiniciado = true;
-          setCeldaLevantada(0);
-        } else if (nuevo === 'listo' && reiniciado) {
-          reiniciado = false;
-          anunciarListo();
-        }
-        anterior = nuevo;
-        if (nuevo === 'listo') setPracticaDisponible(true);
-        else if (nuevo === 'desconectado' || nuevo === 'error') setPracticaDisponible(false);
-        if (nuevo === 'desconectado' && interrupcionRef.current.motivo === 'desconexion') {
-          anunciar(guion.DESCONEXION, { prioridad: 'conexion' });
-        }
-      }),
-      dispositivo.onAcorde(manejarAcorde),
-      dispositivo.onAcordeEnCurso(manejarPulsadores),
-      dispositivo.onInterrupcion(manejarInterrupcion),
-      dispositivo.onBotonesSinSoltar(manejarBotonesSinSoltar),
-      dispositivo.onTecla((tecla) => {
-        if (tecla === 'repeat') repetirUltimo();
-      }),
-    ];
-    if (dispositivo.estado === 'desconectado' && (dispositivo !== simulador || permitirSimulador)) {
-      dispositivo
-        .conectar()
-        .then((info) => {
-          anunciarListo(info.firmware === 'simulador');
-          reconectandoRef.current = false;
-        })
-        .catch((error: Error) => {
-          anunciar(
-            error instanceof ErrorIncompatible
-              ? guion.ACTUALIZACION
-              : guion.noSePudoConectar(error.message),
-          );
-          // Si falla, el dispositivo queda en error con "Reconectar" a mano. Solo en desarrollo, y
-          // en la primera conexión, se vuelve al simulador.
-          if (!reconectandoRef.current && permitirSimulador) {
-            interrumpidoRef.current = !puedeMoverCelda(simulador.estado);
-            setDispositivo(simulador);
-          }
-          reconectandoRef.current = false;
-          enfocarPracticaRef.current = false;
-        });
-    }
-    return () => cancelar.forEach((c) => c());
-  }, [
-    dispositivo,
-    simulador,
+  const {
+    areaEscrituraRef,
+    presentarRef,
+    reconectarRef,
+    tituloDispositivoRef,
+    conectarUsb,
+    reconectar,
+    volverAlSimulador,
+  } = useConexion({
     permitirSimulador,
-    manejarAcorde,
-    manejarPulsadores,
-    manejarInterrupcion,
-    manejarBotonesSinSoltar,
+    enfocarAlEntrar,
+    narrador,
+    estadoDelDispositivo,
+    enCurso,
+    pedidos,
+    entradas,
+    celda,
+    respuesta,
+    botones,
     repetirUltimo,
-    anunciar,
-    anunciarListo,
-    interrumpidoRef,
-    setDispositivo,
-    setEstado,
-    setPracticaDisponible,
-    setCeldaLevantada,
-  ]);
-
-  // El foco no se pierde cuando la práctica aparece o desaparece: al perder el dispositivo va a
-  // "Reconectar"; al volver tras reconectar, a donde se retoma el ejercicio (RF-02, RF-34).
-  useEffect(() => {
-    const habiaPractica = practicaAnteriorRef.current;
-    practicaAnteriorRef.current = practicaDisponible;
-    if (habiaPractica && !practicaDisponible) reconectarRef.current?.focus();
-    if (practicaDisponible && enfocarPracticaRef.current) {
-      (areaEscrituraRef.current ?? presentarRef.current)?.focus();
-      enfocarPracticaRef.current = false;
-    }
-  }, [practicaDisponible, estado]);
-
-  // Al elegir el modo desaparece la pregunta, que tenía el foco: pasa a lo que sigue.
-  useEffect(() => {
-    if (enfocarAlEntrar) tituloDispositivoRef.current?.focus();
-  }, [enfocarAlEntrar]);
+  });
 
   /** Lo que se escribe en pantalla es una respuesta completa y siempre directa (RF-14). */
   const escribir = useCallback(
@@ -538,50 +297,6 @@ export function Practica({
       },
     );
     return lectorRef.current;
-  }
-
-  /** Lo que mostraba el dispositivo anterior ya no aplica al nuevo. */
-  function cambiarDispositivo(nuevo: DispositivoBraille) {
-    nuevoPedido();
-    interrupcionesRef.current += 1;
-    setDispositivo(nuevo);
-    setPracticaDisponible(false);
-    setCeldaLevantada(null);
-    actualizarLetra(LETRA_SIN_EMPEZAR);
-    interrumpidoRef.current = !puedeMoverCelda(nuevo.estado);
-    interrupcionRef.current.motivo = null; // la desconexión anterior ya se avisó
-    botonesSinSoltarRef.current = false;
-  }
-
-  async function usarPuerto(obtenerPuerto: () => Promise<PuertoSerie>) {
-    intentoDeConexionRef.current = true;
-    narrador.callar(); // el aviso de conectar ya se atendió
-    try {
-      cambiarDispositivo(new DispositivoWebSerial(await obtenerPuerto()));
-    } catch (error) {
-      reconectandoRef.current = false;
-      enfocarPracticaRef.current = false;
-      anunciar(guion.noSeAbrioPuerto((error as Error).message));
-    }
-  }
-
-  async function conectarUsb() {
-    await usarPuerto(solicitarPuertoSerie);
-  }
-
-  /** Tras una desconexión: si hay un solo puerto autorizado, se usa sin abrir el selector. */
-  async function reconectar() {
-    reconectandoRef.current = true;
-    enfocarPracticaRef.current = true;
-    await usarPuerto(async () => {
-      const autorizados = await puertosSerieAutorizados();
-      return autorizados.length === 1 ? autorizados[0]! : solicitarPuertoSerie();
-    });
-  }
-
-  async function volverAlSimulador() {
-    await dispositivo.desconectar();
-    cambiarDispositivo(simulador);
   }
 
   function elegirModulo(nuevo: Modulo) {

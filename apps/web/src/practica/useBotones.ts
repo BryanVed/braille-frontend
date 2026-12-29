@@ -169,3 +169,5 @@ export function useBotones({
 
   return { manejarPulsadores, manejarAcorde };
 }
+
+export type Botones = ReturnType<typeof useBotones>;
