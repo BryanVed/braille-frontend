@@ -13,7 +13,7 @@ interface PropsPresentacion {
 /**
  * Presentación de letras (RF-06): se levanta una letra y la persona la reconoce al tacto por su
  * forma. Solo se presenta: no se evalúa ni genera intentos. Presentar otra vez es la repetición
- * (RF-07). Lo que se narra lo decide `App`.
+ * (RF-07). Lo que se narra lo decide `Practica`.
  */
 export function PresentacionLetras({
   habilitada,

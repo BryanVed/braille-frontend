@@ -24,7 +24,7 @@ archivo en el mismo PR. Lo personal va en CLAUDE.local.md (no versionado). -->
 
 ## Etapa actual: versión de prueba
 
-- Lo que hay hoy es una **versión de prueba**: una sola pantalla (`apps/web/src/App.tsx`) con
+- Lo que hay hoy es una **versión de prueba**: una sola pantalla (`apps/web/src/App.tsx` y `src/practica/`) con
   lectura (levantar un signo en la celda) y presentación de letras por su forma, organizadas en zonas (Aprender, Practicar y, solo en desarrollo, Herramientas de prueba), módulos por series en los que la lectura abre la escritura y el módulo se aprueba con un acierto por letra (RF-48, progreso solo en memoria), escritura con los botones punto por punto, en pizarra o directa (RF-13), que cierra la letra sola tras unos segundos (RF-10, RF-11), la letra correcta en la celda tras un error (RF-16), clics al marcar y un tono por resultado (RF-36), el número de cada punto que se marca con los botones (RF-50),
   visor de la celda y conexión al ESP32 (el simulador solo existe con `pnpm dev` y en las pruebas). No hay rutas, ni cliente de la API, ni
   registro de progreso, ni PWA todavía.
@@ -41,7 +41,10 @@ Arduino, ArduinoJson 7 y ESP32Servo 3.
 ## Estructura actual
 
 ```text
-apps/web/                 @braille/web: Vite + React; App.tsx (pantalla única), estilos.css, main.tsx
+apps/web/                 @braille/web: Vite + React; estilos.css, main.tsx, App.tsx (narración, región de avisos y
+│                         pregunta inicial) y los controles que solo dibujan (ListaModulos, Elegir…)
+├── src/practica/         Practica.tsx (la pantalla: todo su estado), sus secciones y visores (sin efectos), los hooks
+│                         `use…` (un dueño por estado) y ejercicio.ts (qué letra sigue)
 ├── src/sonido/           sonidos.ts: clics y tonos con Web Audio; único que usa el audio (RF-36)
 └── src/narracion/        guion.ts (textos), narrador.ts (qué suena y qué espera), voz.ts (speechSynthesis),
                           preferencia.ts (modo guardado en el navegador)
@@ -60,6 +63,12 @@ Los paquetes exportan su `src/index.ts` directamente (sin paso de compilación).
 
 ## Arquitectura (no romper)
 
+- **La práctica son hooks con orden fijo (`apps/web/src/practica/`):** `Practica` los llama a todos y conserva
+  su estado aunque la práctica salga de la pantalla. Ese orden es también el de los efectos y su limpieza: no
+  cambiarlo. Cada hook desarma lo que recibe y pone en sus dependencias cada función o referencia, nunca el
+  objeto completo, que es nuevo en cada render. Si una dependencia de la suscripción de `useConexion` deja de
+  ser estable, el sitio reconecta solo tras retirar el cable (lo vigila `test/ciclo-de-vida.test.tsx`). Por eso
+  no se acepta la sugerencia de ESLint de poner `narrador.usaVoz` en lugar de `narrador`.
 - **El dispositivo es un periférico sin lógica de dominio:** mueve puntos y reporta acordes. Toda
   la lógica Braille vive en `packages/braille-core`.
 - **Dependencias permitidas:** `apps/web → packages/device → packages/protocol` y
@@ -69,12 +78,12 @@ Los paquetes exportan su `src/index.ts` directamente (sin paso de compilación).
   (`packages/device/src/puerto.ts`). Adaptadores: `SimuladorDispositivo` (solo desarrollo y pruebas, ADR-0012; `test/contrato-dispositivo.test.ts` lo compara con el real) y `DispositivoWebSerial`;
   a futuro, Bluetooth.
 - **Escritura con los botones (RF-11, ADR-0019):** la app suma `press.p`, `press.m` y `chord.m` en
-  `letra-por-puntos.ts` (puntos marcados y hora límite, sin reloj propio); `App.tsx` pone el reloj y el
-  temporizador, y manda la hora límite, no el temporizador. Un `chord` no es una respuesta: solo empieza
+  `letra-por-puntos.ts` (puntos marcados y hora límite, sin reloj propio); `useBotones` pone el reloj y
+  `useEntradas`, el temporizador; manda la hora límite, no el temporizador. Un `chord` no es una respuesta: solo empieza
   la cuenta. El teclado y la celda virtual responden de una vez. Las pruebas que escriben con los botones
   usan `usarRelojSimulado` y `cerrarLetra` (`apps/web/test/`).
 - **Qué muestra la celda al escribir (RF-16, ADR-0019):** nunca lo escrito. Tras un acierto no se mueve.
-  Tras un error levanta la letra pedida (`Comparacion` en `App.tsx`): el siguiente botón o tecla solo la
+  Tras un error levanta la letra pedida (`Comparacion` en `usePedidos.ts`): el siguiente botón o tecla solo la
   baja y no marca. Después de una presentación o de «Mostrar en la celda», el primero la baja en silencio y
   sí marca. Todo pedido que calle la invitación debe dejar la fase en `lista` (lo hace `nuevoPedido`); lo
   que no mueve la celda se anuncia con `anunciarSinMover`.
@@ -153,7 +162,7 @@ cambio por terminado, correr esos cinco en ese orden.
 ## Protocolo app ↔ ESP32
 
 - `press` y `chord` traen botones según su cableado, no puntos: `letra-por-puntos.ts`
-  (`braille-core`) los traduce una sola vez con `puntosDeBotones` según la orientación (RF-13). `App.tsx`
+  (`braille-core`) los traduce una sola vez con `puntosDeBotones` según la orientación (RF-13). `useBotones`
   le pasa los botones sin traducir; la evaluación y el visor reciben puntos.
 - La fuente de verdad es `docs/PROTOCOLO.md` (versión 1): leerlo antes de tocar
   `packages/protocol`, `packages/device` o `firmware/`.
