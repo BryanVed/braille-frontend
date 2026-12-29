@@ -22,10 +22,17 @@ export default tseslint.config(
   {
     // La interfaz debe cumplir reglas de accesibilidad desde el primer commit.
     files: ['apps/web/**/*.tsx'],
-    plugins: { 'jsx-a11y': jsxA11y, 'react-hooks': reactHooks },
+    plugins: { 'jsx-a11y': jsxA11y },
+    rules: { ...jsxA11y.flatConfigs.strict.rules },
+  },
+  {
+    // También los `.ts`: allí están los hooks sin marcado. Una dependencia faltante deja un efecto o una
+    // función con valores viejos, y como advertencia no detendría `pnpm lint`.
+    files: ['apps/web/**/*.{ts,tsx}'],
+    plugins: { 'react-hooks': reactHooks },
     rules: {
-      ...jsxA11y.flatConfigs.strict.rules,
       ...reactHooks.configs.recommended.rules,
+      'react-hooks/exhaustive-deps': 'error',
     },
   },
 );
