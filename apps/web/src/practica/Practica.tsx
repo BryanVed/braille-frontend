@@ -3,19 +3,15 @@ import {
   LETRA_SIN_EMPEZAR,
   MODULOS,
   ORIENTACION_INICIAL,
-  PUNTOS,
   SEGUNDOS_DE_CIERRE,
-  TABLA,
   cambiarContexto,
   descartarLetra,
   describirEvaluacion,
   escrituraHabilitada,
   evaluar,
   letrasDeModulo,
-  mascaraAPuntos,
   moduloAbierto,
   moduloAprobado,
-  nombreConArticulo,
   presionarBotones,
   puntosPulsados,
   puntosRecienMarcados,
@@ -23,7 +19,6 @@ import {
   registrarPresentacion,
   reiniciarCuenta,
   signoPorId,
-  signosDeSerie,
   soltarBotones,
   vencio,
   type LetraEnCurso,
@@ -31,7 +26,6 @@ import {
   type Modulo,
   type MomentoDeEscritura,
   type Orientacion,
-  type Serie,
   type Signo,
 } from '@braille/core';
 import {
@@ -51,10 +45,6 @@ import {
   type LectorSeisTeclas,
   type PuertoSerie,
 } from '@braille/device';
-import { ElegirNarracion } from '../ElegirNarracion';
-import { ElegirOrientacion } from '../ElegirOrientacion';
-import { ElegirSonidos } from '../ElegirSonidos';
-import { ElegirTiempoDeCierre } from '../ElegirTiempoDeCierre';
 import { ListaModulos } from '../ListaModulos';
 import * as guion from '../narracion/guion';
 import type { OrigenAcorde } from '../narracion/guion';
@@ -64,6 +54,8 @@ import {
   type OpcionesMensaje,
 } from '../narracion/narrador';
 import type { ModoNarracion } from '../narracion/preferencia';
+import { PresentacionLetras } from '../PresentacionLetras';
+import { ESPERA_DEL_TONO_MS, type Sonidos } from '../sonido/sonidos';
 import { bit } from './bit';
 import {
   EJERCICIO_INICIAL,
@@ -73,24 +65,11 @@ import {
   siguienteObjetivo,
   type Ejercicio,
 } from './ejercicio';
-import { OpcionesDeSignos, type GrupoDeSignos } from './OpcionesDeSignos';
-import { PresentacionLetras } from '../PresentacionLetras';
-import { ESPERA_DEL_TONO_MS, type Sonidos } from '../sonido/sonidos';
-
-/** Series del código generador, en el orden en que se enseñan. */
-const SERIES: readonly { serie: Serie; rango: string }[] = [
-  { serie: 1, rango: 'a–j' },
-  { serie: 2, rango: 'k–t' },
-  { serie: 3, rango: 'u–z' },
-];
-
-const TEXTO_ESTADO: Record<EstadoConexion, string> = {
-  desconectado: 'desconectado',
-  conectando: 'conectando…',
-  listo: 'listo',
-  moviendo: 'moviendo la celda…',
-  error: 'error de conexión',
-};
+import { SeccionAjustes } from './SeccionAjustes';
+import { SeccionDispositivo } from './SeccionDispositivo';
+import { SeccionEscritura } from './SeccionEscritura';
+import { SeccionLectura } from './SeccionLectura';
+import type { AcordeEscrito } from './VisorCelda';
 
 /**
  * La celda de lectura acepta órdenes. Mientras se mueve también: el adaptador Web Serial pone la
@@ -99,180 +78,11 @@ const TEXTO_ESTADO: Record<EstadoConexion, string> = {
  */
 const puedeMoverCelda = (estado: EstadoConexion) => estado === 'listo' || estado === 'moviendo';
 
-const GRUPOS_DE_SERIES: readonly GrupoDeSignos[] = SERIES.map(({ serie, rango }) => ({
-  titulo: `Serie ${serie} (${rango})`,
-  signos: signosDeSerie(serie),
-}));
-
-/** Signos que se pueden levantar en la sección "Lectura", en el orden de enseñanza. */
-const GRUPOS_DE_SIGNOS: readonly GrupoDeSignos[] = [
-  ...GRUPOS_DE_SERIES,
-  {
-    titulo: 'Letras con código propio',
-    signos: TABLA.filter((s) => s.categoria === 'letra-especial'),
-  },
-  { titulo: 'Prefijos', signos: TABLA.filter((s) => s.categoria === 'prefijo') },
-  { titulo: 'Puntuación', signos: TABLA.filter((s) => s.categoria === 'puntuacion') },
-];
-
 /** Lo que repite la tecla Repetir del dispositivo (RF-07). */
 type Actividad = 'presentacion' | 'instruccion';
 
-/**
- * Lo que el intento guardará de una respuesta (RF-23). Todavía no se guarda ninguno: solo se
- * conserva el último, para mostrarlo.
- */
-interface AcordeEscrito {
-  /** Puntos marcados, ya traducidos según la orientación. */
-  mascara: Mascara;
-  origen: OrigenAcorde;
-  /** La efectiva: con el teclado y la celda virtual, siempre directa (RF-14). */
-  orientacion: Orientacion;
-}
-
 /** Una tecla o un punto virtual: siempre es un punto nuevo (RF-36). */
 const PUNTO_NUEVO = { nuevos: 1, repetidos: 0 };
-
-type EstadoPunto = 'presionado' | 'soltado' | 'escrito' | 'vacio';
-
-interface PropsVisor {
-  /** Acorde en curso con el teclado de seis teclas de esta pantalla. */
-  teclado: AcordeEnCurso;
-  /** Letra que se marca con los botones del dispositivo, ya en puntos según la orientación. */
-  letra: LetraEnCurso;
-  celdaVirtual: Mascara;
-  ultimo: AcordeEscrito | null;
-}
-
-/**
- * Visor de la celda: muestra los puntos de lo que se está escribiendo (teclado de seis teclas, botones
- * del dispositivo o celda virtual) y, cuando no hay nada en curso, lo último que se escribió desde
- * cualquier entrada. Con los botones se dibuja todo lo marcado, también lo que ya se soltó. El texto no
- * es región live: los anuncios siguen saliendo por una sola voz.
- */
-function VisorCelda({ teclado, letra, celdaVirtual, ultimo }: PropsVisor) {
-  let enCurso: AcordeEnCurso | null = null;
-  if (teclado.acorde !== 0) enCurso = teclado;
-  else if (letra.marcados !== 0) {
-    enCurso = { presionados: letra.presionados, acorde: letra.marcados };
-  }
-
-  function estadoDe(p: number): EstadoPunto {
-    if (enCurso) {
-      if (enCurso.presionados & bit(p)) return 'presionado';
-      return enCurso.acorde & bit(p) ? 'soltado' : 'vacio';
-    }
-    if (celdaVirtual !== 0) return celdaVirtual & bit(p) ? 'presionado' : 'vacio';
-    return ultimo && ultimo.mascara & bit(p) ? 'escrito' : 'vacio';
-  }
-
-  let texto = guion.SIN_PUNTOS_ESCRITOS;
-  if (teclado.acorde !== 0) texto = guion.acordeEnCurso(teclado, 'teclado');
-  else if (letra.marcados !== 0) texto = guion.marcadosConElDispositivo(letra.marcados);
-  else if (celdaVirtual !== 0) texto = guion.marcandoEnCeldaVirtual(celdaVirtual);
-  else if (ultimo) texto = guion.ultimoAcorde(ultimo.mascara, ultimo.origen, ultimo.orientacion);
-
-  return (
-    <section aria-labelledby="t-visor" className="bloque">
-      <h4 id="t-visor">Visor de la celda</h4>
-      <div className="celda celda-grande celda-visor" aria-hidden="true">
-        {PUNTOS.map((p) => (
-          <span key={p} className="punto" data-estado={estadoDe(p)}>
-            <span className="numero">{p}</span>
-          </span>
-        ))}
-      </div>
-      <p className="estado-celda">{texto}</p>
-    </section>
-  );
-}
-
-interface PropsLectura {
-  /** Lo que la celda tiene levantado ahora; null si todavía no se movió con este dispositivo. */
-  levantada: Mascara | null;
-  esFisico: boolean;
-  habilitada: boolean;
-  onLevantar: (signo: Signo) => void;
-  onLevantarPunto: (punto: number) => void;
-  onBajar: () => void;
-}
-
-/**
- * Lectura: levanta cualquier signo de la tabla o un solo punto en la celda (en los servos o en el
- * simulador), para tocarlo o para probar el montaje, y muestra lo que la celda tiene levantado
- * ahora.
- */
-function SeccionLectura({
-  levantada,
-  esFisico,
-  habilitada,
-  onLevantar,
-  onLevantarPunto,
-  onBajar,
-}: PropsLectura) {
-  const [idSigno, setIdSigno] = useState(TABLA[0]!.id);
-  const signo = signoPorId(idSigno)!;
-
-  return (
-    <section aria-labelledby="t-lectura" className="panel">
-      <h3 id="t-lectura">Lectura</h3>
-      <p className="nota">{guion.notaLectura(esFisico)}</p>
-      <div className="formulario">
-        <label className="campo">
-          Signo
-          <select value={idSigno} onChange={(e) => setIdSigno(e.target.value)}>
-            <OpcionesDeSignos grupos={GRUPOS_DE_SIGNOS} />
-          </select>
-        </label>
-        <div className="acciones">
-          <button
-            type="button"
-            className="principal"
-            onClick={() => onLevantar(signo)}
-            disabled={!habilitada}
-          >
-            Levantar en la celda
-          </button>
-          <button type="button" onClick={onBajar} disabled={!habilitada}>
-            Bajar todos los puntos
-          </button>
-        </div>
-      </div>
-      <div className="bloque">
-        <div className="celda celda-grande celda-lectura" aria-hidden="true">
-          {PUNTOS.map((p) => (
-            <span
-              key={p}
-              className="punto"
-              data-activo={levantada !== null && (levantada & bit(p)) !== 0}
-            >
-              {p}
-            </span>
-          ))}
-        </div>
-        <p className="estado-celda">{guion.celdaLevantada(levantada)}</p>
-      </div>
-      <section aria-labelledby="t-puntos" className="bloque">
-        <h4 id="t-puntos">Puntos sueltos</h4>
-        <p className="nota">{guion.NOTA_PUNTOS_SUELTOS}</p>
-        <div className="celda" role="group" aria-labelledby="t-puntos">
-          {PUNTOS.map((p) => (
-            <button
-              key={p}
-              type="button"
-              className="punto"
-              aria-label={`Levantar el punto ${p}`}
-              onClick={() => onLevantarPunto(p)}
-              disabled={!habilitada}
-            >
-              {p}
-            </button>
-          ))}
-        </div>
-      </section>
-    </section>
-  );
-}
 
 interface OpcionesMovimiento {
   /** Por defecto, anuncia que la celda no respondió. No se llama si se cerró la conexión. */
@@ -377,7 +187,6 @@ export function Practica({
   /** Lo último que hizo la persona: decide qué repite la tecla Repetir del dispositivo (RF-07). */
   const ultimaActividadRef = useRef<Actividad>('instruccion');
   const { modulo, progreso, objetivo } = ejercicio;
-  const escrituraAbierta = escrituraHabilitada(progreso, modulo);
   const esFisico = dispositivo !== simulador;
   /**
    * Con la práctica en pantalla, `conectando` es un reinicio del dispositivo que se recupera solo.
@@ -1527,55 +1336,31 @@ export function Practica({
 
   return (
     <>
-      <section aria-labelledby="t-dispositivo" className="barra-dispositivo">
-        <h2 id="t-dispositivo" ref={tituloDispositivoRef} tabIndex={-1}>
-          Dispositivo
-        </h2>
-        <p>
-          {usandoSimulador ? 'Usando el simulador' : 'Dispositivo por USB'}:{' '}
-          <span className="estado-conexion" data-estado={estado}>
-            {TEXTO_ESTADO[estado]}
-          </span>
-          .
-        </p>
-        {usandoSimulador && <p className="nota">Modo de desarrollo: simulador</p>}
-        {esFisico ? (
-          <div className="acciones">
-            {(estado === 'desconectado' || estado === 'error') && (
-              <button type="button" className="principal" ref={reconectarRef} onClick={reconectar}>
-                Reconectar
-              </button>
-            )}
-            {permitirSimulador && (
-              <button type="button" onClick={volverAlSimulador}>
-                Volver al simulador
-              </button>
-            )}
-          </div>
-        ) : webSerialDisponible() ? (
-          <button type="button" onClick={conectarUsb}>
-            Conectar dispositivo por USB
-          </button>
-        ) : (
-          <p>Este navegador no permite conectar el dispositivo por USB.</p>
-        )}
-      </section>
+      <SeccionDispositivo
+        estado={estado}
+        esFisico={esFisico}
+        usandoSimulador={usandoSimulador}
+        permitirSimulador={permitirSimulador}
+        refTitulo={tituloDispositivoRef}
+        refReconectar={reconectarRef}
+        onConectar={conectarUsb}
+        onReconectar={reconectar}
+        onVolverAlSimulador={volverAlSimulador}
+      />
 
-      <section aria-labelledby="t-ajustes" className="barra-ajustes">
-        <h2 id="t-ajustes">Ajustes</h2>
-        <h3 id="t-narracion">Cómo quiere oír el sitio</h3>
-        <ElegirNarracion modo={modoNarracion} idTitulo="t-narracion" onElegir={elegirNarracion} />
-        <ElegirOrientacion orientacion={orientacion} onElegir={elegirOrientacion} />
-        <ElegirTiempoDeCierre segundos={segundos} onElegir={elegirSegundos} />
-        <ElegirSonidos
-          numeros={conNumeros}
-          onElegirNumeros={elegirNumeros}
-          sonidos={conSonidos}
-          onElegirSonidos={elegirSonidos}
-          hayAudio={hayAudio}
-          modoNarracion={modoNarracion}
-        />
-      </section>
+      <SeccionAjustes
+        modoNarracion={modoNarracion}
+        onElegirNarracion={elegirNarracion}
+        orientacion={orientacion}
+        onElegirOrientacion={elegirOrientacion}
+        segundos={segundos}
+        onElegirSegundos={elegirSegundos}
+        numeros={conNumeros}
+        onElegirNumeros={elegirNumeros}
+        sonidos={conSonidos}
+        onElegirSonidos={elegirSonidos}
+        hayAudio={hayAudio}
+      />
 
       {practicaDisponible && (
         <ListaModulos
@@ -1605,111 +1390,22 @@ export function Practica({
             <h2 id="t-practicar" className="zona-titulo">
               Practicar: escritura
             </h2>
-            <section aria-labelledby="t-escritura" className="panel">
-              <h3 id="t-escritura">Escritura</h3>
-              {!escrituraAbierta && (
-                <p className="nota">
-                  {guion.NOTA_ESCRITURA_CERRADA} {guion.porPresentar(ejercicio)}
-                </p>
-              )}
-              {escrituraAbierta && (
-                <>
-                  <p className="nota">{guion.porEscribir(ejercicio)}</p>
-                  <p className="nota">{guion.notaDeLosBotones(segundos)}</p>
-
-                  <section aria-labelledby="t-ejercicio">
-                    <h4 id="t-ejercicio">Ejercicio</h4>
-                    <div className="formulario">
-                      <label className="campo">
-                        Letra que se dicta
-                        <select value={objetivo.id} onChange={(e) => dictarLetra(e.target.value)}>
-                          <OpcionesDeSignos
-                            grupos={[
-                              {
-                                titulo: `Módulo ${modulo.numero}, ${modulo.nombre}`,
-                                signos: letrasDeModulo(modulo),
-                              },
-                            ]}
-                          />
-                        </select>
-                      </label>
-                    </div>
-                    <p className="consigna">
-                      {guion.CONSIGNA_ESCRITA} <strong>{nombreConArticulo(objetivo)}</strong>.
-                    </p>
-                    <div className="acciones">
-                      <button type="button" onClick={repetirInstruccion}>
-                        Repetir instrucción
-                      </button>
-                      <button type="button" onClick={mostrarEnCelda} disabled={!celdaHabilitada}>
-                        Mostrar en la celda
-                      </button>
-                    </div>
-
-                    {/*
-              role="application" hace que NVDA y JAWS pasen a modo foco y dejen llegar F D S J K L
-              (en modo exploración esas letras son atajos de navegación). jsx-a11y lo trata como rol
-              no interactivo; la excepción es deliberada y debe validarse con NVDA y JAWS reales.
-            */}
-                    {/* eslint-disable jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-noninteractive-tabindex */}
-                    <div
-                      ref={areaEscrituraRef}
-                      className="area-escritura"
-                      role="application"
-                      tabIndex={0}
-                      aria-label={guion.AREA_DE_ESCRITURA}
-                      onKeyDown={(e) => {
-                        if (lector().teclaAbajo(e.code, e.repeat)) e.preventDefault();
-                        else if (e.code === 'Space') {
-                          e.preventDefault();
-                          repetirInstruccion();
-                        }
-                      }}
-                      onKeyUp={(e) => {
-                        if (lector().teclaArriba(e.code)) e.preventDefault();
-                      }}
-                      onBlur={() => lector().reiniciar()}
-                    >
-                      Área de escritura con teclado: F D S · J K L
-                    </div>
-                    {/* eslint-enable jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-noninteractive-tabindex */}
-                  </section>
-
-                  <div className="rejilla-escritura">
-                    <VisorCelda
-                      teclado={teclado}
-                      letra={letra}
-                      celdaVirtual={celdaVirtual}
-                      ultimo={ultimoAcorde}
-                    />
-
-                    <section aria-labelledby="t-celda" className="bloque">
-                      <h4 id="t-celda">Celda virtual</h4>
-                      <div className="celda celda-virtual" role="group" aria-labelledby="t-celda">
-                        {PUNTOS.map((p) => (
-                          <button
-                            key={p}
-                            type="button"
-                            className="punto"
-                            aria-pressed={(celdaVirtual & bit(p)) !== 0}
-                            onClick={() => alternarPunto(p)}
-                          >
-                            {p}
-                          </button>
-                        ))}
-                      </div>
-                      <p className="estado-celda">
-                        Marcados:{' '}
-                        {celdaVirtual === 0 ? 'ninguno' : mascaraAPuntos(celdaVirtual).join(', ')}
-                      </p>
-                      <button type="button" onClick={enviarCeldaVirtual}>
-                        Enviar celda
-                      </button>
-                    </section>
-                  </div>
-                </>
-              )}
-            </section>
+            <SeccionEscritura
+              ejercicio={ejercicio}
+              segundos={segundos}
+              celdaHabilitada={celdaHabilitada}
+              teclado={teclado}
+              letra={letra}
+              celdaVirtual={celdaVirtual}
+              ultimoAcorde={ultimoAcorde}
+              refArea={areaEscrituraRef}
+              lector={lector}
+              onDictar={dictarLetra}
+              onRepetir={repetirInstruccion}
+              onMostrar={mostrarEnCelda}
+              onAlternarPunto={alternarPunto}
+              onEnviarCelda={enviarCeldaVirtual}
+            />
           </section>
 
           {permitirSimulador && (
