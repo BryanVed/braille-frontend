@@ -19,6 +19,7 @@ import {
   type MomentoCajetin,
   type MotivoDeVuelta,
   type PasoCajetin,
+  type QueHacer,
 } from './cajetin-estado';
 import { descartarGrupos } from './respuesta-por-grupo';
 
@@ -65,6 +66,14 @@ export function decirLoConocido(estado: EstadoCajetin, momento: Conocer): Mensaj
   const { puntos, punto } = elementoDe(momento);
   if (punto !== null) return { tipo: 'presentar', punto, completo: momento.completo };
   return { tipo: momento.descrito ? 'describir' : 'preguntar', puntos };
+}
+
+/** Lo que hacen Siguiente y Confirmar con lo que está arriba. */
+export function queHacerAlConocer(momento: Conocer): QueHacer {
+  if (momento.elemento < DESDE_DONDE_SE_PASA) return 'seguir';
+  if (momento.elemento === DESDE_DONDE_SE_PASA) return 'formasOProbar';
+  if (!momento.descrito) return 'describirOProbar';
+  return momento.elemento === LO_QUE_SE_CONOCE.length - 1 ? 'probar' : 'otraFormaOProbar';
 }
 
 /** Lo levanta otra vez. Se dirá al confirmar. */
@@ -114,18 +123,30 @@ export const empezarPrueba = (estado: EstadoCajetin): PasoCajetin =>
   paso({ ...estado, momento: { tipo: 'prueba' } }, [{ tipo: 'prueba' }]);
 
 /** Un botón que siga presionado se ignora hasta soltarlo: nunca llega a los ejercicios (caso 337). */
-export const terminarPrueba = (estado: EstadoCajetin): PasoCajetin =>
-  presentarSonido({ ...estado, grupos: descartarGrupos(estado.grupos) }, 'acierto');
+export function terminarPrueba(anterior: EstadoCajetin): PasoCajetin {
+  const estado = { ...anterior, grupos: descartarGrupos(anterior.grupos) };
+  return estado.suenan ? presentarSonido(estado, 'acierto') : empezarABuscar(estado);
+}
 
 const presentarSonido = (estado: EstadoCajetin, cual: 'acierto' | 'otraVez'): PasoCajetin =>
   paso({ ...estado, momento: { tipo: 'sonido', cual } }, [{ tipo: 'sonido', cual }]);
 
-/** Siguiente pasa al segundo sonido y Confirmar, desde el segundo, a buscar. */
+/** Sin sonidos no se habla de uno que no se oye: se dice cómo seguir (caso 465). */
+export const decirElSonido = (
+  { suenan }: EstadoCajetin,
+  cual: 'acierto' | 'otraVez',
+): MensajeCajetin => (suenan ? { tipo: 'sonido', cual } : { tipo: 'seguirSinSonidos' });
+
+/**
+ * Siguiente pasa al segundo sonido y Confirmar, desde el segundo, a buscar. Si se apagaron, no hay otro que
+ * oír y Confirmar sigue desde cualquiera de los dos.
+ */
 export function avanzarEnLosSonidos(
   estado: EstadoCajetin,
   cual: 'acierto' | 'otraVez',
   accion: 'siguiente' | 'confirmar',
 ): PasoCajetin {
+  if (!estado.suenan) return accion === 'confirmar' ? empezarABuscar(estado) : noHayMas(estado);
   if (cual === 'acierto' && accion === 'siguiente') return presentarSonido(estado, 'otraVez');
   if (cual === 'otraVez' && accion === 'confirmar') return empezarABuscar(estado);
   return noHayMas(estado);

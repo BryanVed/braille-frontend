@@ -32,7 +32,10 @@ export type MensajeCajetin =
   | { readonly tipo: 'presentar'; readonly punto: Punto; readonly completo: boolean }
   | { readonly tipo: 'explicacion' | 'orientacion'; readonly orientacion: Orientacion }
   | { readonly tipo: 'sonido'; readonly cual: 'acierto' | 'otraVez' }
-  | { readonly tipo: 'avisoDeBuscar' }
+  /** Se apagaron los sonidos mientras se presentaban: cómo seguir, sin hablar de ellos (caso 465). */
+  | { readonly tipo: 'seguirSinSonidos' }
+  /** `trasLaPrueba`: se omitieron los sonidos, y empieza diciendo que terminó la prueba (caso 342). */
+  | { readonly tipo: 'avisoDeBuscar'; readonly trasLaPrueba?: true }
   /** Invita a tocar. `punto` solo viene si ya se dijo cuál es; `cuantos`, solo en la vuelta final. */
   | {
       readonly tipo: 'buscar';
@@ -60,7 +63,13 @@ export type MensajeCajetin =
   | { readonly tipo: 'irAlModulo1' }
   | { readonly tipo: 'opcion'; readonly oferta: OfertaCajetin; readonly opcion: OpcionDeOferta }
   /** El botón de control no hace nada aquí. */
-  | { readonly tipo: 'noHayMas' };
+  | { readonly tipo: 'noHayMas' }
+  /** Rozó los botones de puntos cuando todavía no se usan: qué botón sirve en ese paso (T34). */
+  | { readonly tipo: 'botonesDespues'; readonly queHacer: QueHacer };
+
+/** Los caminos de cada paso en el que los botones de puntos no se usan. */
+export type QueHacer =
+  'levantar' | 'seguir' | 'formasOProbar' | 'describirOProbar' | 'otraFormaOProbar' | 'probar';
 
 export type InvitacionABuscar = 'primero' | 'otro' | 'vueltaFinal' | 'repetir';
 
@@ -156,6 +165,8 @@ export interface OrdenesDelCajetin {
 export interface EstadoCajetin {
   readonly momento: MomentoCajetin;
   readonly orientacion: Orientacion;
+  /** Los tonos se pueden oír: están activados y el navegador los reproduce. */
+  readonly suenan: boolean;
   readonly ordenes: OrdenesDelCajetin;
   /** La última orden a la celda. */
   readonly celda: CeldaOrdenada;
@@ -271,9 +282,11 @@ export function asegurarAbajo(
 export const estadoInicial = (
   orientacion: Orientacion,
   ordenes: OrdenesDelCajetin,
+  suenan: boolean,
 ): EstadoCajetin => ({
   momento: { tipo: 'entrada' },
   orientacion,
+  suenan,
   ordenes,
   celda: CELDA_ABAJO,
   grupos: GRUPOS_SUELTOS,

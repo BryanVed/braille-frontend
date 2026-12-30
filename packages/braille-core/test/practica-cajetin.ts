@@ -2,6 +2,7 @@ import { expect } from 'vitest';
 import {
   accionar,
   cambiarOrientacion,
+  cambiarSonidos,
   empezarCajetin,
   espejo,
   mascaraDesdeCadena,
@@ -70,6 +71,8 @@ export class PracticaCajetin {
   /** Eligió otro módulo en la lista. */
   pausar = () => this.dar(pausarCajetin(this.estado));
   volver = () => this.dar(volverAlCajetin(this.estado));
+  /** Cambió el ajuste de los sonidos, o el navegador dejó de poder reproducirlos. */
+  conSonidos = (suenan: boolean) => this.dar(cambiarSonidos(this.estado, suenan));
   orientar = (orientacion: Orientacion) => this.dar(cambiarOrientacion(this.estado, orientacion));
 
   /** Los puntos que quiere marcar; los botones se traducen aquí según la orientación. */
