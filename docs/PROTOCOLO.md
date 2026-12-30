@@ -104,7 +104,9 @@ anterior fallara: su `ack` llega cuando termine (§ 5, Confirmación lenta).
    ADR-0019 y ADR-0025), y se dice el número del punto (RF-50). Un punto que solo llega en `m`, aquí o en
    `chord`, se dice sin clic.
 4. Cuando **todas** las teclas de puntos están sueltas, firmware → `chord` con ese acorde (sin
-   `press` final). No es la respuesta completa: con él empieza la cuenta.
+   `press` final). Al escribir letras no es la respuesta completa: con él empieza la cuenta. En los
+   ejercicios del módulo 0 sí cierra la respuesta, que es la misma unión del paso 5, sin cuenta
+   (ADR-0028).
 5. La app traduce los botones a puntos según la orientación y los suma: los puntos de la letra son la
    unión de `press.p`, `press.m` y `chord.m` (RF-11, ADR-0019). Así, un `press` perdido se recupera con
    el `m` siguiente. Si pasa el tiempo elegido (de 1 a 30 s; 3 s al empezar, RF-10) sin otra tecla, la

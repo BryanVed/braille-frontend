@@ -55,7 +55,8 @@ apps/web/                 @braille/web: Vite + React; estilos.css, main.tsx, App
 └── src/narracion/        guion.ts (textos), narrador.ts (qué suena y qué espera), voz.ts (speechSynthesis),
                           preferencia.ts (modo guardado en el navegador)
 packages/
-├── braille-core/         @braille/core: celda.ts, tabla.ts (45 signos), modulos.ts, progreso.ts, traduccion.ts, evaluacion.ts, orientacion.ts, letra-por-puntos.ts, presentacion.ts
+├── braille-core/         @braille/core: celda.ts, tabla.ts (45 signos), modulos.ts, progreso.ts, traduccion.ts, evaluacion.ts, orientacion.ts, letra-por-puntos.ts, presentacion.ts,
+│   │                     cajetin*.ts, orden-de-puntos.ts y respuesta-por-grupo.ts (módulo 0, RF-44; el sitio todavía no los usa)
 │   └── test/             Pruebas, oráculo independiente (referencia.ts) y umbral de cobertura 80 %
 ├── protocol/             @braille/protocol: mensajes.ts (Zod), codec.ts (NDJSON), constantes.ts, ejemplos.ts
 └── device/               @braille/device: puerto.ts (DispositivoBraille), simulador.ts, web-serial.ts,
