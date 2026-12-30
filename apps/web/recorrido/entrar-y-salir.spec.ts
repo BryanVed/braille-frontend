@@ -14,7 +14,8 @@ const API_DEL_RECORRIDO = { ipAddress: '127.0.0.1', port: 3100 };
 const SESION = 'http://localhost:3000/v1/sesion-acceso';
 const ENTRADA = 'Entrar';
 const PRACTICA = 'Práctica de lectoescritura Braille';
-const SIN_API = 'La API del recorrido no responde. Corra: pnpm --filter @braille/web recorrido:api';
+const CORRA = 'Corra: pnpm --filter @braille/web recorrido:api';
+const SIN_API = `La API del recorrido o su base no están listas. ${CORRA}`;
 /** Más que los 15 s que espera el sitio (`TIEMPO_MAXIMO_MS`): en un equipo lento, primero decide él. */
 const ESPERA_MS = 20_000;
 const CREAR_CUENTA_MS = 30_000;
@@ -55,7 +56,7 @@ function crearCuenta(): Cuenta {
     },
   );
   const motivo = [error?.message, stderr].filter(Boolean).join('\n');
-  expect(status, `No se pudo crear la cuenta ficticia:\n${motivo}`).toBe(0);
+  expect(status, `No se pudo crear la cuenta ficticia. ${CORRA}\n${motivo}`).toBe(0);
   return JSON.parse(stdout) as Cuenta;
 }
 
@@ -171,8 +172,9 @@ test('entrar, recargar, salir y volver atrás', async ({ page, context, browser 
     await expect
       .soft(page.getByRole('status'))
       .toHaveText(`Se cerró la sesión de ${cuenta.nombre} en este navegador.`);
-    expect.soft((await salida)?.status(), 'La API no confirmó la salida').toBe(204);
+    // Antes de esperar la respuesta: al anunciar la salida, la sesión ya debe estar cerrada.
     expect.soft(await cookies(), 'La cookie sigue en Chrome').toEqual([]);
+    expect.soft((await salida)?.status(), 'La API no confirmó la salida').toBe(204);
   });
 
   await test.step('273: «Atrás» carga la página otra vez, sin la sesión', async () => {
