@@ -50,7 +50,11 @@ test('entrar, recargar, salir y volver atrás', async ({ page, context, browser 
   console.log(`Chrome ${browser.version()}`);
   const errores: Error[] = [];
   const deLaApi: Response[] = [];
+  let falloDeRed = 'sin respuesta';
   page.on('pageerror', (error) => errores.push(error));
+  page.on('requestfailed', (r) => {
+    if (r.url() === SESION) falloDeRed = r.failure()?.errorText ?? falloDeRed;
+  });
   page.on('response', (r) => r.url().startsWith('http://localhost:3000/') && deLaApi.push(r));
 
   const titulo = page.getByRole('heading', { level: 1 });
@@ -72,10 +76,14 @@ test('entrar, recargar, salir y volver atrás', async ({ page, context, browser 
     const consulta = respuestaDeSesion(page, 'GET');
     await page.goto('/');
     const respuesta = await consulta;
+    expect(
+      respuesta,
+      `Chrome no recibió o no aceptó la respuesta de la API (${falloDeRed}): revise ORIGENES_WEB y --host-resolver-rules`,
+    ).not.toBeNull();
     // Antes de escribir la contraseña: en el 3000 puede estar la API de desarrollo.
     expect(
       await respuesta?.serverAddr(),
-      'El sitio no llegó a la API del recorrido: revise --host-resolver-rules',
+      'Contestó otra API, no la del recorrido: revise --host-resolver-rules',
     ).toEqual(API_DEL_RECORRIDO);
     expect(respuesta?.status()).toBe(401);
 
@@ -86,7 +94,7 @@ test('entrar, recargar, salir y volver atrás', async ({ page, context, browser 
     await expect(page).toHaveURL('/entrar');
     await expect(
       page.getByRole('button', { name: 'Intentar otra vez' }),
-      'El sitio no pudo leer la respuesta: revise ORIGENES_WEB',
+      'El sitio no entendió la respuesta de la API',
     ).toHaveCount(0);
     await expect(page.getByRole('region', { name: 'Dispositivo' })).toHaveCount(0);
   });

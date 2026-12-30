@@ -30,6 +30,51 @@ jobs:
       - run: pnpm test
       - run: pnpm build
 
+  # RF-56. La API sale de `develop` de braille-backend: el resumen dice de qué commit.
+  recorrido:
+    name: Recorrido con el sitio, la API y PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RECORRIDO_API: ${{ github.workspace }}/braille-backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/checkout@v4
+        with:
+          repository: BryanVed/braille-backend
+          ref: develop
+          path: braille-backend
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - name: Anotar la versión de la API y la de Chrome
+        run: |
+          {
+            echo "- API: $(git -C braille-backend log -1 --format='%h · %s')"
+            echo "- Chrome: $(google-chrome --version)"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - run: pnpm --filter @braille/web recorrido:api
+      - run: pnpm --filter @braille/web recorrido
+
+      - name: Registros de la API y de la base
+        if: failure()
+        run: docker compose -p braille-recorrido -f apps/web/recorrido/compose.yml logs
+      # Contiene la contraseña y la cookie de la cuenta ficticia, y cualquiera lo descarga: el recorrido nunca usa
+      # cuentas ni datos reales.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: recorrido
+          path: apps/web/test-results
+          retention-days: 7
+
   # Los pasos se activan solos cuando exista firmware/platformio.ini (ver firmware/README.md).
   firmware:
     name: Compilar firmware

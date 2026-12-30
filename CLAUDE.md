@@ -44,6 +44,7 @@ Arduino, ArduinoJson 7 y ESP32Servo 3.
 apps/web/                 @braille/web: Vite + React; estilos.css, main.tsx, App.tsx (dueños que no se desmontan: narración, sonidos,
 │                         sesión), Principal.tsx (qué pantalla se ve y la región de avisos), PreguntaNarracion.tsx y los
 │                         controles que solo dibujan (ListaModulos, PresentacionLetras, Elegir…)
+├── recorrido/            Recorrido de la entrada con Playwright y compose.yml de su API y su base (RF-56)
 ├── src/api/              cliente.ts (único `fetch`, sin excepciones de red) y sesion-acceso.ts (ADR-0027)
 ├── src/sesion/           sesion.ts: único dueño de la sesión y de quién es la práctica; useSesion.ts la narra
 ├── src/entrada/          Formulario, «Entrar otra vez», «Cerrar sesión» y usePantalla.ts (dirección, título y foco)
@@ -82,6 +83,9 @@ Los paquetes exportan su `src/index.ts` directamente (sin paso de compilación).
 - **Cerrar la práctica:** solo con `ControlDePractica.cerrar()`, antes de quitarla de la pantalla. Nunca en la
   limpieza de un efecto: StrictMode cortaría una conexión buena. Lo que quede en camino en `useConexion` debe
   mirar `cerradaRef`.
+- **Recorrido (`apps/web/recorrido/`):** corre contra el build, con la API en el 3100, y Chrome lleva ahí el 3000 con
+  `--host-resolver-rules`. Nunca cuentas ni datos reales: la CI publica la traza si falla. Sin reintentos: si falla a
+  ratos, se busca la causa. No cubre `pagehide` ni el caso 230, que siguen a mano.
 - **Practicar sin entrar** es un permiso aparte del simulador: `App` recibe `permitirSinEntrar`, por defecto
   `import.meta.env.DEV`. En las pruebas `fetch` siempre es la API falsa (`test/preparacion.ts`, `test/api-falsa.ts`).
 - **El dispositivo es un periférico sin lógica de dominio:** mueve puntos y reporta acordes. Toda
@@ -129,20 +133,21 @@ Los paquetes exportan su `src/index.ts` directamente (sin paso de compilación).
 
 ## Comandos (PowerShell, en la raíz)
 
-| Comando                              | Qué hace                                          |
-| ------------------------------------ | ------------------------------------------------- |
-| `pnpm install`                       | Instala el monorepo (usar pnpm, nunca npm)        |
-| `pnpm dev`                           | Web en http://localhost:5173                      |
-| `pnpm build`                         | Build de producción de la web (turbo)             |
-| `pnpm --filter @braille/web preview` | Previsualiza el build                             |
-| `pnpm test`                          | Pruebas de los paquetes y de la web (jsdom + axe) |
-| `pnpm --filter @braille/core test`   | Un solo paquete (con cobertura en braille-core)   |
-| `pnpm lint` / `pnpm typecheck`       | ESLint / TypeScript en cada paquete (turbo)       |
-| `pnpm format` / `pnpm format:check`  | Prettier                                          |
-| `pio run` (en `firmware/`)           | Compila el firmware (requiere PlatformIO Core)    |
+| Comando                                | Qué hace                                                                                     |
+| -------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `pnpm install`                         | Instala el monorepo (usar pnpm, nunca npm)                                                   |
+| `pnpm dev`                             | Web en http://localhost:5173                                                                 |
+| `pnpm build`                           | Build de producción de la web (turbo)                                                        |
+| `pnpm --filter @braille/web preview`   | Previsualiza el build                                                                        |
+| `pnpm test`                            | Pruebas de los paquetes y de la web (jsdom + axe)                                            |
+| `pnpm --filter @braille/core test`     | Un solo paquete (con cobertura en braille-core)                                              |
+| `pnpm lint` / `pnpm typecheck`         | ESLint / TypeScript en cada paquete (turbo)                                                  |
+| `pnpm format` / `pnpm format:check`    | Prettier                                                                                     |
+| `pnpm --filter @braille/web recorrido` | Recorrido con sitio, API y base reales; antes, `recorrido:api`; al final, `recorrido:apagar` |
+| `pio run` (en `firmware/`)             | Compila el firmware (requiere PlatformIO Core)                                               |
 
 No hay `test:watch` en la raíz: usar `pnpm --filter <paquete> exec vitest`. El CI corre
-`format:check`, `lint`, `typecheck`, `test` y `build`, y en otro trabajo `pio run`. Antes de dar un
+`format:check`, `lint`, `typecheck`, `test` y `build`, y en otros dos trabajos `pio run` y el recorrido. Antes de dar un
 cambio por terminado, correr esos cinco en ese orden.
 
 ## Accesibilidad (requisito, no adorno)
@@ -245,5 +250,5 @@ contrato con el dispositivo exigen un ADR para resolverse.
 | Narración           | Dos modos equivalentes con un guion central (ADR-0014, RF-18)                    | Los dos modos; la elección se guarda solo en el navegador, sin perfil ni sesión guiada                                                    |
 | Escritura           | Modos formación/simultáneo y orientación pizarra/directa (sin espejo) (ADR-0005) | Los botones en formación y el teclado en simultáneo, sin poder elegir el modo (RF-12, RF-54); orientación y tiempo de cierre, sin guardar |
 | Cliente de la API   | `shared/api` con tipos de `npm run api:types`                                    | `apps/web/src/api/`, con tipos a mano y Zod hasta la etapa 2 (ADR-0027)                                                                   |
-| Pruebas de interfaz | Testing Library + axe; dispositivo falso en `src/test/`                          | Testing Library + axe en `apps/web/test/`; doble en `@braille/device/pruebas`                                                             |
+| Pruebas de interfaz | Testing Library + axe; dispositivo falso en `src/test/`                          | Testing Library + axe en `apps/web/test/`; doble en `@braille/device/pruebas`; la entrada, con Playwright                                 |
 | Comandos            | `test:watch`, `api:types`, `preview` en la raíz                                  | No existen en la raíz                                                                                                                     |
