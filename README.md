@@ -135,5 +135,5 @@ Para validar un signo:
 - [ ] Antes de las pruebas con usuarios, repetir los casos clave con JAWS (sección 5 de la guía).
 - [ ] Completar y validar la tabla de signos con los tiflólogos.
 - [ ] Ampliar las pruebas de interfaz y sumar a Playwright los recorridos de la práctica (hoy solo la entrada, RF-56).
-- [ ] Interfaz final con React Aria y la identidad visual definida en la ideación.
+- [ ] Interfaz final con HTML nativo (ADR-0026) y la identidad visual definida en la ideación.
 - [ ] Cliente del backend generado desde su contrato OpenAPI y sincronización sin conexión.
