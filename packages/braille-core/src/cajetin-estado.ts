@@ -76,8 +76,11 @@ interface MomentoConocer {
 
 export interface MomentoBuscar {
   readonly tipo: 'buscar';
-  /** `aviso`: corre la espera de lectura. `levantar`: falta que la celda confirme. */
-  readonly fase: 'aviso' | 'levantar' | 'responder';
+  /**
+   * `aviso`: corre la espera de lectura. `bajar`: el punto que sigue ya estaba arriba y la celda baja
+   * antes de levantarlo otra vez (caso 363). `levantar`: falta que la celda confirme.
+   */
+  readonly fase: 'aviso' | 'bajar' | 'levantar' | 'responder';
   /** Lo que se dijo antes de la espera, para repetirlo. */
   readonly aviso: MensajeCajetin;
   /** Puntos que faltan en esta vuelta. El primero es el que se pide, o el que sigue durante un aviso. */

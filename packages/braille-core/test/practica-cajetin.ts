@@ -5,6 +5,7 @@ import {
   empezarCajetin,
   espejo,
   mascaraDesdeCadena,
+  pausarCajetin,
   presionarPuntos,
   reconectar,
   resolverCelda,
@@ -17,6 +18,7 @@ import {
   type MensajeCajetin,
   type Orientacion,
   type OrdenDePuntos,
+  type OrdenesDelCajetin,
   type PasoCajetin,
   type Punto,
 } from '../src';
@@ -30,8 +32,11 @@ export class PracticaCajetin {
   /** Todo lo que se ordenó a la celda, en orden. */
   ordenes: number[] = [];
 
-  constructor(orientacion: Orientacion = 'directa') {
-    this.paso = empezarCajetin({ orientacion, ordenes: { buscar: BUSCAR, dictado: DICTADO } });
+  constructor(
+    orientacion: Orientacion = 'directa',
+    ordenes: OrdenesDelCajetin = { buscar: BUSCAR, dictado: DICTADO },
+  ) {
+    this.paso = empezarCajetin({ orientacion, ordenes });
   }
 
   get estado(): EstadoCajetin {
@@ -62,6 +67,8 @@ export class PracticaCajetin {
   espera = () => this.dar(terminarEspera(this.estado));
   retirarCable = () => this.dar(reconectar(this.estado, 'desconexion'));
   reiniciar = () => this.dar(reconectar(this.estado, 'reinicio'));
+  /** Eligió otro módulo en la lista. */
+  pausar = () => this.dar(pausarCajetin(this.estado));
   volver = () => this.dar(volverAlCajetin(this.estado));
   orientar = (orientacion: Orientacion) => this.dar(cambiarOrientacion(this.estado, orientacion));
 
@@ -77,6 +84,11 @@ export class PracticaCajetin {
     return this.dar(
       presionarPuntos(this.estado, entrada, { presionados: m, acorde: m }, protegido),
     );
+  }
+  /** Un `press` en el que lo presionado y el acorde en curso no son lo mismo. */
+  press(p: string, acorde: string): this {
+    const [presionados, m] = [this.botones(p, 'botones'), this.botones(acorde, 'botones')];
+    return this.dar(presionarPuntos(this.estado, 'botones', { presionados, acorde: m }));
   }
   soltar(puntos: string, entrada: EntradaDePuntos = 'botones', protegido = false): this {
     return this.dar(soltarPuntos(this.estado, entrada, this.botones(puntos, entrada), protegido));

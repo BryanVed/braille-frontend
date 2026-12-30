@@ -92,6 +92,10 @@ anterior fallara: su `ack` llega cuando termine (§ 5, Confirmación lenta).
 
 ### Escritura (responder un ejercicio)
 
+Los pasos valen para las letras. En los ejercicios del módulo 0 cambian tres cosas: el `chord` cierra la
+respuesta (paso 4), no se dice el número de cada punto al presionar (paso 3) y la comparación tras un
+error no sigue los pasos 6 a 8, sino sus propias reglas (RF-44, ADR-0028). Los mensajes son los mismos.
+
 1. La persona presiona una o varias teclas de puntos.
 2. Cada vez que se presiona una tecla (con antirrebote de ~25 ms por tecla), el firmware toma como
    acorde las teclas que están presionadas en ese momento. Soltarlas una por una no las quita del
@@ -215,3 +219,4 @@ primer envío (ADR-0019):
 | 2026-12-27 | 1 (borrador) | Tras un error la app levanta la letra correcta y no lo escrito, y baja la celda al empezar a escribir (RF-16). Los mensajes no cambian                                                  |
 | 2026-12-28 | 1 (borrador) | La app reconoce cada pulsación comparando `press.p` y la confirma con un clic, que comparten las casi simultáneas (RF-36, ADR-0025). Los mensajes no cambian                            |
 | 2026-12-28 | 1 (borrador) | La app dice el número de cada punto que se marca, también el que se recupera de `m` (RF-50). Los mensajes no cambian                                                                    |
+| 2026-12-30 | 1 (borrador) | Módulo 0: el `chord` cierra la respuesta; decir los números y comparar tras un error son pasos de las letras (RF-44, ADR-0028). Los mensajes no cambian                                 |

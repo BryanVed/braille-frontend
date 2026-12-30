@@ -1,8 +1,8 @@
 // RF-44: Menú, la pausa y volver al módulo. La regla es la de la matriz de acciones de F8 (sección 13); los
 // casos 422 a 426 se prueban con la pantalla en otro PR.
 import { describe, expect, it } from 'vitest';
-import { espejo, type MensajeCajetin } from '../src';
-import { enParte, PracticaCajetin } from './practica-cajetin';
+import { espejo, mascaraDesdeCadena as m, type MensajeCajetin } from '../src';
+import { BUSCAR, DICTADO, enParte, PracticaCajetin } from './practica-cajetin';
 
 const opcion = (n: 1 | 2): MensajeCajetin => ({ tipo: 'opcion', oferta: 'menu', opcion: n });
 const PAUSA: MensajeCajetin = { tipo: 'pausa' };
@@ -14,30 +14,55 @@ describe('Menú', () => {
     enParte.aprobado().menu().espero([PAUSA], '');
   });
 
-  it.each([
-    'seis',
-    'punto1',
-    'forma1',
-    'explicacion',
-    'prueba',
-    'sonido1',
-    'buscar',
-    'descanso',
-    'dictado',
-  ] as const)('en %s pregunta, y seguir vuelve a lo mismo', (parte) => {
-    const p = enParte[parte]();
-    const { momento } = p.estado;
-    p.menu().espero([opcion(1)]);
-    p.siguiente().espero([opcion(2)]);
-    p.repetir().espero([opcion(2)]);
-    p.menu().noHayMas();
-    p.pulsar('5').nada();
-    p.siguiente().espero([opcion(1)]);
-    p.confirmar();
-    expect(p.estado.momento.tipo).toBe(momento.tipo);
-    if (p.paso.celda !== null) p.ack();
-    expect(p.estado.menu).toBeNull();
-  });
+  /** Qué se dice al seguir. Con una celda, se dice con su `ack`; sin ella, de una vez. */
+  const AL_SEGUIR: [keyof typeof enParte, string | null, MensajeCajetin, object][] = [
+    ['seis', '123456', { tipo: 'preguntar', puntos: 63 }, { tipo: 'conocer', elemento: 0 }],
+    [
+      'punto1',
+      '1',
+      { tipo: 'presentar', punto: 1, completo: true },
+      { tipo: 'conocer', elemento: 1 },
+    ],
+    [
+      'forma1',
+      '123',
+      { tipo: 'preguntar', puntos: m('123') },
+      { tipo: 'conocer', elemento: 7, descrito: false },
+    ],
+    ['explicacion', null, { tipo: 'explicacion', orientacion: 'directa' }, { tipo: 'explicacion' }],
+    ['prueba', null, { tipo: 'prueba' }, { tipo: 'prueba' }],
+    ['sonido1', null, { tipo: 'sonido', cual: 'acierto' }, { tipo: 'sonido', cual: 'acierto' }],
+    [
+      'buscar',
+      '5',
+      { tipo: 'buscar', invitacion: 'repetir', punto: null },
+      { tipo: 'buscar', fase: 'responder', cola: BUSCAR },
+    ],
+    ['descanso', null, { tipo: 'descanso' }, { tipo: 'descanso', ultimoBuscado: 3 }],
+    [
+      'dictado',
+      '',
+      { tipo: 'dictar', punto: 4 },
+      { tipo: 'dictado', fase: 'responder', cola: DICTADO },
+    ],
+  ];
+
+  it.each(AL_SEGUIR)(
+    'en %s pregunta, y seguir vuelve a lo mismo',
+    (parte, celda, dice, momento) => {
+      const p = enParte[parte]();
+      p.menu().espero([opcion(1)]);
+      p.siguiente().espero([opcion(2)]);
+      p.repetir().espero([opcion(2)]);
+      p.menu().noHayMas();
+      p.pulsar('5').nada();
+      p.siguiente().espero([opcion(1)]);
+      p.confirmar();
+      if (celda !== null) p.espero([], celda).ack();
+      p.espero([dice]);
+      expect(p.estado).toMatchObject({ menu: null, momento });
+    },
+  );
 
   it('422: la celda que se movía termina sin publicar nada; al seguir se rehace el paso', () => {
     const p = new PracticaCajetin().confirmar().menu();
@@ -72,6 +97,29 @@ describe('en pausa', () => {
     p.espero([{ tipo: 'buscar', invitacion: 'repetir', punto: null }]);
     p.pulsar('2').espero([{ tipo: 'errorAlBuscar', recibida: 2, punto: 5 }]);
   });
+
+  it.each(['botones', 'teclado'] as const)(
+    '317 y 405: lo presionado al pausar no cuenta, y la respuesta siguiente sí (%s)',
+    (entrada) => {
+      const acierto = ['aciertoAlBuscar'];
+      const pausado = () => enParte.buscar().presionar('2', entrada).pausar().espero([], '').ack();
+
+      const enPausa = pausado().soltar('2', entrada).nada().volver().ack();
+      expect(enPausa.pulsar('5', entrada).dicho).toEqual(acierto);
+
+      const alVolver = pausado().volver().ack().presionar('25', entrada).soltar('25', entrada);
+      alVolver.nada();
+      expect(alVolver.pulsar('5', entrada).dicho).toEqual(acierto);
+
+      // También lo que se presiona con la pregunta de Menú puesta o ya en pausa.
+      const enMenu = enParte.buscar().menu().presionar('2', entrada).confirmar().ack();
+      enMenu.soltar('2', entrada).nada();
+      expect(enMenu.pulsar('5', entrada).dicho).toEqual(acierto);
+      const desdeLaPausa = pausado().soltar('2', entrada).presionar('2', entrada).volver().ack();
+      desdeLaPausa.soltar('2', entrada).nada();
+      expect(desdeLaPausa.pulsar('5', entrada).dicho).toEqual(acierto);
+    },
+  );
 
   it('317: elegirlo mientras se practica solo repite dónde va', () => {
     enParte

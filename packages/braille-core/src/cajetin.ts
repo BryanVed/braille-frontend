@@ -32,6 +32,7 @@ import {
   usoAlDictar,
   volverAIntentar,
   volverAlDictado,
+  volverAlFinal,
 } from './cajetin-dictado';
 import {
   asegurarAbajo,
@@ -68,7 +69,10 @@ import {
  * - manda cada orden cuando termina la anterior y llama a `resolverCelda` solo con el resultado de la
  *   última;
  * - dice si los botones de puntos están protegidos: el resultado o la consigna no se han publicado, o no
- *   han pasado los 400 ms del caso 356.
+ *   han pasado los 400 ms del caso 356;
+ * - en pausa y con la pregunta de Menú puesta sigue pasando cada `press`, cada `chord` y los cambios del
+ *   teclado. No cuentan, pero así se sabe cuándo se soltó todo: si no, un botón presionado al pausar
+ *   haría que se ignorara la primera respuesta al volver.
  */
 
 export function empezarCajetin({
@@ -197,6 +201,8 @@ function volverAlPaso(estado: EstadoCajetin, motivo: MotivoDeVuelta): PasoCajeti
       return volverABuscar(estado, momento, motivo);
     case 'dictado':
       return volverAlDictado(estado, momento, motivo);
+    case 'final':
+      return volverAlFinal(estado, momento, motivo);
     default: {
       const { estado: mismo, dice } = repetirPaso(estado);
       return asegurarAbajo(mismo, motivo, dice);
@@ -226,8 +232,9 @@ function repetirPaso(estado: EstadoCajetin): PasoCajetin {
   }
 }
 
-/** Partes en las que se usan los botones de puntos: al cambiar la orientación se repite qué hacer. */
-const USAN_LOS_BOTONES: readonly EstadoCajetin['momento']['tipo'][] = [
+/** Partes en las que, después de explicar la orientación nueva, se repite qué hacer (caso 462). */
+const REPITEN_QUE_HACER: readonly EstadoCajetin['momento']['tipo'][] = [
+  'conocer',
   'explicacion',
   'prueba',
   'buscar',
@@ -242,7 +249,7 @@ export function cambiarOrientacion(anterior: EstadoCajetin, orientacion: Orienta
   const cambio: MensajeCajetin = { tipo: 'orientacion', orientacion };
   if (estado.enPausa) return paso(estado);
   if (estado.menu !== null) return paso(estado, [cambio, preguntarSiSale(estado.menu)]);
-  if (!USAN_LOS_BOTONES.includes(estado.momento.tipo)) return paso(estado, [cambio]);
+  if (!REPITEN_QUE_HACER.includes(estado.momento.tipo)) return paso(estado, [cambio]);
   const repetido = repetirPaso(estado);
   return { ...repetido, dice: [cambio, ...repetido.dice] };
 }

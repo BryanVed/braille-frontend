@@ -1,7 +1,7 @@
 // RF-44: conocer los puntos y las formas, probar los botones y oír los sonidos, con las cuatro acciones.
 // Los números son los de los casos aprobados de F8 (sitio).
 import { describe, expect, it } from 'vitest';
-import { mascaraDesdeCadena as m } from '../src';
+import { mascaraDesdeCadena as m, type MensajeCajetin } from '../src';
 import { enParte, PracticaCajetin } from './practica-cajetin';
 
 describe('conocer los puntos', () => {
@@ -182,11 +182,35 @@ describe('interrupciones al conocer los puntos', () => {
     p.ack().espero([{ tipo: 'presentar', punto: 1, completo: true }]);
   });
 
-  it('462: cambiar la orientación no mueve la celda ni adelanta la invitación', () => {
-    const p = enParte.punto1().siguiente();
-    p.orientar('pizarra').espero([{ tipo: 'orientacion', orientacion: 'pizarra' }]);
-    p.ack().espero([{ tipo: 'presentar', punto: 2, completo: false }]);
-    p.orientar('pizarra').nada();
+  describe('462: cambiar la orientación explica la nueva sin mover la celda', () => {
+    const PIZARRA: MensajeCajetin = { tipo: 'orientacion', orientacion: 'pizarra' };
+
+    it('con la celda en movimiento, lo demás se dice con el ack', () => {
+      const p = enParte.punto1().siguiente().orientar('pizarra').espero([PIZARRA]);
+      p.ack().espero([{ tipo: 'presentar', punto: 2, completo: false }]);
+    });
+
+    it('con la celda confirmada, repite la pregunta, la descripción o la presentación', () => {
+      const puntos = m('123456');
+      enParte
+        .seis()
+        .orientar('pizarra')
+        .espero([PIZARRA, { tipo: 'preguntar', puntos }]);
+      enParte
+        .seis()
+        .siguiente()
+        .orientar('pizarra')
+        .espero([PIZARRA, { tipo: 'describir', puntos }]);
+      enParte
+        .punto1()
+        .orientar('pizarra')
+        .espero([PIZARRA, { tipo: 'presentar', punto: 1, completo: true }]);
+    });
+
+    it('si la celda falló, repite la falla', () => {
+      const p = enParte.punto1().siguiente().falla();
+      p.orientar('pizarra').espero([PIZARRA, { tipo: 'noRespondio' }]);
+    });
   });
 
   it('las partes sin puntos arriba aseguran que la celda baje y repiten', () => {

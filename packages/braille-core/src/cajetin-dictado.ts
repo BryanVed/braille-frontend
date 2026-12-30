@@ -305,8 +305,21 @@ function terminar(
   ]);
 }
 
+/** Con una oferta puesta se relee la opción elegida (casos 434 y 462). */
 export const repetirAlFinal = (estado: EstadoCajetin, momento: MomentoFinal): PasoCajetin =>
-  terminar(estado, momento.cierre);
+  momento.oferta === null
+    ? terminar(estado, momento.cierre)
+    : paso(estado, [decirOferta(momento.oferta)]);
+
+/** Volvió el dispositivo: se dice todo otra vez, con la oferta en la opción 1 (caso 443). */
+export function volverAlFinal(
+  anterior: EstadoCajetin,
+  momento: MomentoFinal,
+  motivo: MotivoDeVuelta,
+): PasoCajetin {
+  const { estado, dice } = terminar(anterior, momento.cierre);
+  return asegurarAbajo(estado, motivo, dice);
+}
 
 /** Al regresar al módulo: si está aprobado, T29; si había terminado sin aprobar, otra vez la oferta. */
 export function regresarAlFinal(anterior: EstadoCajetin): PasoCajetin | null {
@@ -337,11 +350,8 @@ export function accionarAlFinal(
   accion: AccionSinMenu,
 ): PasoCajetin {
   const { oferta } = momento;
-  if (oferta === null) {
-    if (accion === 'confirmar') return irAlModulo1(estado);
-    return accion === 'repetir' ? repetirAlFinal(estado, momento) : noHayMas(estado);
-  }
-  if (accion === 'repetir') return paso(estado, [decirOferta(oferta)]);
+  if (accion === 'repetir') return repetirAlFinal(estado, momento);
+  if (oferta === null) return accion === 'confirmar' ? irAlModulo1(estado) : noHayMas(estado);
   if (accion === 'siguiente') {
     const otra = { ...oferta, opcion: otraOpcion(oferta.opcion) };
     return paso({ ...estado, momento: { ...momento, oferta: otra } }, [decirOferta(otra)]);

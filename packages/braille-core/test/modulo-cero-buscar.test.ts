@@ -33,6 +33,18 @@ const conOferta = () => {
   veces(3, () => p.pulsar('2'));
   return p;
 };
+/** Tercer error con el botón presionado desde antes de pedir repetir: la celda todavía se mueve. */
+const ofertaEnMovimiento = () => {
+  const p = enParte.buscar();
+  veces(2, () => p.pulsar('2'));
+  return p.presionar('2').repetir().soltar('2');
+};
+/** Solo falló el 3, el último: es el único de la vuelta final y ya está arriba. Corre la espera. */
+const quedaElMismo = () => {
+  const p = acertar(enParte.buscar(), 5, 2, 6, 1, 4);
+  veces(2, () => p.pulsar('1'));
+  return p.pulsar('3');
+};
 /** La oferta está puesta y la celda no levantó el punto (461). */
 const conOfertaSinPunto = () => conOferta().retirarCable().falla();
 
@@ -107,6 +119,72 @@ describe('qué punto sigue', () => {
   });
 });
 
+describe('363: en la vuelta final queda el punto que ya está arriba', () => {
+  const ORIENTACION: MensajeCajetin = { tipo: 'orientacion', orientacion: 'pizarra' };
+
+  it('baja, lo levanta con el primer ack e invita solo con el segundo', () => {
+    const p = quedaElMismo().espera().espero([], '');
+    p.ack().espero([], '3');
+    p.ack().espero([vueltaFinal(1)]);
+    expect(p.ordenes.slice(-3)).toEqual([m('3'), 0, m('3')]);
+    p.pulsar('3').espera().espero([DESCANSO], '');
+  });
+
+  it('si no confirma que bajó, lo levanta igual; si no confirma que levantó, 365', () => {
+    const p = quedaElMismo().espera().falla().espero([], '3');
+    p.falla().espero([NO_RESPONDIO]);
+    p.pulsar('3').nada();
+    p.repetir()
+      .espero([], '3')
+      .ack()
+      .espero([vueltaFinal(1)]);
+  });
+
+  it('421 y 411: mientras baja no cuenta ningún botón, y la orientación solo se explica', () => {
+    const p = quedaElMismo().espera();
+    for (const accion of ['siguiente', 'confirmar', 'repetir'] as const) p.accion(accion).nada();
+    p.volver().nada();
+    p.pulsar('3').nada();
+    p.presionar('3').orientar('pizarra').espero([ORIENTACION]);
+    p.ack().ack().soltar('3').nada();
+    p.pulsar('3').espero([{ tipo: 'aciertoAlBuscar', punto: 3 }], null, true);
+  });
+
+  it('Menú y seguir: espera la bajada o, si ya terminó, lo levanta', () => {
+    const p = quedaElMismo().espera().menu();
+    p.confirmar().nada();
+    p.ack()
+      .espero([], '3')
+      .ack()
+      .espero([vueltaFinal(1)]);
+    quedaElMismo().espera().menu().ack().nada().confirmar().espero([], '3');
+    quedaElMismo().espera().menu().falla().nada().confirmar().espero([], '3');
+  });
+
+  it('la pausa ya baja la celda: al volver solo falta levantarlo', () => {
+    for (const p of [quedaElMismo(), quedaElMismo().espera()]) {
+      p.menu().siguiente().confirmar().volver().espero([], '3');
+      p.ack().espero([vueltaFinal(1)]);
+    }
+  });
+
+  it('el cable: baja otra vez, salvo que ya se supiera abajo', () => {
+    for (const p of [quedaElMismo(), quedaElMismo().espera()]) {
+      p.retirarCable().espero([], '').ack().espero([], '3');
+      p.ack().espero([vueltaFinal(1)]);
+    }
+    quedaElMismo().espera().menu().ack().retirarCable().espero([], '3');
+  });
+
+  it('el reinicio ya la bajó: lo levanta, y 453 se cuenta desde ahí', () => {
+    for (const p of [quedaElMismo(), quedaElMismo().espera()]) {
+      p.reiniciar().espero([], '3');
+      p.reiniciar().espero([], '3');
+      p.reiniciar().espero([NO_RESPONDIO]);
+    }
+  });
+});
+
 describe('cuándo se dice cuál es', () => {
   it('454: en el primer error no; en el segundo seguido, sí', () => {
     const p = enParte.buscar();
@@ -151,13 +229,10 @@ describe('cuándo se dice cuál es', () => {
   });
 
   it('455: también si en la vuelta final sale el mismo punto que acaba de salir', () => {
-    const p = acertar(enParte.buscar(), 5, 2, 6, 1, 4);
-    veces(2, () => p.pulsar('1'));
-    p.pulsar('3')
-      .espera()
-      .espero([], '3')
+    const p = quedaElMismo().espera().ack().ack();
+    p.repetir()
       .ack()
-      .espero([vueltaFinal(1)]);
+      .espero([invitar('repetir')]);
     p.pulsar('1').espero([error('1')]);
   });
 
@@ -230,6 +305,11 @@ describe('la respuesta', () => {
     p.pulsar('5').espero([{ tipo: 'aciertoAlBuscar', punto: 5 }], null, true);
   });
 
+  it('387 y 410: suma también lo que solo llega en el acorde de un press', () => {
+    const p = enParte.buscar().press('2', '12').press('23', '23');
+    p.soltar('23').espero([error('123')]);
+  });
+
   it('446: con el teclado es igual y sin espejo', () => {
     const p = enParte.buscar('pizarra');
     p.presionar('12', 'teclado').presionar('2', 'teclado').presionar('23', 'teclado');
@@ -280,6 +360,98 @@ describe('la respuesta', () => {
       .espero([error('2', 5), opcion(1)]);
     p.ack().nada();
     p.siguiente().espero([opcion(2)]);
+  });
+
+  it('411: antes de ese ack, un botón se ignora entero y no cierra la oferta', () => {
+    for (const confirma of [true, false]) {
+      const p = ofertaEnMovimiento().soltar('5').nada();
+      p.presionar('5').nada();
+      p.siguiente().espero([opcion(2)]);
+      if (confirma) p.ack().nada();
+      else p.falla().espero([NO_RESPONDIO, opcion(1)]);
+      p.presionar('25').soltar('25').nada();
+      p.repetir().espero([opcion(confirma ? 2 : 1)]);
+      p.presionar('5');
+      if (confirma) p.soltar('5').espero([{ tipo: 'aciertoAlBuscar', punto: 5 }], null, true);
+      else p.espero([], '5');
+    }
+  });
+
+  it('462: antes de ese ack, un botón seguido de otra acción no invita ni manda otra orden', () => {
+    const p = ofertaEnMovimiento().pulsar('2').nada();
+    p.repetir().espero([opcion(1)]);
+    p.volver().espero([opcion(1)]);
+    p.siguiente()
+      .volver()
+      .espero([opcion(2)]);
+    p.orientar('pizarra').espero([{ tipo: 'orientacion', orientacion: 'pizarra' }, opcion(2)]);
+    p.ack().nada();
+  });
+
+  it('434 y 435: antes de ese ack, Confirmar sigue y espera a la celda, o deja el punto', () => {
+    const seguir = ofertaEnMovimiento().confirmar().nada();
+    for (const accion of ['siguiente', 'confirmar', 'repetir'] as const) {
+      seguir.accion(accion).nada();
+    }
+    seguir.volver().nada();
+    seguir.orientar('pizarra').espero([{ tipo: 'orientacion', orientacion: 'pizarra' }]);
+    seguir.pulsar('5').nada();
+    seguir.ack().espero([invitar('repetir', 5)]);
+    ofertaEnMovimiento()
+      .confirmar()
+      .falla()
+      .espero([NO_RESPONDIO, opcion(1)]);
+
+    const dejar = ofertaEnMovimiento().siguiente().confirmar();
+    dejar.espero([{ tipo: 'dejado', punto: 5 }], null, true);
+    dejar.ack().nada().espera().espero([], '2');
+  });
+
+  describe.each(['botones', 'teclado'] as const)('365 y 408: la celda falla (%s)', (entrada) => {
+    it('con un botón presionado: se descarta entero, sea o no el correcto', () => {
+      for (const punto of ['2', '5']) {
+        const p = enParte.buscar().presionar(punto, entrada).repetir().falla();
+        p.espero([NO_RESPONDIO]);
+        p.presionar('25', entrada).soltar('25', entrada).nada();
+        expect(p.estado.momento).toMatchObject({ errores: 0, fallados: [], cola: BUSCAR });
+        p.repetir()
+          .ack()
+          .espero([invitar('repetir')]);
+        p.pulsar('5', entrada).espero([{ tipo: 'aciertoAlBuscar', punto: 5 }], null, true);
+      }
+    });
+
+    it('en el que sería el tercer error, no abre la oferta ni cambia la cuenta', () => {
+      const p = enParte.buscar();
+      veces(2, () => p.pulsar('2', entrada));
+      p.presionar('2', entrada).repetir().falla().espero([NO_RESPONDIO]);
+      p.soltar('2', entrada).nada();
+      p.repetir()
+        .ack()
+        .espero([invitar('repetir', 5)]);
+      p.pulsar('2', entrada).espero([error('2', 5), opcion(1)]);
+    });
+
+    it('después de soltarlo: la respuesta cuenta', () => {
+      const p = enParte.buscar().presionar('2', entrada).repetir().soltar('2', entrada);
+      p.espero([error('2')])
+        .falla()
+        .espero([NO_RESPONDIO]);
+      expect(p.estado.momento).toMatchObject({ errores: 1, fallados: [5] });
+
+      const tercero = enParte.buscar();
+      veces(2, () => tercero.pulsar('2', entrada));
+      tercero.presionar('2', entrada).repetir().soltar('2', entrada);
+      tercero
+        .espero([error('2', 5), opcion(1)])
+        .falla()
+        .espero([NO_RESPONDIO, opcion(1)]);
+
+      // Con el acierto ya no hay nada que repetir: esa orden era del punto que terminó.
+      const acierto = enParte.buscar().presionar('5', entrada).repetir().soltar('5', entrada);
+      acierto.espero([{ tipo: 'aciertoAlBuscar', punto: 5 }], null, true);
+      acierto.falla().nada().espera().espero([], '2');
+    });
   });
 
   it('no se puede aprobar buscando', () => {
@@ -407,7 +579,7 @@ describe('interrupciones al buscar', () => {
 describe('el descanso', () => {
   const EXPLICACION: MensajeCajetin = { tipo: 'explicacionDelDictado', orientacion: 'directa' };
 
-  it('419, 434 y 458: Siguiente no hace nada, Repetir relee y Confirmar sigue', () => {
+  it('419, 458 y 459: Siguiente no hace nada, Repetir relee y Confirmar sigue', () => {
     const p = enParte.descanso();
     p.siguiente().noHayMas();
     p.repetir().espero([DESCANSO]);

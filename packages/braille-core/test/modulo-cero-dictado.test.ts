@@ -2,7 +2,15 @@
 // (sitio). Los puntos se dictan en el orden 4, 1, 3, 6, 2, 5.
 import { describe, expect, it } from 'vitest';
 import { mascaraDesdeCadena as m, type MensajeCajetin, type Punto } from '../src';
-import { DICTADO, dejar, dictarBien, dictarMal, enParte, veces } from './practica-cajetin';
+import {
+  DICTADO,
+  PracticaCajetin,
+  dejar,
+  dictarBien,
+  dictarMal,
+  enParte,
+  veces,
+} from './practica-cajetin';
 
 const dictar = (punto: Punto): MensajeCajetin => ({ tipo: 'dictar', punto });
 const acierto = (punto: Punto): MensajeCajetin => ({ tipo: 'aciertoAlDictar', punto });
@@ -241,17 +249,26 @@ describe('tres errores en el dictado', () => {
       .espero([dictar(4)]);
   });
 
-  it('460: un botón de puntos solo baja la celda', () => {
+  it.each([
+    ['375: con una falla', (p: PracticaCajetin) => p.falla()],
+    ['460: con dos reinicios', (p: PracticaCajetin) => p.reiniciar().reiniciar()],
+  ])('%s, un botón de puntos solo baja la celda', (_, fallar) => {
     const p = enParte.dictado();
     veces(2, () => dictarMal(p));
+    fallar(p.pulsar('1')).espero([noPudoMostrar(4), opcion(1)]);
+    p.presionar('4').espero([], '');
+    p.soltar('4').nada();
+    p.ack().espero([dictar(4)]);
+  });
+
+  it('464: con la oferta puesta, un chord sin press solo baja la celda, una vez', () => {
+    const p = conOferta().soltar('4').espero([], '');
+    p.soltar('4').nada();
+    p.ack().espero([dictar(4)]);
+    // Vale como seguir intentando: la cuenta empezó de nuevo.
     p.pulsar('1')
-      .falla()
-      .espero([noPudoMostrar(4), opcion(1)]);
-    p.pulsar('4')
-      .espero([])
       .ack()
-      .espero([dictar(4)]);
-    expect(p.ordenes.at(-1)).toBe(0);
+      .espero([comparar(4)]);
   });
 });
 
@@ -282,7 +299,9 @@ describe('las vueltas', () => {
       .ack();
     p.presionar('4').espero([], '');
     veces(3, () => p.presionar('4').nada());
-    p.ack().soltar('4').nada();
+    p.ack().espero([dictar(4)]);
+    veces(3, () => p.presionar('4').nada());
+    p.soltar('4').nada();
     p.pulsar('4').espero([acierto(4), dictar(1)]);
   });
 
@@ -397,6 +416,25 @@ describe('aprobar', () => {
     expect(p.estado.acertados).toHaveLength(6);
   });
 
+  it('415 y 346: el dictado no repite el orden con el que se buscó, aunque se haya corregido', () => {
+    const p = new PracticaCajetin('directa', {
+      buscar: [1, 2, 3, 4, 5, 6],
+      dictado: [2, 3, 4, 5, 6, 1],
+    });
+    p.confirmar().ack().siguiente().siguiente().ack();
+    veces(5, () => p.siguiente().ack());
+    p.confirmar().ack().confirmar().confirmar().siguiente().confirmar().espera().ack();
+    for (const punto of [2, 3, 4, 5, 6, 1]) {
+      p.pulsar(String(punto));
+      expect(p.dicho).toEqual(['aciertoAlBuscar']);
+      p.espera().ack();
+    }
+    p.confirmar()
+      .espera()
+      .espero([dictar(3)]);
+    dictarBien(p, 3, 4, 5, 6, 1).espero([acierto(1), dictar(2)]);
+  });
+
   it('415: el orden del dictado se corrige si no sirve', () => {
     const p = enParte.descanso();
     p.paso = {
@@ -445,6 +483,25 @@ describe('interrupciones en el dictado', () => {
         .ack()
         .espero([comparar(4), opcion(1)]),
     );
+  });
+
+  it('317, 434 y 462: elegir el módulo con una oferta del final relee la opción puesta', () => {
+    const casos = [
+      ['repasar', aprobadoConFallados()],
+      ['otraVuelta', faltaUno()],
+      ['practicar', enParte.aprobado().menu().volver().ack()],
+    ] as const;
+    for (const [oferta, p] of casos) {
+      p.siguiente()
+        .volver()
+        .espero([opcion(2, oferta)]);
+      p.repetir().espero([opcion(2, oferta)]);
+      // Tras la reconexión y la pausa, otra vez la primera (443).
+      p.retirarCable();
+      expect(p.paso.dice.at(-1)).toEqual(opcion(1, oferta));
+      p.siguiente().menu().volver();
+      expect(p.paso.dice.at(-1)).toEqual(opcion(1, oferta));
+    }
   });
 
   it('las ofertas del final vuelven en la opción 1 y con la celda abajo', () => {

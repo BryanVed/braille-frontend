@@ -1,5 +1,6 @@
 import { CELDA_VACIA, puntosAMascara, type Mascara, type Punto } from './celda';
 import {
+  CELDA_ABAJO,
   alVolver,
   asegurarAbajo,
   conPunto,
@@ -16,7 +17,7 @@ import {
 } from './cajetin-estado';
 import { evaluar } from './evaluacion';
 import { ordenDeBuscar } from './orden-de-puntos';
-import type { UsoDeLosPuntos } from './respuesta-por-grupo';
+import { descartarGrupos, type UsoDeLosPuntos } from './respuesta-por-grupo';
 
 /** «Buscar el punto» (RF-44): la celda levanta uno y la persona pulsa su botón. */
 
@@ -40,26 +41,30 @@ const celdaPedida = (momento: MomentoBuscar): Mascara => puntosAMascara([pedido(
 
 export function empezarABuscar(estado: EstadoCajetin): PasoCajetin {
   const aviso: MensajeCajetin = { tipo: 'avisoDeBuscar' };
+  // Se guarda el corregido: el del dictado tiene que ser distinto de este (caso 415).
+  const buscar = ordenDeBuscar(estado.ordenes.buscar);
   const momento: MomentoBuscar = {
     tipo: 'buscar',
     fase: 'aviso',
     aviso,
-    cola: ordenDeBuscar(estado.ordenes.buscar),
+    cola: buscar,
     ultimo: null,
     esVueltaFinal: false,
     fallados: [],
     invitacion: 'primero',
     ...SIN_ERRORES,
   };
-  return paso({ ...estado, momento }, [aviso], { espera: true });
+  const ordenes = { ...estado.ordenes, buscar };
+  return paso({ ...estado, ordenes, momento }, [aviso], { espera: true });
 }
 
 /** Pasó la espera del aviso: levanta el punto que sigue o, si no quedan, baja la celda y descansa. */
 export function seguirBuscando(estado: EstadoCajetin, momento: MomentoBuscar): PasoCajetin {
   if (momento.cola.length > 0) {
     // Es otra aparición del punto: empieza sin decir cuál es, aunque sea el que acaba de salir (455).
-    const siguiente = con(estado, momento, { fase: 'levantar', ...SIN_ERRORES });
-    return ordenar(siguiente, celdaPedida(momento), [], { esNuevo: true });
+    const siguiente = { ...momento, ...SIN_ERRORES };
+    const yaEstaArriba = estado.celda.puntos === celdaPedida(momento);
+    return yaEstaArriba ? bajarAntes(estado, siguiente) : levantarNuevo(estado, siguiente);
   }
   if (!momento.esVueltaFinal && momento.fallados.length > 0) {
     return seguirBuscando(estado, {
@@ -74,6 +79,13 @@ export function seguirBuscando(estado: EstadoCajetin, momento: MomentoBuscar): P
     esNuevo: true,
   });
 }
+
+const levantarNuevo = (estado: EstadoCajetin, momento: MomentoBuscar): PasoCajetin =>
+  ordenar(con(estado, momento, { fase: 'levantar' }), celdaPedida(momento), [], { esNuevo: true });
+
+/** Sin este movimiento no se notaría que es otra aparición del punto (caso 363). */
+const bajarAntes = (estado: EstadoCajetin, momento: MomentoBuscar): PasoCajetin =>
+  ordenar(con(estado, momento, { fase: 'bajar' }), CELDA_VACIA, [], { esNuevo: true });
 
 /** El punto pedido se acertó o se dejó. Lo que sigue llega al terminar la espera de lectura. */
 function terminarPunto(
@@ -111,7 +123,12 @@ const levantar = (
 /** La celda confirmó, o no, la última orden. `estado` ya lo trae anotado. */
 export function resolverAlBuscar(estado: EstadoCajetin, momento: MomentoBuscar): PasoCajetin {
   if (momento.fase === 'aviso') return paso(estado);
-  if (estado.celda.estado === 'fallida') return noLevanto(estado, momento);
+  // Aunque no confirme que bajó, se intenta levantar (caso 363).
+  if (momento.fase === 'bajar') return levantarNuevo(estado, momento);
+  if (estado.celda.estado === 'fallida') {
+    // Lo que siga presionado no se evalúa: no se sabe qué hay arriba (caso 408).
+    return noLevanto({ ...estado, grupos: descartarGrupos(estado.grupos) }, momento);
+  }
   // La oferta ya se dijo con el resultado, que llegó mientras la celda se movía.
   if (momento.fase === 'responder') return paso(estado);
   if (momento.oferta !== null && !momento.siguiendo) {
@@ -136,8 +153,9 @@ function noLevanto(estado: EstadoCajetin, momento: MomentoBuscar): PasoCajetin {
 }
 
 export function usoAlBuscar({ celda }: EstadoCajetin, momento: MomentoBuscar): UsoDeLosPuntos {
-  if (momento.fase !== 'responder') return 'nada';
-  if (celda.estado !== 'fallida') return 'responder';
+  // Tras el tercer error la oferta se abre aunque la celda se mueva: ahí un botón todavía no cuenta.
+  if (momento.fase !== 'responder' || celda.estado === 'pendiente') return 'nada';
+  if (celda.estado === 'confirmada') return 'responder';
   return momento.oferta === null ? 'nada' : 'seguir';
 }
 
@@ -186,7 +204,7 @@ export function accionarAlBuscar(
   if (momento.fase === 'aviso') {
     return accion === 'repetir' ? paso(estado, [momento.aviso], { espera: true }) : paso(estado);
   }
-  if (momento.fase === 'levantar') return paso(estado);
+  if (momento.fase !== 'responder') return paso(estado);
   if (momento.oferta !== null) return elegirAlBuscar(estado, momento, momento.oferta, accion);
   return accion === 'repetir' ? levantar(estado, momento) : noHayMas(estado);
 }
@@ -216,7 +234,7 @@ function elegirAlBuscar(
 /** Repite dónde va, sin mover la celda ni adelantarse a su confirmación (caso 462). */
 export function repetirAlBuscar(estado: EstadoCajetin, momento: MomentoBuscar): PasoCajetin {
   if (momento.fase === 'aviso') return paso(estado, [momento.aviso], { espera: true });
-  if (momento.fase === 'levantar') return paso(estado);
+  if (momento.fase !== 'responder') return paso(estado);
   const fallo = estado.celda.estado === 'fallida';
   if (momento.oferta === null) {
     return paso(estado, [fallo ? LA_CELDA_NO_RESPONDIO : invitar(momento)]);
@@ -231,12 +249,31 @@ export function volverABuscar(
 ): PasoCajetin {
   if (momento.fase === 'aviso') {
     // El acierto o el punto dejado ya se contaron: sale lo que sigue (caso 399).
-    if (motivo !== 'menu' && momento.ultimo !== null) return seguirBuscando(anterior, momento);
+    if (motivo !== 'menu' && momento.ultimo !== null) {
+      // Un reinicio baja la celda: el punto que sigue ya no puede estar arriba.
+      const celda = motivo === 'reinicio' ? CELDA_ABAJO : anterior.celda;
+      return seguirBuscando({ ...anterior, celda }, momento);
+    }
     if (momento.ultimo === null) return asegurarAbajo(anterior, motivo, [momento.aviso], true);
     return paso(anterior, [momento.aviso], { espera: true });
   }
+  if (momento.fase === 'bajar') return volverABajar(anterior, momento, motivo);
   const { estado, insiste } = alVolver(anterior, motivo);
   const oferta = momento.oferta === null ? null : 1;
   if (insiste) return levantar(estado, momento, { oferta, siguiendo: false });
   return noLevanto({ ...estado, celda: { ...estado.celda, estado: 'fallida' } }, momento);
+}
+
+/** Vuelve mientras la celda bajaba para levantar otra vez el mismo punto (caso 363). */
+function volverABajar(
+  estado: EstadoCajetin,
+  momento: MomentoBuscar,
+  motivo: MotivoDeVuelta,
+): PasoCajetin {
+  const { estado: como } = estado.celda;
+  // La orden de bajar sigue en camino: al resolverse, lo levanta.
+  if (motivo === 'menu' && como === 'pendiente') return paso(estado);
+  // Sin el cable no se supo si bajó. La pausa y el reinicio ya la bajan.
+  if (motivo === 'desconexion' && como !== 'confirmada') return bajarAntes(estado, momento);
+  return levantarNuevo(estado, momento);
 }
