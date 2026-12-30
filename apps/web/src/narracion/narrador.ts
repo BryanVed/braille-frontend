@@ -22,6 +22,11 @@ export interface OpcionesMensaje {
   sobreLaCelda?: boolean;
   /** Pide escribir una letra: no vale si se elige otra para dictar. */
   sobreElObjetivo?: boolean;
+  /**
+   * Dice cómo se escribe una letra, o cuál quedó levantada en la celda: ver `retirarRespuesta` (RF-35).
+   * Los números de los puntos la dan siempre.
+   */
+  daLaRespuesta?: boolean;
   /** Presenta una letra: ver `diciendoPresentacion`. */
   esPresentacion?: boolean;
   /**
@@ -65,6 +70,8 @@ interface Mensaje extends OpcionesMensaje {
   numeros?: Numeros | undefined;
   /** Solo con la voz del sitio: ya empezó a sonar. */
   empezo?: boolean;
+  /** Solo con la voz del sitio: da la respuesta y ya se eligió otra letra (RF-35). */
+  esDeOtraLetra?: boolean;
 }
 
 const urgencia = ({ prioridad = 'consigna', numeros }: Mensaje) =>
@@ -120,6 +127,12 @@ export class Narrador {
   private escrito: Escrito = { region: '', texto: '' };
   /** true si lo escrito ahora supone la celda quieta como quedó. */
   private escritoSobreLaCelda = false;
+  /** Cuándo se escribió lo que se lee ahora, si da la respuesta; null si no la da. */
+  private respuestaDesde: number | null = null;
+  /** Con la voz del sitio: lo escrito da la respuesta y ya se eligió otra letra. */
+  private respuestaPorBorrar = false;
+  /** Propio: el otro lleva los resultados, la cola y los números, y el borrado no puede cancelarlos. */
+  private temporizadorDeBorrado: number | undefined;
   /** true si ya se avisó que la voz no sirve y desde entonces no ha vuelto a sonar. */
   private avisoLaFalla = false;
 
@@ -216,6 +229,32 @@ export class Narrador {
     }
   }
 
+  /**
+   * Se eligió otra letra para escribir: borra lo escrito si da la respuesta, para que no se encuentre al
+   * recorrer la página (RF-35). Nunca calla nada ni toca lo que todavía no sale. Con el lector de pantalla
+   * espera a que lo escrito cumpla 500 ms, que es cuando ya lo tomó. Con la voz, lo que suena conserva su
+   * texto y lo que va a sonar lo reemplaza: se borra cuando nada suene ni espere.
+   */
+  retirarRespuesta(): void {
+    if (this.modo === 'voz') {
+      this.respuestaPorBorrar = this.respuestaDesde !== null;
+      for (const mensaje of [this.actual, ...this.enEspera])
+        if (mensaje?.daLaRespuesta) mensaje.esDeOtraLetra = true;
+      this.borrarSiNadaSigue();
+      return;
+    }
+    if (this.respuestaDesde === null) return;
+    const espera = this.respuestaDesde + PAUSA_EN_REGION_MS - performance.now();
+    window.clearTimeout(this.temporizadorDeBorrado);
+    if (espera <= 0) this.borrarRespuesta({ region: '' });
+    else {
+      this.temporizadorDeBorrado = window.setTimeout(
+        () => this.borrarRespuesta({ region: '' }),
+        espera,
+      );
+    }
+  }
+
   /** Ese mensaje dejó de ser cierto («Entrando…»): lo calla, lo descarta o lo borra. */
   retirar(texto: string): void {
     this.quitarDeEspera((mensaje) => mensaje.texto === texto);
@@ -232,6 +271,7 @@ export class Narrador {
     this.numeros = null;
     this.descartar();
     this.borrarInvitacion();
+    this.borrarSiNadaSigue(); // también se calló la instrucción que iba a reemplazarlo
   }
 
   cambiarModo(modo: ModoNarracion): void {
@@ -241,6 +281,7 @@ export class Narrador {
     this.modo = modo;
     this.avisoLaFalla = false;
     this.escritoSobreLaCelda = false;
+    this.anotarRespuesta(false);
     this.escribir({ region: '', texto: '' });
   }
 
@@ -268,10 +309,12 @@ export class Narrador {
 
   private anunciar(mensaje: Mensaje, espera: number): void {
     this.escritoSobreLaCelda = false;
+    this.anotarRespuesta(false);
     this.escribir({ region: '' });
     this.temporizador = window.setTimeout(() => {
       this.escribir({ region: mensaje.texto });
       this.escritoSobreLaCelda = mensaje.sobreLaCelda ?? false;
+      this.anotarRespuesta(mensaje.daLaRespuesta === true || mensaje.numeros !== undefined);
       const pausa = mensaje.numeros
         ? Math.max(LECTURA_MINIMA_MS, LECTURA_POR_LETRA_MS * mensaje.texto.length)
         : PAUSA_EN_REGION_MS;
@@ -289,6 +332,8 @@ export class Narrador {
     if (!mensaje.numeros) {
       this.escribir({ texto: mensaje.texto });
       this.escritoSobreLaCelda = mensaje.sobreLaCelda ?? false;
+      this.anotarRespuesta(mensaje.daLaRespuesta === true);
+      this.respuestaPorBorrar = mensaje.esDeOtraLetra === true;
     }
     this.voz.decir(mensaje.texto, {
       alEmpezar: () => {
@@ -322,7 +367,10 @@ export class Narrador {
     this.actual = null;
     const siguiente = this.enEspera.shift();
     if (siguiente) this.emitir(siguiente);
-    else this.seguirConLosNumeros();
+    else {
+      this.borrarSiNadaSigue();
+      this.seguirConLosNumeros();
+    }
   }
 
   /** Se calló el actual sin poner otro. Si enseguida se narra algo, eso sale primero. */
@@ -386,7 +434,27 @@ export class Narrador {
   private borrarInvitacion(): void {
     if (!this.escritoSobreLaCelda) return;
     this.escritoSobreLaCelda = false;
+    this.anotarRespuesta(false);
     this.escribir(this.modo === 'voz' ? { texto: '' } : { region: '' });
+  }
+
+  /** Cambió lo escrito: el borrado que esperaba era de lo anterior. */
+  private anotarRespuesta(laDa: boolean): void {
+    window.clearTimeout(this.temporizadorDeBorrado);
+    this.respuestaDesde = laDa ? performance.now() : null;
+    this.respuestaPorBorrar = false;
+  }
+
+  /** En la región puede estar el aviso de que la voz falló: no se toca. */
+  private borrarSiNadaSigue(): void {
+    if (!this.respuestaPorBorrar || this.actual || this.enEspera.length > 0) return;
+    this.borrarRespuesta({ texto: '' });
+  }
+
+  private borrarRespuesta(cambio: Partial<Escrito>): void {
+    this.escritoSobreLaCelda = false;
+    this.anotarRespuesta(false);
+    this.escribir(cambio);
   }
 
   private escribir(cambio: Partial<Escrito>): void {

@@ -21,7 +21,7 @@ export interface Comparacion {
   /** El nuevo intento empezó al marcar un punto virtual: ya se está escribiendo, no hay que pedirlo. */
   yaEscribe: boolean;
   /** Lo que no llegó a oírse sin que se pidiera otra cosa: se repite al cambiar de modo. */
-  porDecir: string | null;
+  porDecir: { texto: string; daLaRespuesta: boolean } | null;
   /** Confirmación de un ajuste que se cambió antes de la invitación: sale justo antes de ella. */
   confirmacion: string | null;
   /** Celda virtual que se envió: se evalúa cuando la celda termine de bajar. */

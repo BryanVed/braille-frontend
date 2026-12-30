@@ -111,6 +111,10 @@ Los paquetes exportan su `src/index.ts` directamente (sin paso de compilación).
   cualquier otro signo se dice por sus puntos. Los puntos de la letra que se dicta son la respuesta: no van en la
   consigna ni en la lista (`OpcionesDeSignos` los oculta salvo con `conPuntos`). El visor se vacía al elegir cualquier otra letra o módulo
   (`setUltimoAcorde(null)`), no solo si coincide con lo escrito: eso daría una pista.
+- **Borrar lo escrito si da la respuesta (RF-35):** todo mensaje que diga cómo se escribe una letra, o cuál quedó
+  levantada, lleva `daLaRespuesta`; al elegir otra letra, `narrador.retirarRespuesta` lo borra sin callar nada ni
+  tocar lo que todavía no sale. La falla de la celda sale por el mismo camino que la invitación y no la lleva: si se
+  repite lo pendiente (`Comparacion.porDecir`), se conserva la marca que tenía.
 - **Clics y tonos (RF-36, ADR-0025):** si suena un clic, el botón contó: mirar antes todo lo que lo ignora.
   Las pulsaciones que llegan en los 50 ms siguientes a un clic no agregan otro, y ninguno se programa para
   después.
