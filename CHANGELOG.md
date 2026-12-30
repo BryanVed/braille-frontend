@@ -67,6 +67,7 @@ Cada `release/*` mueve lo de "Sin publicar" a su versión.
 
 ### Corregido
 
+- Dos pruebas del caso 190 en `salir.test.tsx` ya no dependen de la velocidad del equipo (RF-56): el clic que calla el aviso de sesión cerrada se hace con el reloj quieto, antes de los 60 ms que tarda en salir. Con el equipo cargado, una fallaba a ratos y la otra podía pasar sin comprobar nada.
 - Un botón que siguió apoyado durante un reinicio o una conexión ya no escribe un punto (RF-02, RF-11): la placa lo informa como nuevo, y la app ignora ese grupo de botones hasta que se sueltan todos. El aviso pide soltarlos una sola vez. **Límite:** si la conexión no reinicia la placa, ese primer acorde cuenta. La espera de 300 ms se revisa con la placa.
 - El aviso de desconexión calla la narración en el momento en que se pierde la conexión, no cuando el puerto termina de cerrarse (RF-02).
 - Cambiar la letra dictada con pulsadores presionados (RF-48): si al soltarlos ya se pide otra letra, porque se eligió en «Letra que se dicta» o porque se acertó con el teclado o la celda virtual, ese acorde se descarta en silencio. Antes se evaluaba contra la letra nueva y solía dar un error que la persona no cometió. Si se vuelve a la letra inicial antes de soltar, vale. Pruebas en `apps/web/test/errores-modulo.test.tsx` y `modo-narracion.test.tsx`; caso N-47 en `docs/PRUEBAS-NVDA.md`.

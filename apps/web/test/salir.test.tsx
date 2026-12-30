@@ -14,7 +14,13 @@ import {
   sinContenido,
   sinRed,
 } from './api-falsa';
-import { CIERRE_MS, adelantar, completarLectura, usarRelojSimulado } from './ayudas';
+import {
+  CIERRE_MS,
+  adelantar,
+  completarLectura,
+  conElRelojQuieto,
+  usarRelojSimulado,
+} from './ayudas';
 import { pasar, pulsar } from './ayudas-escritura';
 import { PRESENTAR, boton } from './ayudas-modulo';
 import {
@@ -169,22 +175,26 @@ describe('con la sesión vencida', () => {
   });
 
   it('190: si algo más urgente lo calla antes de oírse, se dice después', async () => {
-    const { api, usuario, anuncios } = await conDispositivo();
+    const { api, anuncios } = await conDispositivo();
     api.responde.GET = () => problema(401);
-    fireEvent(window, new Event('online'));
-    await adelantar(0);
-    await usuario.click(boton(PRESENTAR)); // reemplaza al aviso antes de que salga
+    await conElRelojQuieto(async () => {
+      fireEvent(window, new Event('online'));
+      await adelantar(0);
+      fireEvent.click(boton(PRESENTAR)); // reemplaza al aviso antes de que salga
+    });
     await pasar(5_000);
     expect(anuncios.filter((a) => a === VENCIO)).toHaveLength(1);
   });
 
   it('190: si el sitio se cierra antes de repetirlo, no queda nada programado', async () => {
     const narrar = vi.spyOn(Narrador.prototype, 'narrar');
-    const { api, usuario } = await conDispositivo();
+    const { api } = await conDispositivo();
     api.responde.GET = () => problema(401);
-    fireEvent(window, new Event('online'));
-    await adelantar(0);
-    await usuario.click(boton(PRESENTAR));
+    await conElRelojQuieto(async () => {
+      fireEvent(window, new Event('online'));
+      await adelantar(0);
+      fireEvent.click(boton(PRESENTAR)); // también antes de que salga
+    });
     await adelantar(100);
     expect(narrar.mock.calls.filter(([texto]) => texto === VENCIO)).toHaveLength(1);
     cleanup();
