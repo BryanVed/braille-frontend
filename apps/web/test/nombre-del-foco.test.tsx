@@ -102,6 +102,18 @@ describe('RF-18, P62: qué módulo tiene el foco, con la voz del sitio', () => {
     expect(sintesis.dichas.at(-1)).toBe('Módulo 2, cerrado');
   });
 
+  it('427: si el nombre todavía esperaba, activar el módulo no lo dice antes de lo de hoy', async () => {
+    const { usuario, falso, sintesis } = await escribiendoConVoz();
+    await escribir(falso, [1]);
+    await pasar(300);
+    await enfocar(/^Módulo 2/);
+    await usuario.keyboard('{Enter}');
+    await pasar(100);
+    sintesis.terminar();
+    await pasar(100);
+    expect(sintesis.dichas).toEqual(['Correcto: la a. Ahora escriba la be.', CERRADO_EL_2]);
+  });
+
   it('428: espera al resultado; si el foco ya salió de la lista, no se dice', async () => {
     const { falso, sintesis } = await escribiendoConVoz();
     await escribir(falso, [1]);

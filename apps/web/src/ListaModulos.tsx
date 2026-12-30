@@ -54,7 +54,10 @@ export function ListaModulos({
                 conRatonRef.current = false;
                 narrador.olvidarControl();
               }}
-              onClick={() => onElegir(modulo)}
+              onClick={() => {
+                narrador.olvidarControl(); // si todavía esperaba, saldría antes que la respuesta
+                onElegir(modulo);
+              }}
             >
               {`Módulo ${modulo.numero}, ${modulo.nombre}, ${estadoDe(modulo)}`}
             </button>
