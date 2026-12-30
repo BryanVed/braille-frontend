@@ -217,7 +217,7 @@ export function Practica({
    * que es lo último que se pidió (RF-18). Con el lector de pantalla no anuncia nada: el cuadro
    * combinado ya dice la letra al cambiarla, y así recorrerlo con las flechas no llena la región live.
    * El visor se vacía con cualquier letra: si lo hiciera solo con la que se acaba de escribir, daría una
-   * pista (RF-35, caso 267).
+   * pista (RF-35, caso 267). Por lo mismo se borra el último mensaje escrito, si da la respuesta (caso 283).
    */
   function dictarLetra(id: string) {
     comparacionRef.current = null;
@@ -226,10 +226,12 @@ export function Practica({
     actualizarEjercicio({ objetivo: signoPorId(id)! });
     if (narrador.usaVoz) {
       repetirInstruccion();
+      narrador.retirarRespuesta(); // solo queda algo por borrar si el dispositivo está volviendo
       return;
     }
     ultimaActividadRef.current = 'instruccion';
     narrador.retirarConsigna();
+    narrador.retirarRespuesta();
   }
 
   return (

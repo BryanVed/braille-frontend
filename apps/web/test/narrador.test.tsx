@@ -964,3 +964,170 @@ describe('RF-50: lo que descarta los números', () => {
     expect(region).toEqual(['Listo.', 'Dos']);
   });
 });
+
+// Los números son los de los casos aprobados del borrado del aviso escrito.
+describe('RF-35 y RF-18: borrar lo escrito si da la respuesta', () => {
+  const ERROR = { ...RESULTADO, daLaRespuesta: true } as const;
+
+  it.each(['lector', null] as const)('283: con el modo %s, borra lo que ya se leyó', (modo) => {
+    const { narrador, region, escrito } = montar(modo);
+    narrador.narrar('La ce: puntos 1 y 4.', { daLaRespuesta: true });
+    vi.advanceTimersByTime(60 + 500);
+    narrador.retirarRespuesta();
+    expect(escrito().region).toBe('');
+    vi.advanceTimersByTime(3_000);
+    expect(region).toEqual(['La ce: puntos 1 y 4.']);
+  });
+
+  it.each([
+    ['el último mensaje', 'Dispositivo listo.', CONEXION],
+    ['aunque el anterior sí la diera', 'Escriba la a.', {}],
+  ])('298 a 301: si no da la respuesta, se queda: %s', (_caso, texto, opciones) => {
+    const { narrador, escrito } = montar('lector');
+    narrador.narrar('Faltó el punto 4.', ERROR);
+    vi.advanceTimersByTime(1_000);
+    narrador.narrar(texto, opciones);
+    vi.advanceTimersByTime(1_000);
+    narrador.retirarRespuesta();
+    vi.advanceTimersByTime(1_000);
+    expect(escrito().region).toBe(texto);
+  });
+
+  it('289: los números la dan siempre', () => {
+    const { narrador, escrito } = montar('lector');
+    marcar(narrador, [1]);
+    vi.advanceTimersByTime(1_000);
+    expect(escrito().region).toBe('Uno');
+    narrador.retirarRespuesta();
+    expect(escrito().region).toBe('');
+  });
+
+  it('291: lo que todavía no sale no se toca, y se borra con el pedido siguiente', () => {
+    const { narrador, escrito } = montar('lector');
+    narrador.narrar('Faltó el punto 4.', { ...ERROR, esperaMs: 250 });
+    vi.advanceTimersByTime(100);
+    narrador.retirarRespuesta();
+    vi.advanceTimersByTime(5_000);
+    expect(escrito().region).toBe('Faltó el punto 4.');
+    narrador.retirarRespuesta();
+    expect(escrito().region).toBe('');
+  });
+
+  it('292 y 294: borra a los 500 ms de escrito, aunque se pida varias veces', () => {
+    const { narrador, region, escrito } = montar('lector');
+    narrador.narrar('Faltó el punto 4.', ERROR);
+    vi.advanceTimersByTime(60);
+    for (let i = 0; i < 4; i += 1) {
+      narrador.retirarRespuesta();
+      vi.advanceTimersByTime(100);
+    }
+    vi.advanceTimersByTime(99);
+    expect(escrito().region).toBe('Faltó el punto 4.');
+    vi.advanceTimersByTime(1);
+    expect(escrito().region).toBe('');
+    expect(region).toEqual(['Faltó el punto 4.']);
+  });
+
+  it('292: tras un número la espera también es de 500 ms, no la de su lectura', () => {
+    const { narrador, escrito } = montar('lector');
+    marcar(narrador, [1, 2, 3, 4]); // se tarda más de un segundo en leerse
+    vi.advanceTimersByTime(60);
+    narrador.retirarRespuesta();
+    vi.advanceTimersByTime(499);
+    expect(escrito().region).not.toBe('');
+    vi.advanceTimersByTime(1);
+    expect(escrito().region).toBe('');
+  });
+
+  it.each([
+    ['293: una consigna', 'Escriba la ce.', {}],
+    ['293: un aviso de conexión', 'Dispositivo listo.', CONEXION],
+    ['312: el mismo texto', 'Faltó el punto 4.', ERROR],
+  ])('%s cancela el borrado que esperaba y se queda', (_caso, texto, opciones) => {
+    // Hasta el último milisegundo antes del borrado.
+    for (const ms of [0, 100, 440, 499]) {
+      const { narrador, region, escrito } = montar('lector');
+      narrador.narrar('Faltó el punto 4.', ERROR);
+      vi.advanceTimersByTime(60);
+      narrador.retirarRespuesta();
+      vi.advanceTimersByTime(ms);
+      narrador.narrar(texto, opciones);
+      vi.advanceTimersByTime(3_000);
+      expect(escrito().region).toBe(texto);
+      expect(region).toEqual(['Faltó el punto 4.', texto]);
+    }
+  });
+
+  it('293: un número que esperaba sale después del borrado y se queda', () => {
+    const { narrador, region, escrito } = montar('lector');
+    narrador.narrar('Faltó el punto 4.', ERROR);
+    vi.advanceTimersByTime(60);
+    narrador.retirarRespuesta();
+    vi.advanceTimersByTime(100);
+    marcar(narrador, [4]);
+    vi.advanceTimersByTime(3_000);
+    expect(region).toEqual(['Faltó el punto 4.', 'Cuatro']);
+    expect(escrito().region).toBe('Cuatro');
+  });
+
+  it('293: lo que ya esperaba su turno sale igual', () => {
+    const { narrador, region, escrito } = montar('lector');
+    narrador.narrar('Faltó el punto 4.', ERROR);
+    narrador.narrar('Módulo 2.');
+    vi.advanceTimersByTime(60);
+    narrador.retirarRespuesta();
+    vi.advanceTimersByTime(3_000);
+    expect(region).toEqual(['Faltó el punto 4.', 'Módulo 2.']);
+    expect(escrito().region).toBe('Módulo 2.');
+  });
+
+  it('295: con la voz, borra el párrafo si nada suena ni espera', () => {
+    const { narrador, dichas, escrito, empezar, terminar } = montar('voz');
+    narrador.narrar('Faltó el punto 4.', ERROR);
+    empezar();
+    terminar();
+    narrador.retirarRespuesta();
+    expect(escrito().texto).toBe('');
+    expect(dichas).toEqual(['Faltó el punto 4.']);
+  });
+
+  it('297: con la voz, no borra ni corta lo que suena o está por sonar', () => {
+    const { narrador, dichas, escrito, empezar, terminar, callada } = montar('voz');
+    narrador.narrar('Faltó el punto 4.', ERROR);
+    empezar();
+    narrador.retirarRespuesta();
+    narrador.narrar('Escriba la de.');
+    narrador.retirarRespuesta();
+    vi.advanceTimersByTime(3_000);
+    expect(callada()).toBe(false);
+    expect(escrito().texto).toBe('Faltó el punto 4.');
+    terminar();
+    expect(dichas).toEqual(['Faltó el punto 4.', 'Escriba la de.']);
+    narrador.retirarRespuesta();
+    expect(escrito().texto).toBe('Escriba la de.');
+  });
+
+  it('302: con la voz, el aviso de que falló se queda en la región', () => {
+    const { narrador, escrito, fallar } = montar('voz');
+    narrador.narrar('Faltó el punto 4.', ERROR);
+    fallar();
+    vi.advanceTimersByTime(1_000);
+    const { region } = escrito();
+    expect(region).not.toBe('');
+    narrador.retirarRespuesta();
+    vi.advanceTimersByTime(1_000);
+    expect(escrito()).toEqual({ region, texto: '' });
+  });
+
+  it.each(['lector', 'voz'] as const)('311: cambiar al modo %s cancela el borrado', (modo) => {
+    const { narrador, escrito } = montar('lector');
+    narrador.narrar('Faltó el punto 4.', ERROR);
+    vi.advanceTimersByTime(60);
+    narrador.retirarRespuesta();
+    narrador.cambiarModo(modo);
+    // Sin otro mensaje por el medio: el aviso de la voz no pasa por la cola.
+    narrador.avisarPorRegion('Listo.');
+    vi.advanceTimersByTime(3_000);
+    expect(escrito().region).toBe('Listo.');
+  });
+});

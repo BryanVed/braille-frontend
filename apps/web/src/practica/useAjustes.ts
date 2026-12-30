@@ -115,7 +115,8 @@ export function useCambiarAjustes({
     comparacion.confirmacion = texto;
     narrador.retirarConsigna(); // si la invitación ya esperaba, sale otra vez con la confirmación
     if (comparacion.porDecir === null) return; // la letra todavía sube
-    anunciarComparacion(comparacion, comparacion.porDecir, { sobreLaCelda: true });
+    const { texto: pendiente, daLaRespuesta } = comparacion.porDecir;
+    anunciarComparacion(comparacion, pendiente, { sobreLaCelda: true, daLaRespuesta });
   }
 
   /** Las dos casillas rigen de inmediato. Con el lector no se anuncia nada: ya dice cómo quedaron. */
@@ -146,7 +147,8 @@ export function useCambiarAjustes({
     // Con el lector no se confirma: ya dice cómo quedó cada control.
     if (comparacion && modo === 'lector') comparacion.confirmacion = null;
     if (!comparacion?.porDecir) return;
-    anunciarComparacion(comparacion, comparacion.porDecir, { sobreLaCelda: true });
+    const { texto: pendiente, daLaRespuesta } = comparacion.porDecir;
+    anunciarComparacion(comparacion, pendiente, { sobreLaCelda: true, daLaRespuesta });
   }
 
   return { elegirOrientacion, elegirSegundos, elegirNumeros, elegirSonidos, elegirNarracion };

@@ -14,6 +14,7 @@ import {
   escribiendo,
   listaDeLetras,
   ordenes,
+  pasar,
   presionar,
   pulsar,
   soltar,
@@ -181,7 +182,7 @@ describe('RF-35: el visor no muestra la respuesta de la letra que se dicta', () 
       const movidos = ordenes(contexto.falso);
 
       await dictar(contexto.usuario, otra);
-      await pasarVentana();
+      await pasar(1_050); // también un segundo mensaje que esperara su turno
 
       expect(visor()).toEqual({ texto: VACIO, dibujados: '' });
       expect(contexto.anuncios).toEqual(dichos);
@@ -210,7 +211,7 @@ describe('RF-35: el visor no muestra la respuesta de la letra que se dicta', () 
     const dichos = [...anuncios];
     const movidos = ordenes(falso);
     await usuario.click(boton(/^Módulo 2/));
-    await pasarVentana();
+    await pasar(1_050);
     // Solo se oye la entrada al módulo, como siempre, y la celda no se mueve.
     expect(anuncios).toEqual([
       ...dichos,

@@ -85,7 +85,9 @@ export function useRespuesta({
         alResolver: (sono) => {
           if (pedido !== pedidoRef.current) return;
           comparacion.fase = 'lista';
-          comparacion.porDecir = sono ? null : texto;
+          comparacion.porDecir = sono
+            ? null
+            : { texto, daLaRespuesta: opciones.daLaRespuesta ?? false };
         },
       });
     },
@@ -102,7 +104,7 @@ export function useRespuesta({
         () => {
           if (!sigue()) return;
           const texto = guion.invitacionAComparar(letra, origen, orientacionRef.current);
-          anunciarComparacion(comparacion, texto, { sobreLaCelda: true });
+          anunciarComparacion(comparacion, texto, { sobreLaCelda: true, daLaRespuesta: true });
         },
         {
           alFallar: (motivo) => {
@@ -157,7 +159,7 @@ export function useRespuesta({
         return;
       }
       // El resultado no espera a los servos (RNF-02).
-      anunciar(mensaje, resultado);
+      anunciar(mensaje, { ...resultado, daLaRespuesta: true });
       comparacionRef.current = {
         letra: esperado,
         origen,

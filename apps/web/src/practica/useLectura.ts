@@ -93,6 +93,7 @@ export function useLectura({
       const botones = { orientacion: orientacionRef.current, segundos: segundosRef.current };
       anunciarYComoSeguir(guion.presentacion(letra, antes, { ...antes, progreso }, botones), {
         sobreLaCelda: true,
+        daLaRespuesta: true,
         esPresentacion: true,
         // Sin sonar no cuenta: no puede quedar escrito que se abrió la escritura.
         siNoSuena: guion.presentacion(letra, antes, antes, botones),
@@ -137,6 +138,7 @@ export function useLectura({
       anunciar(guion.letraMostrada(objetivo), {
         sobreLaCelda: true,
         sobreElObjetivo: true,
+        daLaRespuesta: true,
         esPresentacion: true,
         alResolver: terminar,
       });
@@ -145,13 +147,13 @@ export function useLectura({
 
   async function levantarSigno(signo: Signo) {
     await moverCelda(signo.mascara, () =>
-      anunciar(guion.signoLevantado(signo), { sobreLaCelda: true }),
+      anunciar(guion.signoLevantado(signo), { sobreLaCelda: true, daLaRespuesta: true }),
     );
   }
 
   async function levantarPunto(punto: number) {
     await moverCelda(bit(punto), () =>
-      anunciar(guion.puntoLevantado(bit(punto)), { sobreLaCelda: true }),
+      anunciar(guion.puntoLevantado(bit(punto)), { sobreLaCelda: true, daLaRespuesta: true }),
     );
   }
 

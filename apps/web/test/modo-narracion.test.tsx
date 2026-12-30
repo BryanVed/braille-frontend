@@ -894,11 +894,13 @@ describe('RF-18: elegir la letra que se dicta', () => {
     await usuario.selectOptions(listaDeLetras(), 'c');
     await confirmar(falso);
     await esperarAnuncio(anuncios, JOTA);
-    // Lo que ya está en la región sigue ahí: con el lector, elegir otra letra no lo borra.
-    await usuario.selectOptions(listaDeLetras(), 'd');
-    await pausa(REPOSO_MS);
-    expect(anuncios).toHaveLength(1);
+    // No se borra sola: se pidió. La borra el cambio de letra siguiente, porque da la respuesta (caso 303).
+    await pausa(500 + REPOSO_MS);
     expect(screen.getByRole('status').textContent).toMatch(JOTA);
+    await usuario.selectOptions(listaDeLetras(), 'd');
+    await pausa(500 + REPOSO_MS);
+    expect(anuncios).toHaveLength(1);
+    expect(screen.getByRole('status').textContent).toBe('');
   });
 });
 
