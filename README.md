@@ -72,7 +72,8 @@ Chrome, Docker en marcha y `braille-backend` junto a este repositorio; usa esa c
 
 Usa los puertos 4273 y 3100, y una base en memoria: puede correr con la API de desarrollo encendida. Solo se usan
 cuentas ficticias, porque lo que se guarda al fallar incluye la contraseña y la cookie. Para tomar la API de otra
-carpeta: `$env:RECORRIDO_API = "C:\ruta\de\otra\carpeta"`.
+carpeta: `$env:RECORRIDO_API = "C:\ruta\de\otra\carpeta"`. Si la ruta es relativa, se cuenta desde la carpeta donde se
+escribe el comando.
 
 ## Probar la demo
 

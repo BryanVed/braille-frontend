@@ -11,8 +11,9 @@ import { guardarCuenta } from './dist/identidad/guardar-cuenta.js';
 import { PrismaService } from './dist/prisma/prisma.service.js';
 
 const configuracion = cargarConfiguracion();
-const { hostname, pathname } = new URL(configuracion.urlBaseDeDatos);
-if (hostname !== 'db' || pathname !== '/braille_recorrido') {
+// La dirección completa, la de `compose.yml`: `pg` prefiere `?host=` y `?port=` a lo que dice el resto.
+const BASE_DEL_RECORRIDO = 'postgresql://braille:braille@db:5432/braille_recorrido';
+if (configuracion.urlBaseDeDatos !== BASE_DEL_RECORRIDO) {
   throw new Error('Esta no es la base del recorrido. No se creó ninguna cuenta.');
 }
 

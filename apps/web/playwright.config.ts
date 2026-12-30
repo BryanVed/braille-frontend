@@ -6,7 +6,10 @@ const SITIO = 'http://localhost:4273';
 /** El recorrido de la entrada con el sitio, la API y PostgreSQL reales (RF-56). */
 export default defineConfig({
   testDir: './recorrido',
-  timeout: 60_000,
+  // Alcanza para que un recorrido dañado agote varias esperas y las informe todas.
+  timeout: 180_000,
+  // Igual que `ESPERA_MS` de la prueba: más que los 15 s que espera el sitio.
+  expect: { timeout: 20_000 },
   workers: 1,
   // Una prueba que falla a ratos no se esconde con un reintento.
   retries: 0,

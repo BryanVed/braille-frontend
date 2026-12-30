@@ -35,6 +35,8 @@ jobs:
     name: Recorrido con el sitio, la API y PostgreSQL
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
     env:
       RECORRIDO_API: ${{ github.workspace }}/braille-backend
     steps:

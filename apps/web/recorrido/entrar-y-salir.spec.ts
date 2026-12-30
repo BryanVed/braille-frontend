@@ -15,7 +15,9 @@ const SESION = 'http://localhost:3000/v1/sesion-acceso';
 const ENTRADA = 'Entrar';
 const PRACTICA = 'Práctica de lectoescritura Braille';
 const SIN_API = 'La API del recorrido no responde. Corra: pnpm --filter @braille/web recorrido:api';
-const ESPERA_MS = 10_000;
+/** Más que los 15 s que espera el sitio (`TIEMPO_MAXIMO_MS`): en un equipo lento, primero decide él. */
+const ESPERA_MS = 20_000;
+const CREAR_CUENTA_MS = 30_000;
 
 interface Cuenta {
   nombre: string;
@@ -23,18 +25,37 @@ interface Cuenta {
   contrasena: string;
 }
 
+async function leerSalud(): Promise<unknown> {
+  const { ipAddress, port } = API_DEL_RECORRIDO;
+  try {
+    const salud = await fetch(`http://${ipAddress}:${port}/v1/salud`, {
+      signal: AbortSignal.timeout(ESPERA_MS),
+    });
+    if (salud.status !== 200) throw new Error(`Respondió con el estado ${salud.status}`);
+    return await salud.json();
+  } catch (causa) {
+    throw new Error(SIN_API, { cause: causa });
+  }
+}
+
 /** Ejecuta `crear-cuenta.mjs` dentro del contenedor de la API. La cuenta solo existe en la memoria de la prueba. */
 function crearCuenta(): Cuenta {
   const ruta = (archivo: string) => fileURLToPath(new URL(archivo, import.meta.url));
-  const { status, stdout, stderr } = spawnSync(
+  const { status, stdout, stderr, error } = spawnSync(
     'docker',
     [
       ...['compose', '-p', 'braille-recorrido', '-f', ruta('compose.yml')],
       ...['exec', '-T', 'api', 'node', '--input-type=module', '-'],
     ],
-    { input: readFileSync(ruta('crear-cuenta.mjs')), encoding: 'utf8' },
+    {
+      input: readFileSync(ruta('crear-cuenta.mjs')),
+      encoding: 'utf8',
+      // Mientras corre, el límite de Playwright no actúa.
+      timeout: CREAR_CUENTA_MS,
+    },
   );
-  expect(status, `No se pudo crear la cuenta ficticia:\n${stderr}`).toBe(0);
+  const motivo = [error?.message, stderr].filter(Boolean).join('\n');
+  expect(status, `No se pudo crear la cuenta ficticia:\n${motivo}`).toBe(0);
   return JSON.parse(stdout) as Cuenta;
 }
 
@@ -61,14 +82,22 @@ test('entrar, recargar, salir y volver atrás', async ({ page, context, browser 
   const barra = page
     .locator('.barra-de-sesion')
     .filter({ has: page.getByRole('button', { name: 'Cerrar sesión' }) });
+  const dispositivo = page.getByRole('region', { name: 'Dispositivo' });
   const cookies = () => context.cookies('http://localhost:3000');
+
+  /** El título y la barra se dibujan aparte de la práctica: también se mira una de sus secciones. */
+  const verLaPractica = async (nombre: string) => {
+    await expect(titulo).toHaveText(PRACTICA);
+    await expect(dispositivo, 'No se ve la práctica').toBeVisible();
+    await expect(
+      barra.getByText(nombre, { exact: true }),
+      'No se ve el nombre en la barra',
+    ).toBeVisible();
+  };
 
   const cuenta =
     await test.step('268: la API y su base responden, y se crea la cuenta', async () => {
-      const { ipAddress, port } = API_DEL_RECORRIDO;
-      const salud = await fetch(`http://${ipAddress}:${port}/v1/salud`).catch(() => null);
-      expect(salud, SIN_API).not.toBeNull();
-      expect(await salud?.json()).toMatchObject({ estado: 'ok', baseDeDatos: 'ok' });
+      expect(await leerSalud(), SIN_API).toMatchObject({ estado: 'ok', baseDeDatos: 'ok' });
       return crearCuenta();
     });
 
@@ -96,7 +125,7 @@ test('entrar, recargar, salir y volver atrás', async ({ page, context, browser 
       page.getByRole('button', { name: 'Intentar otra vez' }),
       'El sitio no entendió la respuesta de la API',
     ).toHaveCount(0);
-    await expect(page.getByRole('region', { name: 'Dispositivo' })).toHaveCount(0);
+    await expect(dispositivo).toHaveCount(0);
   });
 
   await test.step('270: entrar abre la práctica y Chrome guarda la cookie', async () => {
@@ -106,8 +135,7 @@ test('entrar, recargar, salir y volver atrás', async ({ page, context, browser 
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
     expect((await entrada)?.status()).toBe(201);
 
-    await expect(titulo).toHaveText(PRACTICA);
-    await expect(barra).toContainText(cuenta.nombre);
+    await verLaPractica(cuenta.nombre);
     await expect(page).toHaveURL('/');
     expect(await cookies(), 'Chrome no guardó la cookie de la sesión').toMatchObject([
       {
@@ -127,24 +155,23 @@ test('entrar, recargar, salir y volver atrás', async ({ page, context, browser 
     const consulta = respuestaDeSesion(page, 'GET');
     await page.reload();
     expect((await consulta)?.status(), 'La sesión se perdió al recargar').toBe(200);
-    await expect(titulo).toHaveText(PRACTICA);
-    await expect(barra).toContainText(cuenta.nombre);
+    await verLaPractica(cuenta.nombre);
   });
 
   // Entrar y salir reemplazan la dirección: sin este otro documento, «Atrás» dejaría el sitio.
   await test.step('272: salir cierra la sesión y Chrome borra la cookie', async () => {
     await page.goto('/entrar');
     await expect(page).toHaveURL('/');
-    await expect(barra).toContainText(cuenta.nombre);
+    await verLaPractica(cuenta.nombre);
 
     const salida = respuestaDeSesion(page, 'DELETE');
     await page.getByRole('button', { name: 'Cerrar sesión' }).click();
     // `soft`: aunque algo falle, el 273 dice si «Atrás» muestra la sesión.
-    expect.soft((await salida)?.status(), 'La API no confirmó la salida').toBe(204);
     await expect.soft(titulo).toHaveText(ENTRADA);
     await expect
       .soft(page.getByRole('status'))
       .toHaveText(`Se cerró la sesión de ${cuenta.nombre} en este navegador.`);
+    expect.soft((await salida)?.status(), 'La API no confirmó la salida').toBe(204);
     expect.soft(await cookies(), 'La cookie sigue en Chrome').toEqual([]);
   });
 
@@ -155,9 +182,12 @@ test('entrar, recargar, salir y volver atrás', async ({ page, context, browser 
       () => performance.getEntriesByType('navigation').map((n) => n.toJSON().type as string)[0],
     );
     expect(llegada, '«Atrás» no cargó otro documento').toBe('back_forward');
-    expect((await consulta)?.status(), '«Atrás» recuperó la sesión').toBe(401);
-    await expect(titulo).toHaveText(ENTRADA);
-    await expect(page.getByText(cuenta.nombre)).toHaveCount(0);
+    expect.soft((await consulta)?.status(), '«Atrás» recuperó la sesión').toBe(401);
+    // Antes que el nombre: mientras el sitio consulta, el nombre tampoco está.
+    await expect.soft(titulo, '«Atrás» no pide entrar').toHaveText(ENTRADA);
+    await expect
+      .soft(page.getByText(cuenta.nombre), '«Atrás» muestra el nombre de quien salió')
+      .toHaveCount(0);
   });
 
   await test.step('274: sin errores, y siempre con la API del recorrido', async () => {
