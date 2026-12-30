@@ -220,6 +220,7 @@ export function Practica({
    * pista (RF-35, caso 267). Por lo mismo se borra el último mensaje escrito, si da la respuesta (caso 283).
    */
   function dictarLetra(id: string) {
+    if (id === ejercicioRef.current.objetivo.id) return; // no se eligió otra: nada cambia (caso 304)
     comparacionRef.current = null;
     dejarLetra();
     setUltimoAcorde(null);

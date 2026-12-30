@@ -1,7 +1,7 @@
 // RF-35 y RF-18: al elegir otra letra para escribir, se borra el último mensaje escrito si da la respuesta.
 // Los números son los de los casos aprobados. Qué cancela un borrado en espera, al milisegundo, se comprueba
 // en `narrador.test.tsx`.
-import { cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FirmwareFalso } from '@braille/device/pruebas';
@@ -407,6 +407,20 @@ describe('RF-35 y RF-18: con la voz del sitio', () => {
     expect(parrafo()).toBe('');
     expect(region()).toBe(FALLO_LA_VOZ);
   });
+
+  it('304: al elegir otra vez la misma letra, el texto se queda y la instrucción no se repite', async () => {
+    const { sintesis } = await escribiendoConVoz();
+    sintesis.terminaSola = true;
+    elegir('c');
+    await pedir(MOSTRAR);
+    expect(parrafo()).toBe(LA_CE);
+    sintesis.pedidas.length = 0;
+    elegir('c');
+    await pasar(LEIDO_MS);
+    expect(listaDeLetras().value).toBe('c');
+    expect(parrafo()).toBe(LA_CE);
+    expect(sintesis.pedidas).toEqual([]);
+  });
 });
 
 describe('RF-18: con el lector, lo que no da la respuesta se queda', () => {
@@ -549,12 +563,11 @@ describe('RF-18: con el lector, lo que no da la respuesta se queda', () => {
     expect(region()).toBe(LA_CE);
   });
 
-  // Con un clic y no con `selectOptions`, que dispara `change` aunque la opción ya esté elegida. Los
-  // navegadores no lo hacen.
-  it('304: elegir otra vez la misma letra tampoco', async () => {
-    const { usuario, anuncios } = await mostrarLaCe();
-    await usuario.click(listaDeLetras());
-    await usuario.click(within(listaDeLetras()).getByRole('option', { name: 'c' }));
+  // `elegir` dispara `change` aunque la opción ya esté elegida. Chrome y Edge no lo hacen; así se prueba
+  // que tampoco cambia nada con un navegador o una tecnología de apoyo que sí lo haga.
+  it('304: elegir otra vez la misma letra no borra ni anuncia nada', async () => {
+    const { anuncios } = await mostrarLaCe();
+    elegir('c');
     await pasar(LEIDO_MS);
     expect(listaDeLetras().value).toBe('c');
     expect(region()).toBe(LA_CE);

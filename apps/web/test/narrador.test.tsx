@@ -1217,6 +1217,29 @@ describe('RF-35 y RF-18: borrar lo escrito si da la respuesta', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it.each([
+    ['lector', 'retirarInvitacion'],
+    ['lector', 'callar'],
+    ['voz', 'retirarInvitacion'],
+    ['voz', 'callar'],
+  ] as const)(
+    'RF-35: con el modo %s, una invitación ya borrada no se borra otra vez con %s',
+    (modo, quitar) => {
+      const { narrador, escrito, empezar, terminar } = montar(modo);
+      narrador.narrar('Toque la celda.', { sobreLaCelda: true, daLaRespuesta: true });
+      if (modo === 'voz') {
+        empezar();
+        terminar();
+      }
+      vi.advanceTimersByTime(1_000);
+      narrador.retirarRespuesta();
+      const borrado = escrito();
+      expect(borrado).toEqual({ region: '', texto: '' });
+      narrador[quitar]();
+      expect(escrito()).toBe(borrado); // el mismo objeto: no se volvió a escribir
+    },
+  );
+
   it('302: con la voz, el aviso de que falló se queda en la región', () => {
     const { narrador, escrito, fallar } = montar('voz');
     narrador.narrar('Faltó el punto 4.', ERROR);

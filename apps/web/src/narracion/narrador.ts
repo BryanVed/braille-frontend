@@ -452,6 +452,7 @@ export class Narrador {
   }
 
   private borrarRespuesta(cambio: Partial<Escrito>): void {
+    this.escritoSobreLaCelda = false;
     this.anotarRespuesta(false);
     this.escribir(cambio);
   }
