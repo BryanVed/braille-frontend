@@ -1,7 +1,7 @@
 // RF-35 y RF-18: al elegir otra letra para escribir, se borra el último mensaje escrito si da la respuesta.
 // Los números son los de los casos aprobados. Qué cancela un borrado en espera, al milisegundo, se comprueba
 // en `narrador.test.tsx`.
-import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FirmwareFalso } from '@braille/device/pruebas';
@@ -30,6 +30,7 @@ import {
 import { PRESENTAR, SIGUIENTE, boton, cerrarLetra, escribir } from './ayudas-modulo';
 import { escribiendoAna, vencer } from './ayudas-sesion';
 import { instalarAudio } from './audio-falso';
+import { SintesisFalsa, instalarSintesis } from './sintesis-falsa';
 import { FALLO_LA_VOZ, SESION_CERRADA } from '../src/narracion/guion';
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -371,6 +372,28 @@ describe('RF-35 y RF-18: con la voz del sitio', () => {
     expect(parrafo()).toBe('Escriba la de.');
   });
 
+  it('297: si la placa se reinicia mientras suena, el error se borra', async () => {
+    const { falso, sintesis } = await equivocarse(await escribiendoConVoz());
+    elegir('c');
+    await pasar(300);
+    expect(sintesis.sonando).toBe(ERROR);
+    await empezarAReiniciar(falso);
+
+    expect(sintesis.sonando).toBe('');
+    expect(parrafo()).toBe('');
+    await terminarDeReiniciar(falso);
+    expect(sintesis.pedidas).toEqual([ERROR, 'Dispositivo listo. Escriba la ce.']);
+    expect(parrafo()).toBe('Dispositivo listo. Escriba la ce.');
+  });
+
+  it('295: si se reinicia mientras suena y no se eligió otra letra, el error se queda', async () => {
+    const { falso, sintesis } = await equivocarse(await escribiendoConVoz());
+    expect(sintesis.sonando).toBe(ERROR);
+    await empezarAReiniciar(falso);
+    expect(sintesis.sonando).toBe('');
+    expect(parrafo()).toBe(ERROR);
+  });
+
   it('302: el aviso de que la voz falló se queda en la región', async () => {
     const { falso, sintesis } = await equivocarse(await escribiendoConVoz());
     sintesis.fallar();
@@ -525,6 +548,18 @@ describe('RF-18: con el lector, lo que no da la respuesta se queda', () => {
     expect(listaDeLetras().value).toBe('c');
     expect(region()).toBe(LA_CE);
   });
+
+  // Con un clic y no con `selectOptions`, que dispara `change` aunque la opción ya esté elegida. Los
+  // navegadores no lo hacen.
+  it('304: elegir otra vez la misma letra tampoco', async () => {
+    const { usuario, anuncios } = await mostrarLaCe();
+    await usuario.click(listaDeLetras());
+    await usuario.click(within(listaDeLetras()).getByRole('option', { name: 'c' }));
+    await pasar(LEIDO_MS);
+    expect(listaDeLetras().value).toBe('c');
+    expect(region()).toBe(LA_CE);
+    expect(anuncios).toEqual([LA_CE]);
+  });
 });
 
 describe('RF-18: los otros controles reemplazan el mensaje', () => {
@@ -664,6 +699,22 @@ describe('RNF-01: borrar no hace nada más', () => {
     elegir('c');
     await pasar(LEIDO_MS);
     expect(parrafo()).toBe('Escriba la ce.');
+  });
+
+  it('311: al pasar a la voz con un borrado en espera, lo nuevo se queda', async () => {
+    await conElErrorReciente(async () => {
+      const sintesis = new SintesisFalsa();
+      instalarSintesis(sintesis);
+      elegir('c');
+      fireEvent.click(boton('Usar la voz del sitio'));
+      await adelantar(0);
+      expect(sintesis.sonando).toMatch(/^La voz del sitio está activa\./);
+      sintesis.fallar(); // el aviso sale por la región, que es lo que iba a borrarse
+      await pasar(2 * LEIDO_MS);
+      expect(region()).toBe(FALLO_LA_VOZ);
+      expect(parrafo()).not.toBe('');
+      expect(document.body.textContent).not.toContain(ERROR);
+    });
   });
 
   it('311: con un borrado en espera, la confirmación del modo nuevo se queda', async () => {

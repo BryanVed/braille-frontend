@@ -1107,6 +1107,116 @@ describe('RF-35 y RF-18: borrar lo escrito si da la respuesta', () => {
     expect(escrito().texto).toBe('Escriba la de.');
   });
 
+  /** El error suena, se eligió otra letra y su instrucción espera. */
+  function conLaInstruccionEnEspera(instruccion: string, opciones = {}) {
+    const todo = montar('voz');
+    todo.narrador.narrar('Faltó el punto 4.', ERROR);
+    todo.empezar();
+    todo.narrador.narrar(instruccion, opciones);
+    todo.narrador.retirarRespuesta();
+    expect(todo.escrito().texto).toBe('Faltó el punto 4.');
+    return todo;
+  }
+
+  it('297: con la voz, si se calla después de elegir otra letra, se borra', () => {
+    const { narrador, dichas, escrito } = conLaInstruccionEnEspera('Escriba la de.');
+    narrador.callar();
+    expect(escrito().texto).toBe('');
+    vi.advanceTimersByTime(3_000);
+    expect(escrito().texto).toBe('');
+    expect(dichas).toEqual(['Faltó el punto 4.']);
+  });
+
+  it.each([
+    ['a su tono', { esperaMs: 250 }],
+    ['a un aviso de conexión', {}],
+  ])('297: también si el error esperaba %s cuando se eligió la letra', (caso, opciones) => {
+    const { narrador, escrito, empezar, terminar } = montar('voz');
+    if (caso === 'a un aviso de conexión') narrador.narrar('Dispositivo listo.', CONEXION);
+    narrador.narrar('Faltó el punto 4.', { ...ERROR, ...opciones });
+    narrador.narrar('Escriba la de.');
+    narrador.retirarRespuesta();
+    if (caso === 'a un aviso de conexión') terminar();
+    vi.advanceTimersByTime(250);
+    empezar();
+    expect(escrito().texto).toBe('Faltó el punto 4.');
+    narrador.callar();
+    expect(escrito().texto).toBe('');
+  });
+
+  it('297: también si se calla mientras un resultado nuevo espera a su tono', () => {
+    const { narrador, escrito } = conLaInstruccionEnEspera('Escriba la de.');
+    narrador.narrar('Correcto: la de.', { ...RESULTADO, esperaMs: 250 });
+    vi.advanceTimersByTime(100);
+    narrador.callar();
+    expect(escrito().texto).toBe('');
+  });
+
+  it('295: si se calla sin elegir otra letra, se queda', () => {
+    const { narrador, escrito, empezar } = montar('voz');
+    narrador.narrar('Faltó el punto 4.', ERROR);
+    empezar();
+    narrador.callar();
+    expect(escrito().texto).toBe('Faltó el punto 4.');
+  });
+
+  it('295: haber elegido otra letra no vale para el error siguiente', () => {
+    const { narrador, escrito, empezar } = conLaInstruccionEnEspera('Escriba la de.');
+    narrador.narrar('Faltó el punto 5.', ERROR);
+    empezar();
+    narrador.callar();
+    expect(escrito().texto).toBe('Faltó el punto 5.');
+  });
+
+  it.each([
+    ['retirar', {}, (n: Narrador) => n.retirar('Lo que sigue.')],
+    ['retirarConsigna', { sobreElObjetivo: true }, (n: Narrador) => n.retirarConsigna()],
+    ['retirarInvitacion', { sobreLaCelda: true }, (n: Narrador) => n.retirarInvitacion()],
+  ])('297: si %s quita lo que iba a reemplazarlo, se borra al terminar', (_c, opciones, quitar) => {
+    const { narrador, dichas, escrito, terminar } = conLaInstruccionEnEspera(
+      'Lo que sigue.',
+      opciones,
+    );
+    quitar(narrador);
+    expect(escrito().texto).toBe('Faltó el punto 4.'); // todavía suena
+    terminar();
+    expect(escrito().texto).toBe('');
+    expect(dichas).toEqual(['Faltó el punto 4.']);
+  });
+
+  it('297: si la voz falla, la instrucción nueva lo reemplaza aunque tampoco suene', () => {
+    const { escrito, fallar } = conLaInstruccionEnEspera('Escriba la de.');
+    fallar();
+    expect(escrito().texto).toBe('Escriba la de.');
+    fallar();
+    expect(escrito().texto).toBe('Escriba la de.');
+  });
+
+  it('302: al callar la voz, el aviso de que falló se queda en la región', () => {
+    const { narrador, escrito, fallar } = montar('voz');
+    narrador.narrar('Escriba la a.');
+    fallar();
+    vi.advanceTimersByTime(1_000);
+    const { region } = escrito();
+    expect(region).not.toBe('');
+    narrador.narrar('Faltó el punto 4.', ERROR); // todavía no empieza a sonar
+    narrador.narrar('Escriba la de.');
+    narrador.retirarRespuesta();
+    narrador.callar();
+    vi.advanceTimersByTime(1_000);
+    expect(escrito()).toEqual({ region, texto: '' });
+  });
+
+  it('RF-04: retirar la invitación cancela el borrado que esperaba', () => {
+    const { narrador, escrito } = montar('lector');
+    narrador.narrar('Toque la celda.', { sobreLaCelda: true, daLaRespuesta: true });
+    vi.advanceTimersByTime(60);
+    narrador.retirarRespuesta();
+    narrador.retirarInvitacion();
+    expect(escrito().region).toBe('');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('302: con la voz, el aviso de que falló se queda en la región', () => {
     const { narrador, escrito, fallar } = montar('voz');
     narrador.narrar('Faltó el punto 4.', ERROR);
