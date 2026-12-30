@@ -1,7 +1,11 @@
+import type { Punto } from './celda';
 import type { Modulo } from './modulos';
 import type { Signo } from './tabla';
 
-/** Ids de las letras de un módulo que ya se presentaron y de las que ya tienen un acierto. */
+/**
+ * Ids de las letras de un módulo que ya se presentaron y de las que ya tienen un acierto. En el módulo
+ * 0, `acertados` son los puntos del dictado, por su número.
+ */
 interface ProgresoModulo {
   readonly presentados: ReadonlySet<string>;
   readonly acertados: ReadonlySet<string>;
@@ -32,16 +36,24 @@ export function pendientesDeEscribir(progreso: Progreso, modulo: Modulo): Signo[
   return letrasDeModulo(modulo).filter((s) => !acertados.has(s.id));
 }
 
+/** Puntos del módulo 0 sin ningún acierto en el dictado, del 1 al 6. Los demás módulos no tienen puntos. */
+export function pendientesDeDictar(progreso: Progreso, modulo: Modulo): Punto[] {
+  if (modulo.tipo !== 'cajetin') return [];
+  const { acertados } = progresoDe(progreso, modulo);
+  return modulo.puntos.filter((punto) => !acertados.has(String(punto)));
+}
+
 /** La escritura se habilita cuando se presentaron todas las letras del módulo. */
 export function escrituraHabilitada(progreso: Progreso, modulo: Modulo): boolean {
   return modulo.tipo === 'nucleo' && pendientesDePresentar(progreso, modulo).length === 0;
 }
 
 /**
- * El módulo se aprueba con las dos fases completas: todas las letras presentadas y al menos un
- * acierto en cada una. El módulo 0 tiene su propia regla y todavía no se puede aprobar (RF-44).
+ * Un módulo de letras se aprueba con las dos fases completas: todas las letras presentadas y al menos
+ * un acierto en cada una. El módulo 0, con un acierto en cada punto dictado (RF-44, RN-31).
  */
 export function moduloAprobado(progreso: Progreso, modulo: Modulo): boolean {
+  if (modulo.tipo === 'cajetin') return pendientesDeDictar(progreso, modulo).length === 0;
   return (
     escrituraHabilitada(progreso, modulo) && pendientesDeEscribir(progreso, modulo).length === 0
   );
@@ -81,5 +93,15 @@ export function registrarAcierto(progreso: Progreso, modulo: Modulo, signo: Sign
   return new Map(progreso).set(modulo.numero, {
     ...actual,
     acertados: new Set(actual.acertados).add(signo.id),
+  });
+}
+
+/** Cuenta un acierto en el dictado de puntos. Buscar el punto no cuenta para aprobar (RN-31). */
+export function registrarPuntoDictado(progreso: Progreso, modulo: Modulo, punto: Punto): Progreso {
+  if (modulo.tipo !== 'cajetin') return progreso;
+  const actual = progresoDe(progreso, modulo);
+  return new Map(progreso).set(modulo.numero, {
+    ...actual,
+    acertados: new Set(actual.acertados).add(String(punto)),
   });
 }

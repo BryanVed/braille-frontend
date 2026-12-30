@@ -7,3 +7,17 @@ export * from './evaluacion';
 export * from './orientacion';
 export * from './letra-por-puntos';
 export * from './presentacion';
+export * from './respuesta-por-grupo';
+export * from './orden-de-puntos';
+export * from './cajetin';
+export type {
+  AccionDeControl,
+  EstadoCajetin,
+  InvitacionABuscar,
+  MensajeCajetin,
+  MomentoCajetin,
+  OfertaCajetin,
+  OpcionDeOferta,
+  OrdenesDelCajetin,
+  PasoCajetin,
+} from './cajetin-estado';

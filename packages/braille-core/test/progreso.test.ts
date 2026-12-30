@@ -8,18 +8,21 @@ import {
   letrasDeModulo,
   moduloAbierto,
   moduloAprobado,
+  pendientesDeDictar,
   pendientesDeEscribir,
   pendientesDePresentar,
   registrarAcierto,
   registrarPresentacion,
+  registrarPuntoDictado,
   signoPorId,
   type Modulo,
   type Progreso,
+  type Punto,
   type Signo,
 } from '../src';
 
 const [M0, M1, M2, M3] = MODULOS as readonly [Modulo, Modulo, Modulo, Modulo];
-/** Mientras RF-44 no exista, el módulo 0 no se puede practicar. */
+/** Módulos que se bloquean entre sí. Por ahora, sin el 0: el 1 está abierto sin aprobarlo (F8, P52). */
 const SIN_MODULO_0 = [M1, M2, M3];
 
 const ids = (signos: readonly Signo[]) => signos.map((s) => s.id).join('');
@@ -141,7 +144,10 @@ describe('bloque 2 del módulo 3 (RF-48)', () => {
   });
 });
 
-describe('módulo 0 sin contenido todavía (RF-48, RF-44)', () => {
+describe('módulo 0 (RF-48, RF-44)', () => {
+  const dictar = (progreso: Progreso, puntos: readonly Punto[]) =>
+    puntos.reduce((p, punto) => registrarPuntoDictado(p, M0, punto), progreso);
+
   it('C14: fuera de los disponibles, el 1 está abierto y el 0 no figura como aprobado', () => {
     expect(moduloAbierto(PROGRESO_INICIAL, M1, SIN_MODULO_0)).toBe(true);
     expect(moduloAbierto(PROGRESO_INICIAL, M0, SIN_MODULO_0)).toBe(false);
@@ -151,6 +157,28 @@ describe('módulo 0 sin contenido todavía (RF-48, RF-44)', () => {
   it('C15: cuando esté disponible, el 1 queda cerrado hasta aprobar el 0', () => {
     expect(moduloAbierto(PROGRESO_INICIAL, M0, MODULOS)).toBe(true);
     expect(moduloAbierto(PROGRESO_INICIAL, M1, MODULOS)).toBe(false);
+    expect(moduloAbierto(dictar(PROGRESO_INICIAL, [5, 2, 6, 1, 4]), M1, MODULOS)).toBe(false);
+    expect(moduloAbierto(dictar(PROGRESO_INICIAL, [5, 2, 6, 1, 4, 3]), M1, MODULOS)).toBe(true);
+  });
+
+  it('380: se aprueba con un acierto en cada uno de los seis puntos dictados', () => {
+    const cinco = dictar(PROGRESO_INICIAL, [5, 2, 6, 1, 4, 4]);
+    expect(moduloAprobado(cinco, M0)).toBe(false);
+    expect(pendientesDeDictar(cinco, M0)).toEqual([3]);
+
+    const seis = dictar(cinco, [3]);
+    expect(moduloAprobado(seis, M0)).toBe(true);
+    expect(pendientesDeDictar(seis, M0)).toEqual([]);
+    expect(moduloAprobado(dictar(seis, [1]), M0)).toBe(true);
+  });
+
+  it('380: registrar no modifica el progreso anterior ni el de los módulos de letras', () => {
+    const conLetra = presentar(PROGRESO_INICIAL, M1, 'a');
+    const progreso = dictar(conLetra, [1]);
+    expect(pendientesDeDictar(conLetra, M0)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(ids(pendientesDePresentar(progreso, M1))).toBe('bcdefghij');
+    expect(registrarPuntoDictado(conLetra, M1, 1)).toBe(conLetra);
+    expect(pendientesDeDictar(conLetra, M1)).toEqual([]);
   });
 
   it('el módulo 0 no tiene letras y no abre ninguna escritura', () => {

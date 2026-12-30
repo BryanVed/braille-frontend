@@ -92,6 +92,10 @@ anterior fallara: su `ack` llega cuando termine (§ 5, Confirmación lenta).
 
 ### Escritura (responder un ejercicio)
 
+Los pasos valen para las letras. En los ejercicios del módulo 0 cambian tres cosas: el `chord` cierra la
+respuesta (paso 4), no se dice el número de cada punto al presionar (paso 3) y la comparación tras un
+error no sigue los pasos 6 a 8, sino sus propias reglas (RF-44, ADR-0028). Los mensajes son los mismos.
+
 1. La persona presiona una o varias teclas de puntos.
 2. Cada vez que se presiona una tecla (con antirrebote de ~25 ms por tecla), el firmware toma como
    acorde las teclas que están presionadas en ese momento. Soltarlas una por una no las quita del
@@ -104,7 +108,9 @@ anterior fallara: su `ack` llega cuando termine (§ 5, Confirmación lenta).
    ADR-0019 y ADR-0025), y se dice el número del punto (RF-50). Un punto que solo llega en `m`, aquí o en
    `chord`, se dice sin clic.
 4. Cuando **todas** las teclas de puntos están sueltas, firmware → `chord` con ese acorde (sin
-   `press` final). No es la respuesta completa: con él empieza la cuenta.
+   `press` final). Al escribir letras no es la respuesta completa: con él empieza la cuenta. En los
+   ejercicios del módulo 0 sí cierra la respuesta, que es la misma unión del paso 5, sin cuenta
+   (ADR-0028).
 5. La app traduce los botones a puntos según la orientación y los suma: los puntos de la letra son la
    unión de `press.p`, `press.m` y `chord.m` (RF-11, ADR-0019). Así, un `press` perdido se recupera con
    el `m` siguiente. Si pasa el tiempo elegido (de 1 a 30 s; 3 s al empezar, RF-10) sin otra tecla, la
@@ -213,3 +219,4 @@ primer envío (ADR-0019):
 | 2026-12-27 | 1 (borrador) | Tras un error la app levanta la letra correcta y no lo escrito, y baja la celda al empezar a escribir (RF-16). Los mensajes no cambian                                                  |
 | 2026-12-28 | 1 (borrador) | La app reconoce cada pulsación comparando `press.p` y la confirma con un clic, que comparten las casi simultáneas (RF-36, ADR-0025). Los mensajes no cambian                            |
 | 2026-12-28 | 1 (borrador) | La app dice el número de cada punto que se marca, también el que se recupera de `m` (RF-50). Los mensajes no cambian                                                                    |
+| 2026-12-30 | 1 (borrador) | Módulo 0: el `chord` cierra la respuesta; decir los números y comparar tras un error son pasos de las letras (RF-44, ADR-0028). Los mensajes no cambian                                 |
