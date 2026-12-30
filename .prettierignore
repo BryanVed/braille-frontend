@@ -1,5 +1,7 @@
 pnpm-lock.yaml
 dist
 coverage
+test-results
+playwright-report
 .turbo
 firmware/.pio

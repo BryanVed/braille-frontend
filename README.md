@@ -25,7 +25,7 @@ braille-frontend/
 ├─ firmware/                Firmware PlatformIO del ESP32: cableado y pruebas en su README
 ├─ docs/PROTOCOLO.md        Contrato de comunicación: la fuente de verdad
 ├─ docs/PRUEBAS-NVDA.md     Protocolo de pruebas manuales con NVDA y su registro
-└─ .github/workflows/ci.yml Lint, tipos, pruebas y build en cada PR
+└─ .github/workflows/ci.yml Lint, tipos, pruebas, build y recorrido en cada PR
 ```
 
 Dependencias entre paquetes: `web → device → protocol` y `web → braille-core`. Ni `protocol` ni
@@ -58,6 +58,22 @@ Dependencias entre paquetes: `web → device → protocol` y `web → braille-co
 | `pnpm format`    | Formatea con Prettier                                           |
 
 Para un solo paquete: `pnpm --filter @braille/core test`.
+
+### Recorrido de la entrada
+
+Playwright entra, recarga, sale y vuelve atrás con el build del sitio, la API y PostgreSQL reales. Necesita Google
+Chrome, Docker en marcha y `braille-backend` junto a este repositorio; usa esa carpeta tal como esté.
+
+| Comando                                       | Qué hace                                                            |
+| --------------------------------------------- | ------------------------------------------------------------------- |
+| `pnpm --filter @braille/web recorrido:api`    | Construye y levanta la API y la base (la primera vez tarda minutos) |
+| `pnpm --filter @braille/web recorrido`        | Hace el build y corre la prueba                                     |
+| `pnpm --filter @braille/web recorrido:apagar` | Detiene la API y la base; no borra nada                             |
+
+Usa los puertos 4273 y 3100, y una base en memoria: puede correr con la API de desarrollo encendida. Solo se usan
+cuentas ficticias, porque lo que se guarda al fallar incluye la contraseña y la cookie. Para tomar la API de otra
+carpeta: `$env:RECORRIDO_API = "C:\ruta\de\otra\carpeta"`. Si la ruta es relativa, se cuenta desde la carpeta donde se
+escribe el comando.
 
 ## Probar la demo
 
@@ -118,6 +134,6 @@ Para validar un signo:
 - [ ] Ejecutar `docs/PRUEBAS-NVDA.md` con NVDA y registrar los resultados.
 - [ ] Antes de las pruebas con usuarios, repetir los casos clave con JAWS (sección 5 de la guía).
 - [ ] Completar y validar la tabla de signos con los tiflólogos.
-- [ ] Ampliar las pruebas de interfaz (hoy solo la conexión, RF-01) y sumar Playwright en CI.
+- [ ] Ampliar las pruebas de interfaz y sumar a Playwright los recorridos de la práctica (hoy solo la entrada, RF-56).
 - [ ] Interfaz final con React Aria y la identidad visual definida en la ideación.
 - [ ] Cliente del backend generado desde su contrato OpenAPI y sincronización sin conexión.
