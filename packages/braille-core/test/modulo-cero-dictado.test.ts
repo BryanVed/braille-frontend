@@ -272,6 +272,80 @@ describe('tres errores en el dictado', () => {
   });
 });
 
+describe('369 y 374: cada falla al bajar se avisa una sola vez', () => {
+  /** Falla el 4 y la celda no confirma que bajó. */
+  const sinBajar = () =>
+    enParte
+      .dictado()
+      .pulsar('1')
+      .ack()
+      .pulsar('1')
+      .falla()
+      .espero([NO_BAJO, dictar(4)]);
+  /** Deja el punto y la celda no confirma que bajó. */
+  const dejarSinBajar = (p: PracticaCajetin) => {
+    veces(2, () => dictarMal(p));
+    return p.pulsar('456').ack().siguiente().confirmar().falla();
+  };
+
+  it('si ya se avisó, el repaso no lo repite', () => {
+    const p = dictarBien(sinBajar(), ...DICTADO);
+    p.confirmar().espero([dictar(4)]);
+    // Otra orden que falla se avisa otra vez.
+    p.pulsar('1')
+      .ack()
+      .pulsar('1')
+      .falla()
+      .espero([NO_BAJO, dictar(4)]);
+  });
+
+  it('si ya se avisó, tampoco lo repiten otra vuelta ni el repaso que le sigue', () => {
+    const p = dictarBien(dejar(enParte.dictado()), 1, 3, 6, 2, 5);
+    dejarSinBajar(p).espero([NO_BAJO, faltan(4), opcion(1, 'otraVuelta')]);
+    p.confirmar().espero([dictar(4)]);
+    p.pulsar('4').espero([acierto(4), APROBADO, porRepasar(4), opcion(1, 'repasar')]);
+    p.confirmar().espero([dictar(4)]);
+  });
+
+  it('si falló mientras se oía la oferta, se avisa con la consigna, una vez', () => {
+    const p = aprobadoConFallados().menu().ack().volver().falla().nada();
+    p.confirmar().espero([NO_BAJO, dictar(4)]);
+    p.pulsar('4').pulsar('1').ack().pulsar('1').ack();
+    p.pulsar('3').espero([acierto(3), REPASO_TERMINADO, IR_AL_1]);
+  });
+});
+
+describe('Menú y seguir con la orden en camino (408, 424 y 462)', () => {
+  it('al mostrar el punto para comparar no manda otra', () => {
+    const p = enParte.dictado().pulsar('1').menu().confirmar().nada();
+    p.ack().espero([comparar(4)]);
+    const q = enParte.dictado().pulsar('1').menu().confirmar().nada();
+    q.falla().espero([noPudoMostrar(4)]);
+  });
+
+  it('al bajar para dictar otra vez, tampoco', () => {
+    const bajando = () => enParte.dictado().pulsar('1').ack().pulsar('1').menu().confirmar().nada();
+    bajando()
+      .ack()
+      .espero([dictar(4)]);
+    bajando()
+      .falla()
+      .espero([NO_BAJO, dictar(4)]);
+  });
+
+  it('456 y 459: ni al bajar en el descanso o en la explicación, que se repiten de una vez', () => {
+    const p = enParte.buscar();
+    for (const punto of [5, 2, 6, 1, 4]) p.pulsar(String(punto)).espera().ack();
+    p.pulsar('3').espera().menu().confirmar();
+    p.espero([{ tipo: 'descanso' }]);
+    p.confirmar().menu().confirmar().espero([EXPLICACION], null, true);
+    p.espera()
+      .nada()
+      .ack()
+      .espero([dictar(4)]);
+  });
+});
+
 describe('las vueltas', () => {
   it('379: con pendientes, la segunda vuelta empieza sola y solo con ellos', () => {
     const p = dejar(enParte.dictado()).pulsar('1');

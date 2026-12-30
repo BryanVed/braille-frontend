@@ -161,6 +161,12 @@ describe('363: en la vuelta final queda el punto que ya está arriba', () => {
     quedaElMismo().espera().menu().falla().nada().confirmar().espero([], '3');
   });
 
+  it('408 y 424: Menú y seguir mientras lo levanta otra vez no manda otra orden', () => {
+    const p = quedaElMismo().espera().ack().menu().confirmar().nada();
+    expect(p.ordenes.slice(-3)).toEqual([m('3'), 0, m('3')]);
+    p.ack().espero([vueltaFinal(1)]);
+  });
+
   it('la pausa ya baja la celda: al volver solo falta levantarlo', () => {
     for (const p of [quedaElMismo(), quedaElMismo().espera()]) {
       p.menu().siguiente().confirmar().volver().espero([], '3');
@@ -454,6 +460,22 @@ describe('la respuesta', () => {
     });
   });
 
+  it('408 y 424: Menú y seguir antes de ese ack no manda otra orden; la oferta sale con él', () => {
+    ofertaEnMovimiento()
+      .siguiente()
+      .menu()
+      .confirmar()
+      .nada()
+      .ack()
+      .espero([opcion(1)]);
+    ofertaEnMovimiento()
+      .menu()
+      .confirmar()
+      .nada()
+      .falla()
+      .espero([NO_RESPONDIO, opcion(1)]);
+  });
+
   it('no se puede aprobar buscando', () => {
     const p = enParte.buscar().pulsar('5');
     expect(p.paso.acierto).toBeNull();
@@ -615,6 +637,9 @@ describe('el descanso', () => {
     const p = enParte.descanso();
     p.orientar('pizarra').espero([{ tipo: 'orientacion', orientacion: 'pizarra' }, DESCANSO]);
     p.retirarCable().espero([DESCANSO], '');
-    p.menu().confirmar().espero([DESCANSO], '');
+    // La orden de la reconexión sigue en camino: no se manda otra (408 y 462).
+    p.menu().confirmar().espero([DESCANSO]);
+    p.menu().falla().nada().confirmar().espero([DESCANSO], '');
+    p.ack().nada().menu().confirmar().espero([DESCANSO]);
   });
 });

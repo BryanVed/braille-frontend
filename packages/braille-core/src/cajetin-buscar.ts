@@ -8,6 +8,7 @@ import {
   ordenar,
   otraOpcion,
   paso,
+  sigueEnCamino,
   type AccionDeControl,
   type EstadoCajetin,
   type MensajeCajetin,
@@ -258,8 +259,11 @@ export function volverABuscar(
     return paso(anterior, [momento.aviso], { espera: true });
   }
   if (momento.fase === 'bajar') return volverABajar(anterior, momento, motivo);
-  const { estado, insiste } = alVolver(anterior, motivo);
   const oferta = momento.oferta === null ? null : 1;
+  if (sigueEnCamino(anterior, motivo)) {
+    return paso(con(anterior, momento, { fase: 'levantar', oferta, siguiendo: false }));
+  }
+  const { estado, insiste } = alVolver(anterior, motivo);
   if (insiste) return levantar(estado, momento, { oferta, siguiendo: false });
   return noLevanto({ ...estado, celda: { ...estado.celda, estado: 'fallida' } }, momento);
 }
@@ -270,10 +274,10 @@ function volverABajar(
   momento: MomentoBuscar,
   motivo: MotivoDeVuelta,
 ): PasoCajetin {
-  const { estado: como } = estado.celda;
-  // La orden de bajar sigue en camino: al resolverse, lo levanta.
-  if (motivo === 'menu' && como === 'pendiente') return paso(estado);
+  // Al resolverse la orden de bajar, lo levanta.
+  if (sigueEnCamino(estado, motivo)) return paso(estado);
   // Sin el cable no se supo si bajó. La pausa y el reinicio ya la bajan.
-  if (motivo === 'desconexion' && como !== 'confirmada') return bajarAntes(estado, momento);
+  if (motivo === 'desconexion' && estado.celda.estado !== 'confirmada')
+    return bajarAntes(estado, momento);
   return levantarNuevo(estado, momento);
 }

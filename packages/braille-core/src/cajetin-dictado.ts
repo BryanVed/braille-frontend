@@ -8,6 +8,7 @@ import {
   ordenar,
   otraOpcion,
   paso,
+  sigueEnCamino,
   sinPunto,
   type AccionDeControl,
   type EstadoCajetin,
@@ -104,13 +105,16 @@ function terminarVuelta(
   ]);
 }
 
-/** La celda bajó, o falló, y ya se oyó lo que había que oír: sale la consigna (casos 369 y 374). */
-const dictarAlBajar = (estado: EstadoCajetin, momento: MomentoDictado): PasoCajetin =>
-  dictarSiguiente(
-    estado,
-    momento,
-    estado.celda.estado === 'fallida' ? [{ tipo: 'noBajo', puedeResponder: true }] : [],
-  );
+/**
+ * La celda bajó, o falló, y ya se oyó lo que había que oír: sale la consigna. La falla se avisa una sola
+ * vez, aunque empiece otra vuelta sin que la celda se haya movido (casos 369 y 374).
+ */
+function dictarAlBajar(estado: EstadoCajetin, momento: MomentoDictado): PasoCajetin {
+  const { celda } = estado;
+  if (celda.estado !== 'fallida' || celda.fallaAvisada) return dictarSiguiente(estado, momento, []);
+  const avisado = { ...estado, celda: { ...celda, fallaAvisada: true } };
+  return dictarSiguiente(avisado, momento, [{ tipo: 'noBajo', puedeResponder: true }]);
+}
 
 export function terminarEsperaAlDictar(
   anterior: EstadoCajetin,
@@ -245,6 +249,8 @@ export function volverAlDictado(
   if (momento.enEspera) {
     return asegurarAbajo(anterior, motivo, explicar(anterior).dice, true);
   }
+  // Baja o levanta el punto: al resolverse, sale la consigna o la invitación a comparar.
+  if (sigueEnCamino(anterior, motivo)) return paso(anterior);
   if (momento.fase === 'bajar' || momento.fase === 'responder') {
     return ordenar(con(anterior, momento, { fase: 'bajar' }), CELDA_VACIA);
   }

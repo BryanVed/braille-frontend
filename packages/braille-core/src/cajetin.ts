@@ -72,7 +72,13 @@ import {
  *   han pasado los 400 ms del caso 356;
  * - en pausa y con la pregunta de Menú puesta sigue pasando cada `press`, cada `chord` y los cambios del
  *   teclado. No cuentan, pero así se sabe cuándo se soltó todo: si no, un botón presionado al pausar
- *   haría que se ignorara la primera respuesta al volver.
+ *   haría que se ignorara la primera respuesta al volver;
+ * - si el área del teclado pierde el foco o se desmonta con teclas presionadas, llama a `presionarPuntos`
+ *   con `presionados: 0` y `acorde: 0`: descarta lo que hubiera a medias (caso 446);
+ * - llama a `reconectar` cada vez que el dispositivo vuelve o se reinicia, también con este módulo en
+ *   pausa mientras se practica otro: el `chord` de lo que estaba presionado no llega nunca. En ese caso
+ *   guarda solo el estado y descarta lo que dice y lo que ordena, porque la voz y la celda son del otro
+ *   módulo.
  */
 
 export function empezarCajetin({

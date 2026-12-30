@@ -143,6 +143,8 @@ interface CeldaOrdenada {
   readonly estado: 'pendiente' | 'confirmada' | 'fallida';
   /** Veces que la placa se reinició con esto por levantar (caso 453). */
   readonly reinicios: number;
+  /** Ya se dijo que esta bajada falló: se avisa una sola vez (casos 369 y 374). */
+  readonly fallaAvisada: boolean;
 }
 
 /** Orden de los puntos en cada ejercicio. Al practicar de nuevo se pueden poner otros en el estado. */
@@ -183,6 +185,7 @@ export const CELDA_ABAJO: CeldaOrdenada = {
   puntos: CELDA_VACIA,
   estado: 'confirmada',
   reinicios: 0,
+  fallaAvisada: false,
 };
 
 export const paso = (
@@ -210,10 +213,8 @@ export function ordenar(
   { esNuevo = false, espera = false }: { esNuevo?: boolean; espera?: boolean } = {},
 ): PasoCajetin {
   const reinicios = esNuevo ? 0 : estado.celda.reinicios;
-  return paso({ ...estado, celda: { puntos, estado: 'pendiente', reinicios } }, dice, {
-    celda: puntos,
-    espera,
-  });
+  const celda = { puntos, estado: 'pendiente', reinicios, fallaAvisada: false } as const;
+  return paso({ ...estado, celda }, dice, { celda: puntos, espera });
 }
 
 export const otraOpcion = (opcion: OpcionDeOferta): OpcionDeOferta => (opcion === 1 ? 2 : 1);
@@ -246,7 +247,14 @@ export function alVolver(
   };
 }
 
-/** Repite un paso que necesita la celda abajo. Tras Menú no la mueve si ya se sabe que está abajo. */
+/**
+ * Se sigue desde Menú antes de que la celda termine: la orden que va en camino es la que el paso necesita,
+ * y no se manda otra (caso 408). Lo que invita a tocar o a marcar sale cuando se resuelva.
+ */
+export const sigueEnCamino = ({ celda }: EstadoCajetin, motivo: MotivoDeVuelta): boolean =>
+  motivo === 'menu' && celda.estado === 'pendiente';
+
+/** Repite un paso que necesita la celda abajo. Tras Menú solo la mueve si no bajó. */
 export function asegurarAbajo(
   estado: EstadoCajetin,
   motivo: MotivoDeVuelta,
@@ -254,7 +262,7 @@ export function asegurarAbajo(
   espera = false,
 ): PasoCajetin {
   const { puntos, estado: como } = estado.celda;
-  if (motivo === 'menu' && puntos === CELDA_VACIA && como === 'confirmada') {
+  if (motivo === 'menu' && puntos === CELDA_VACIA && como !== 'fallida') {
     return paso(estado, dice, { espera });
   }
   return ordenar(estado, CELDA_VACIA, dice, { espera });

@@ -188,6 +188,8 @@ describe('interrupciones al conocer los puntos', () => {
     it('con la celda en movimiento, lo demás se dice con el ack', () => {
       const p = enParte.punto1().siguiente().orientar('pizarra').espero([PIZARRA]);
       p.ack().espero([{ tipo: 'presentar', punto: 2, completo: false }]);
+      // Elegir la misma orientación no repite nada.
+      p.orientar('pizarra').nada();
     });
 
     it('con la celda confirmada, repite la pregunta, la descripción o la presentación', () => {

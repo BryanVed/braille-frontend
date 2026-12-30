@@ -2,7 +2,14 @@
 // casos 422 a 426 se prueban con la pantalla en otro PR.
 import { describe, expect, it } from 'vitest';
 import { espejo, mascaraDesdeCadena as m, type MensajeCajetin } from '../src';
-import { BUSCAR, DICTADO, enParte, PracticaCajetin } from './practica-cajetin';
+import {
+  BUSCAR,
+  DICTADO,
+  dictarBien,
+  dictarMal,
+  enParte,
+  PracticaCajetin,
+} from './practica-cajetin';
 
 const opcion = (n: 1 | 2): MensajeCajetin => ({ tipo: 'opcion', oferta: 'menu', opcion: n });
 const PAUSA: MensajeCajetin = { tipo: 'pausa' };
@@ -71,6 +78,27 @@ describe('Menú', () => {
     p.ack().espero([{ tipo: 'preguntar', puntos: 63 }]);
   });
 
+  it('408, 424 y 462: con la orden todavía en camino, seguir no manda otra', () => {
+    const NO_RESPONDIO: MensajeCajetin = { tipo: 'noRespondio' };
+    const seis = () => new PracticaCajetin().confirmar().menu().confirmar().nada();
+    seis()
+      .ack()
+      .espero([{ tipo: 'preguntar', puntos: 63 }]);
+    seis().falla().espero([NO_RESPONDIO]);
+    const buscar = () => enParte.sonido2().confirmar().espera().menu().confirmar().nada();
+    buscar()
+      .ack()
+      .espero([{ tipo: 'buscar', invitacion: 'primero', punto: null }]);
+    buscar().falla().espero([NO_RESPONDIO]);
+  });
+
+  it('408 y 424: la explicación de los botones se repite de una vez, sin otra orden', () => {
+    const EXPLICACION: MensajeCajetin = { tipo: 'explicacion', orientacion: 'directa' };
+    const p = enParte.punto6().confirmar().espero([EXPLICACION], '');
+    p.menu().confirmar().espero([EXPLICACION]);
+    p.menu().falla().confirmar().espero([EXPLICACION], '');
+  });
+
   it('422: la espera que corría no mueve la celda; al seguir se repite entera', () => {
     const p = enParte.buscar().pulsar('5').menu();
     p.espera().nada();
@@ -118,6 +146,24 @@ describe('en pausa', () => {
       const desdeLaPausa = pausado().soltar('2', entrada).presionar('2', entrada).volver().ack();
       desdeLaPausa.soltar('2', entrada).nada();
       expect(desdeLaPausa.pulsar('5', entrada).dicho).toEqual(acierto);
+    },
+  );
+
+  it.each(['desconexion', 'reinicio'] as const)(
+    '317 y 405: el dispositivo se va en otro módulo (%s) y la primera respuesta al volver cuenta',
+    (motivo) => {
+      const irse = (p: PracticaCajetin) =>
+        motivo === 'reinicio' ? p.reiniciar() : p.retirarCable();
+
+      // El `chord` de lo presionado no llega, y lo que ordena `reconectar` no se manda ni se resuelve.
+      const p = irse(enParte.buscar().presionar('2').pausar()).volver().espero([], '5').ack();
+      expect(p.pulsar('5').dicho).toEqual(['aciertoAlBuscar']);
+
+      const q = dictarBien(dictarMal(enParte.dictado()), ...DICTADO);
+      q.siguiente().confirmar().presionar('2').confirmar();
+      expect(q.paso.irAlModulo1).toBe(true);
+      irse(q).volver().ack().confirmar();
+      expect(q.pulsar('4').dicho[0]).toBe('aciertoAlDictar');
     },
   );
 

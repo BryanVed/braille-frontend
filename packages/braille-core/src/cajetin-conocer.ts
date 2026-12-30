@@ -12,6 +12,7 @@ import {
   noHayMas,
   ordenar,
   paso,
+  sigueEnCamino,
   type AccionDeControl,
   type EstadoCajetin,
   type MensajeCajetin,
@@ -94,6 +95,9 @@ export function volverAConocer(
   momento: Conocer,
   motivo: MotivoDeVuelta,
 ): PasoCajetin {
+  if (sigueEnCamino(anterior, motivo)) {
+    return paso({ ...anterior, momento: { ...momento, completo: true } });
+  }
   const { estado, insiste } = alVolver(anterior, motivo);
   if (insiste) return levantarLoConocido(estado, momento);
   return paso({ ...estado, celda: { ...estado.celda, estado: 'fallida' } }, [
