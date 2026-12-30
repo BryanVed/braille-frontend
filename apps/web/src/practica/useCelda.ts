@@ -111,6 +111,7 @@ export function useCelda({ estadoDelDispositivo, enCurso, pedidos, entradas }: P
     anunciar(guion.noConfirmoQueBajo(escrituraHabilitada(avance, actual)), {
       prioridad: 'aviso',
       sobreLaCelda: true,
+      elNombreLoEspera: true,
       alResolver: (sono) => {
         faltaAvisarRef.current = !sono && celdaRef.current === 'sin confirmar';
       },

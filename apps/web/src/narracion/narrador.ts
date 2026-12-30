@@ -11,15 +11,18 @@ import type { FallaDeVoz, SalidaDeVoz } from './voz';
 
 /**
  * De más a menos urgente (modelo de interacción, sección 2.5). Un `aviso` no lo pidió nadie: espera a
- * todo lo demás, y una consigna lo reemplaza. El número de un punto lo dice solo `decirPuntos`.
+ * todo lo demás, y una consigna lo reemplaza. El número de un punto lo dice solo `decirPuntos`, y el nombre
+ * del control que tiene el foco, solo `decirControl`.
  */
-const URGENCIA = { conexion: 0, resultado: 1, consigna: 2, numero: 3, aviso: 4 };
+const URGENCIA = { conexion: 0, resultado: 1, consigna: 2, control: 3, numero: 4, aviso: 5 };
 
 export interface OpcionesMensaje {
   /** Por defecto, `consigna`. */
-  prioridad?: Exclude<keyof typeof URGENCIA, 'numero'>;
+  prioridad?: Exclude<keyof typeof URGENCIA, 'control' | 'numero'>;
   /** Supone la celda quieta como quedó («toque la celda»): no vale si se vuelve a mover (RF-04). */
   sobreLaCelda?: boolean;
+  /** El nombre de un control lo espera aunque no sea un resultado: ver `decirControl` (P62 y P65). */
+  elNombreLoEspera?: boolean;
   /** Pide escribir una letra: no vale si se elige otra para dictar. */
   sobreElObjetivo?: boolean;
   /**
@@ -68,14 +71,24 @@ interface Mensaje extends OpcionesMensaje {
   saleDesde: number;
   /** Solo si dice números. Con el lector, hasta que llegan a la región: después ya no se recuperan. */
   numeros?: Numeros | undefined;
+  /** Es el nombre del control que tiene el foco. */
+  esControl?: boolean;
   /** Solo con la voz del sitio: ya empezó a sonar. */
   empezo?: boolean;
   /** Solo con la voz del sitio: da la respuesta y ya se eligió otra letra (RF-35). */
   esDeOtraLetra?: boolean;
 }
 
-const urgencia = ({ prioridad = 'consigna', numeros }: Mensaje) =>
-  URGENCIA[numeros ? 'numero' : prioridad];
+function urgencia({ prioridad = 'consigna', numeros, esControl }: Mensaje): number {
+  if (esControl) return URGENCIA.control;
+  return URGENCIA[numeros ? 'numero' : prioridad];
+}
+
+/** El nombre de un control solo corta una instrucción o un aviso sin proteger: a lo demás lo espera. */
+const loEsperaElControl = (mensaje: Mensaje) =>
+  urgencia(mensaje) <= URGENCIA.resultado ||
+  mensaje.numeros !== undefined ||
+  mensaje.elNombreLoEspera === true;
 
 /** Un mensaje que ya sonó, o que ya no va a sonar, no vuelve a avisar. */
 function resolver(mensaje: Mensaje | null, sono: boolean): void {
@@ -113,6 +126,8 @@ const ESPERA_DE_NUMEROS_MS = 2_000;
  * orden solo rige lo que todavía no llegó a la región.
  *
  * El número de cada punto (RF-50) nunca corta nada: espera, y los que esperan se juntan en una frase.
+ *
+ * El nombre del control que tiene el foco (P62) solo se dice con la voz del sitio, y no se escribe.
  */
 export class Narrador {
   /** El que está saliendo: por llegar a la región, o sonando. */
@@ -120,6 +135,8 @@ export class Narrador {
   /** Los que siguen, del más al menos urgente. */
   private enEspera: Mensaje[] = [];
   private numeros: Numeros | null = null;
+  /** Nombre del control enfocado, si espera su turno. Va aparte de la cola: así no desplaza a otro mensaje. */
+  private control: string | null = null;
   /** Con el lector de pantalla, desde cuándo se puede escribir un número en la región. */
   private regionLibreDesde = 0;
   private temporizador: number | undefined;
@@ -209,6 +226,31 @@ export class Narrador {
     this.seguirEnseguida();
   }
 
+  /**
+   * El foco llegó a este control: con la voz del sitio dice su nombre, porque nadie más lo dice (P62). Con el
+   * lector de pantalla no hace nada. Una instrucción que ya se oye se corta y no se retoma; si todavía no se
+   * oía, sale después del nombre.
+   */
+  decirControl(nombre: string): void {
+    if (!this.usaVoz) return;
+    this.control = nombre;
+    const { actual } = this;
+    if (actual && loEsperaElControl(actual)) return;
+    if (actual && !actual.esControl && !actual.empezo) this.enEspera.unshift(actual);
+    window.clearTimeout(this.temporizador);
+    this.voz.callar();
+    this.seguir();
+  }
+
+  /** El foco salió del control: su nombre ya no se dice, salvo que se esté oyendo. */
+  olvidarControl(): void {
+    this.control = null;
+    if (!this.actual?.esControl || this.actual.empezo) return;
+    this.actual = null;
+    this.voz.callar();
+    this.seguirEnseguida();
+  }
+
   /** La celda se va a mover: calla, descarta o borra lo que invita a tocarla (RF-04). */
   retirarInvitacion(): void {
     this.quitarDeEspera((mensaje) => mensaje.sobreLaCelda === true);
@@ -269,6 +311,7 @@ export class Narrador {
   /** Calla lo que suena y descarta lo pendiente. */
   callar(): void {
     this.numeros = null;
+    this.control = null;
     this.descartar();
     this.borrarInvitacion();
     this.borrarSiNadaSigue(); // también se calló la instrucción que iba a reemplazarlo
@@ -276,6 +319,7 @@ export class Narrador {
 
   cambiarModo(modo: ModoNarracion): void {
     this.numeros = null;
+    this.control = null;
     this.descartar();
     window.clearTimeout(this.temporizadorDeAviso);
     this.modo = modo;
@@ -328,8 +372,8 @@ export class Narrador {
   }
 
   private decir(mensaje: Mensaje): void {
-    // Un número no reemplaza lo escrito: con baja visión, ahí se lee la consigna o el resultado.
-    if (!mensaje.numeros) {
+    // Un número o un nombre no reemplazan lo escrito: con baja visión, ahí se lee la consigna o el resultado.
+    if (!mensaje.numeros && !mensaje.esControl) {
       this.escribir({ texto: mensaje.texto });
       this.escritoSobreLaCelda = mensaje.sobreLaCelda ?? false;
       this.anotarRespuesta(mensaje.daLaRespuesta === true);
@@ -362,9 +406,20 @@ export class Narrador {
     this.avisarPorRegion(motivo === 'sin voz' ? SIN_VOZ_EN_ESPANOL : FALLO_LA_VOZ);
   }
 
-  /** Terminó el actual: sale el que esperaba y, si no hay, los números. */
+  /**
+   * Terminó el actual: sale el que esperaba y, si no hay, los números. El nombre de un control sale en su
+   * lugar: un aviso, aunque esté protegido, solo lo hace esperar mientras suena.
+   */
   private seguir(): void {
     this.actual = null;
+    const { control } = this;
+    const vaAntes = (mensaje: Mensaje) =>
+      urgencia(mensaje) < URGENCIA.control && loEsperaElControl(mensaje);
+    if (control !== null && !this.enEspera.some(vaAntes)) {
+      this.control = null;
+      this.emitir({ texto: control, esControl: true, saleDesde: performance.now() });
+      return;
+    }
     const siguiente = this.enEspera.shift();
     if (siguiente) this.emitir(siguiente);
     else {

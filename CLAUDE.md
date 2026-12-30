@@ -160,13 +160,15 @@ cambio por terminado, correr esos cinco en ese orden.
 - Meta WCAG 2.2 AA; la Resolución 1519 de 2020 exige como mínimo WCAG 2.1 AA.
 - **Una sola voz a la vez (ADR-0014):** la persona elige entre dos modos equivalentes, lector de
   pantalla (región `role="status"` `aria-live="polite"` de la app) y voz del sitio
-  (`speechSynthesis`), y nunca suenan los dos. Todo lo que se narra pasa por el narrador (`narrar`, y
-  `decirPuntos` para el número de un punto), que decide la salida y el orden (conexión, resultado, consigna, aviso
-  y, cuando no espera nada más, los números): no escribir en la región ni usar
-  `speechSynthesis` desde otro lugar. Con la voz, el texto se ve escrito fuera de la región; por la
+  (`speechSynthesis`), y nunca suenan los dos. Todo lo que se narra pasa por el narrador (`narrar`,
+  `decirPuntos` para el número de un punto y `decirControl` para el nombre del control enfocado), que decide la
+  salida y el orden (conexión, resultado, consigna, aviso y, cuando no espera nada más, los números): no escribir
+  en la región ni usar `speechSynthesis` desde otro lugar. Con la voz, el texto se ve escrito fuera de la región; por la
   región solo sale entonces el aviso de que la voz no sirve.
-- **Límite de la voz del sitio:** no dice qué control tiene el foco; quien no ve y no usa lector de
-  pantalla necesita ayuda para moverse por la página.
+- **Límite de la voz del sitio:** del control que tiene el foco, solo dice los módulos de la lista, con su
+  estado (RF-44). En el resto de la página, quien no ve y no usa lector de pantalla necesita ayuda para moverse.
+- **Nombre del control enfocado:** corta una instrucción y espera a lo demás. Un mensaje que no se puede perder y
+  no es un resultado ni un aviso de conexión lleva `elNombreLoEspera`. Si ya no está el foco, `olvidarControl`.
 - Las teclas F D S J K L solo se capturan dentro del área con `role="application"`; fuera de ella
   pertenecen a la navegación rápida de NVDA y JAWS. El bloque `eslint-disable` de `jsx-a11y`
   alrededor de esa área es intencional: no quitarlo ni ampliarlo.

@@ -276,6 +276,9 @@ export const moduloNoDisponible = ({ numero, nombre }: Modulo) =>
 export const moduloCerrado = (modulo: Modulo, anterior: Modulo) =>
   `Módulo ${modulo.numero} cerrado. Se abre al aprobar el módulo ${anterior.numero}.`;
 
+/** Lo que dice la voz del sitio cuando el foco llega al módulo: `estado` es el que se ve en la lista (P62). */
+export const moduloEnfocado = ({ numero }: Modulo, estado: string) => `Módulo ${numero}, ${estado}`;
+
 /** "Módulo 1 aprobado. Se abrió el módulo 2, Serie 2." */
 function aprobacion(modulo: Modulo, siguiente: Modulo | undefined): string {
   const apertura = siguiente ? ` Se abrió el módulo ${siguiente.numero}, ${siguiente.nombre}.` : '';

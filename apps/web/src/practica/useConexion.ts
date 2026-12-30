@@ -135,7 +135,7 @@ export function useConexion({
         }),
         // Cuenta como dicho cuando sale, no cuando se pide: otra interrupción puede callarlo antes. Si lo
         // calla la persona al pedir otra cosa, ya no hace falta.
-        { alResolver: () => (interrupcion.seAviso = true) },
+        { elNombreLoEspera: true, alResolver: () => (interrupcion.seAviso = true) },
       );
     },
     [
