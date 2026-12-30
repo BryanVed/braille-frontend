@@ -1,0 +1,161 @@
+/**
+ * Entrar, recargar, salir y volver atrás con el build del sitio, la API y PostgreSQL reales (RF-56). Los
+ * números son los casos de E3. Es una sola prueba: cada paso necesita el anterior.
+ *
+ * Playwright desactiva la página que el navegador guarda al salir de ella: ocultar el nombre (`pagehide`) y el
+ * caso 230 se siguen probando a mano.
+ */
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { expect, test, type Page, type Response } from '@playwright/test';
+
+const API_DEL_RECORRIDO = { ipAddress: '127.0.0.1', port: 3100 };
+const SESION = 'http://localhost:3000/v1/sesion-acceso';
+const ENTRADA = 'Entrar';
+const PRACTICA = 'Práctica de lectoescritura Braille';
+const SIN_API = 'La API del recorrido no responde. Corra: pnpm --filter @braille/web recorrido:api';
+const ESPERA_MS = 10_000;
+
+interface Cuenta {
+  nombre: string;
+  correo: string;
+  contrasena: string;
+}
+
+/** Ejecuta `crear-cuenta.mjs` dentro del contenedor de la API. La cuenta solo existe en la memoria de la prueba. */
+function crearCuenta(): Cuenta {
+  const ruta = (archivo: string) => fileURLToPath(new URL(archivo, import.meta.url));
+  const { status, stdout, stderr } = spawnSync(
+    'docker',
+    [
+      ...['compose', '-p', 'braille-recorrido', '-f', ruta('compose.yml')],
+      ...['exec', '-T', 'api', 'node', '--input-type=module', '-'],
+    ],
+    { input: readFileSync(ruta('crear-cuenta.mjs')), encoding: 'utf8' },
+  );
+  expect(status, `No se pudo crear la cuenta ficticia:\n${stderr}`).toBe(0);
+  return JSON.parse(stdout) as Cuenta;
+}
+
+/** La siguiente respuesta de la API sobre la sesión; null si no llega. Se pide antes de lo que la provoca. */
+const respuestaDeSesion = (page: Page, metodo: 'GET' | 'POST' | 'DELETE') =>
+  page
+    .waitForResponse((r) => r.url() === SESION && r.request().method() === metodo, {
+      timeout: ESPERA_MS,
+    })
+    .catch(() => null);
+
+test('entrar, recargar, salir y volver atrás', async ({ page, context, browser }) => {
+  console.log(`Chrome ${browser.version()}`);
+  const errores: Error[] = [];
+  const deLaApi: Response[] = [];
+  page.on('pageerror', (error) => errores.push(error));
+  page.on('response', (r) => r.url().startsWith('http://localhost:3000/') && deLaApi.push(r));
+
+  const titulo = page.getByRole('heading', { level: 1 });
+  const barra = page
+    .locator('.barra-de-sesion')
+    .filter({ has: page.getByRole('button', { name: 'Cerrar sesión' }) });
+  const cookies = () => context.cookies('http://localhost:3000');
+
+  const cuenta =
+    await test.step('268: la API y su base responden, y se crea la cuenta', async () => {
+      const { ipAddress, port } = API_DEL_RECORRIDO;
+      const salud = await fetch(`http://${ipAddress}:${port}/v1/salud`).catch(() => null);
+      expect(salud, SIN_API).not.toBeNull();
+      expect(await salud?.json()).toMatchObject({ estado: 'ok', baseDeDatos: 'ok' });
+      return crearCuenta();
+    });
+
+  await test.step('269: sin sesión, el sitio pide entrar', async () => {
+    const consulta = respuestaDeSesion(page, 'GET');
+    await page.goto('/');
+    const respuesta = await consulta;
+    // Antes de escribir la contraseña: en el 3000 puede estar la API de desarrollo.
+    expect(
+      await respuesta?.serverAddr(),
+      'El sitio no llegó a la API del recorrido: revise --host-resolver-rules',
+    ).toEqual(API_DEL_RECORRIDO);
+    expect(respuesta?.status()).toBe(401);
+
+    await page.getByRole('button', { name: 'Usar mi lector de pantalla' }).click();
+    await expect(titulo, 'Sin sesión se debe pedir entrar: ¿se sirvió el build?').toHaveText(
+      ENTRADA,
+    );
+    await expect(page).toHaveURL('/entrar');
+    await expect(
+      page.getByRole('button', { name: 'Intentar otra vez' }),
+      'El sitio no pudo leer la respuesta: revise ORIGENES_WEB',
+    ).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Dispositivo' })).toHaveCount(0);
+  });
+
+  await test.step('270: entrar abre la práctica y Chrome guarda la cookie', async () => {
+    await page.getByLabel('Correo').fill(cuenta.correo);
+    await page.getByRole('textbox', { name: 'Contraseña' }).fill(cuenta.contrasena);
+    const entrada = respuestaDeSesion(page, 'POST');
+    await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+    expect((await entrada)?.status()).toBe(201);
+
+    await expect(titulo).toHaveText(PRACTICA);
+    await expect(barra).toContainText(cuenta.nombre);
+    await expect(page).toHaveURL('/');
+    expect(await cookies(), 'Chrome no guardó la cookie de la sesión').toMatchObject([
+      {
+        name: '__Host-sesion_acceso',
+        domain: 'localhost',
+        path: '/',
+        expires: -1,
+        httpOnly: true,
+        secure: true,
+        sameSite: 'Lax',
+      },
+    ]);
+    expect(await page.evaluate(() => document.cookie)).toBe('');
+  });
+
+  await test.step('271: al recargar, la sesión sigue', async () => {
+    const consulta = respuestaDeSesion(page, 'GET');
+    await page.reload();
+    expect((await consulta)?.status(), 'La sesión se perdió al recargar').toBe(200);
+    await expect(titulo).toHaveText(PRACTICA);
+    await expect(barra).toContainText(cuenta.nombre);
+  });
+
+  // Entrar y salir reemplazan la dirección: sin este otro documento, «Atrás» dejaría el sitio.
+  await test.step('272: salir cierra la sesión y Chrome borra la cookie', async () => {
+    await page.goto('/entrar');
+    await expect(page).toHaveURL('/');
+    await expect(barra).toContainText(cuenta.nombre);
+
+    const salida = respuestaDeSesion(page, 'DELETE');
+    await page.getByRole('button', { name: 'Cerrar sesión' }).click();
+    // `soft`: aunque algo falle, el 273 dice si «Atrás» muestra la sesión.
+    expect.soft((await salida)?.status(), 'La API no confirmó la salida').toBe(204);
+    await expect.soft(titulo).toHaveText(ENTRADA);
+    await expect
+      .soft(page.getByRole('status'))
+      .toHaveText(`Se cerró la sesión de ${cuenta.nombre} en este navegador.`);
+    expect.soft(await cookies(), 'La cookie sigue en Chrome').toEqual([]);
+  });
+
+  await test.step('273: «Atrás» carga la página otra vez, sin la sesión', async () => {
+    const consulta = respuestaDeSesion(page, 'GET');
+    await page.goBack();
+    const llegada = await page.evaluate(
+      () => performance.getEntriesByType('navigation').map((n) => n.toJSON().type as string)[0],
+    );
+    expect(llegada, '«Atrás» no cargó otro documento').toBe('back_forward');
+    expect((await consulta)?.status(), '«Atrás» recuperó la sesión').toBe(401);
+    await expect(titulo).toHaveText(ENTRADA);
+    await expect(page.getByText(cuenta.nombre)).toHaveCount(0);
+  });
+
+  await test.step('274: sin errores, y siempre con la API del recorrido', async () => {
+    expect(errores, 'Hubo errores sin atrapar en la página').toEqual([]);
+    const servidores = await Promise.all(deLaApi.map((r) => r.serverAddr()));
+    expect(servidores.length).toBeGreaterThan(0);
+    for (const servidor of servidores) expect(servidor).toEqual(API_DEL_RECORRIDO);
+  });
+});

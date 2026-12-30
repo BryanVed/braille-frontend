@@ -8,8 +8,11 @@
     "build": "vite build",
     "preview": "vite preview",
     "lint": "eslint .",
-    "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "typecheck": "tsc -p tsconfig.json && tsc -p recorrido/tsconfig.json",
+    "test": "vitest run",
+    "recorrido:api": "node recorrido/levantar-api.mjs",
+    "recorrido": "vite build && playwright test",
+    "recorrido:apagar": "docker compose -p braille-recorrido -f recorrido/compose.yml stop"
   },
   "dependencies": {
     "@braille/core": "workspace:*",
@@ -20,9 +23,11 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.1",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
     "@testing-library/user-event": "14.6.8",
+    "@types/node": "26.6.3",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.1",

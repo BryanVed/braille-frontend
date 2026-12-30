@@ -1,0 +1,41 @@
+# La API y la base del recorrido (RF-56), aparte de las de desarrollo. Se usan con `recorrido:api` y
+# `recorrido:apagar`. Solo datos ficticios: la base vive en memoria y se pierde al detenerla.
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: braille
+      POSTGRES_PASSWORD: braille
+      POSTGRES_DB: braille_recorrido
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      # Por TCP: el servidor temporal con el que se inicializa la base solo escucha por el socket.
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'braille', '-d', 'braille_recorrido']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  api:
+    build: ${RECORRIDO_API:-../../../../braille-backend}
+    environment:
+      DATABASE_URL: postgresql://braille:braille@db:5432/braille_recorrido
+      ORIGENES_WEB: http://localhost:4273
+      PORT: 3000
+      # El valor público de desarrollo de braille-backend: no protege nada (ADR-0024).
+      SECRETO_CODIGOS: solo-para-desarrollo-no-protege-nada
+    ports:
+      - '127.0.0.1:3100:3000'
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      # La imagen no trae curl ni wget.
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/v1/salud').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 3s
+      timeout: 10s
+      retries: 40
