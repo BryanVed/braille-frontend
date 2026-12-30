@@ -259,12 +259,13 @@ export function volverABuscar(
     return paso(anterior, [momento.aviso], { espera: true });
   }
   if (momento.fase === 'bajar') return volverABajar(anterior, momento, motivo);
+  // La oferta vuelve a la opción 1. Si ya se había elegido seguir, `siguiendo` se conserva (caso 461).
   const oferta = momento.oferta === null ? null : 1;
   if (sigueEnCamino(anterior, motivo)) {
-    return paso(con(anterior, momento, { fase: 'levantar', oferta, siguiendo: false }));
+    return paso(con(anterior, momento, { fase: 'levantar', oferta }));
   }
   const { estado, insiste } = alVolver(anterior, motivo);
-  if (insiste) return levantar(estado, momento, { oferta, siguiendo: false });
+  if (insiste) return levantar(estado, momento, { oferta });
   return noLevanto({ ...estado, celda: { ...estado.celda, estado: 'fallida' } }, momento);
 }
 

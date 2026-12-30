@@ -529,6 +529,48 @@ describe('la celda no levanta el punto', () => {
       .espero([invitar('repetir', 5)]);
   });
 
+  describe.each([
+    ['con Confirmar', () => conOfertaSinPunto().confirmar()],
+    ['con un botón de puntos', () => conOfertaSinPunto().pulsar('5')],
+    ['mientras Repetir lo levanta', () => ofertaEnMovimiento().confirmar()],
+  ] as const)('461: ya se eligió seguir, %s', (_, elegido) => {
+    it.each<[string, (p: PracticaCajetin) => PracticaCajetin]>([
+      ['Menú y seguir antes del `ack`', (p) => p.menu().confirmar().nada()],
+      ['el `ack` llega mientras se pregunta', (p) => p.menu().ack().confirmar().espero([], '5')],
+      ['se retira el cable', (p) => p.retirarCable().espero([], '5')],
+      ['un reinicio', (p) => p.reiniciar().espero([], '5')],
+      ['pausa y volver', (p) => p.pausar().ack().volver().espero([], '5')],
+    ])('%s: si la celda confirma, la oferta se cierra; si falla, sale otra vez', (_, volver) => {
+      const p = volver(elegido()).ack();
+      p.espero([invitar('repetir', 5)]);
+      expect(p.estado.momento).toMatchObject({ errores: 0, oferta: null, siguiendo: false });
+
+      const q = volver(elegido()).falla();
+      q.espero([NO_RESPONDIO, opcion(1)]);
+      expect(q.estado.momento).toMatchObject({ errores: 3, oferta: 1, siguiendo: false });
+    });
+
+    it('453: con dos reinicios, la oferta sale otra vez', () => {
+      const p = elegido().reiniciar().espero([], '5').reiniciar();
+      p.espero([NO_RESPONDIO, opcion(1)]);
+      expect(p.estado.momento).toMatchObject({ errores: 3, oferta: 1, siguiendo: false });
+    });
+  });
+
+  it('424 y 443: si todavía no se había elegido, la oferta vuelve a la opción 1', () => {
+    const conLaDos = () => conOferta().siguiente();
+    for (const p of [
+      conLaDos().menu().confirmar(),
+      conLaDos().retirarCable(),
+      conLaDos().reiniciar(),
+      conLaDos().pausar().ack().volver(),
+    ]) {
+      p.espero([], '5')
+        .ack()
+        .espero([opcion(1)]);
+    }
+  });
+
   it('453: dos reinicios con el mismo punto: 365, o 461 si había oferta', () => {
     const p = enParte
       .buscar()
