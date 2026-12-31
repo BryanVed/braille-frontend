@@ -8,11 +8,11 @@ import { fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { FirmwareFalso } from '@braille/device/pruebas';
 import { instalarAudio, type AudioFalso } from './audio-falso';
-import { adelantar, registrarCadaAnuncio } from './ayudas';
+import { NOMBRE_BOTON_CONECTAR, adelantar, pasarVentana, registrarCadaAnuncio } from './ayudas';
 import * as t from './ayudas-cajetin';
 import { HASTA, type AccionDeLaPagina } from './ayudas-cajetin';
 import { cambiarOpciones, listaDeTiempo, pasar } from './ayudas-escritura';
-import { conDispositivo, vencer } from './ayudas-sesion';
+import { conAna, vencer } from './ayudas-sesion';
 import { SintesisFalsa, instalarSintesis } from './sintesis-falsa';
 
 /**
@@ -43,7 +43,7 @@ type Momento =
 
 interface Cruce {
   modo: Modo;
-  api: Awaited<ReturnType<typeof conDispositivo>>['api'];
+  api: Awaited<ReturnType<typeof conAna>>['api'];
   falso: FirmwareFalso;
   audio: AudioFalso;
   sintesis: SintesisFalsa;
@@ -380,7 +380,13 @@ async function preparar(modo: Modo, { hasta }: Paso, esLaEntrada: boolean): Prom
   const sintesis = instalarSintesis(new SintesisFalsa());
   sintesis.terminaSola = true;
   sintesis.numerosAparte = false;
-  const { api, falso } = await conDispositivo({ modo });
+  const { api, falso } = await conAna({ modo });
+  // Como `conectarDispositivo`, sin `userEvent` ni `findBy`: los dos esperan de verdad, y aquí es en cada fila.
+  clic(NOMBRE_BOTON_CONECTAR);
+  const listo = /^Dispositivo listo\./;
+  for (let i = 0; i < 60 && !screen.queryByText(listo); i += 1) await adelantar(10);
+  screen.getByText(listo);
+  await pasarVentana();
   await adelantar(500);
   if (!esLaEntrada) {
     clic(/^Módulo 0/);
