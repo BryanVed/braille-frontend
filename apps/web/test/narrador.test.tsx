@@ -2,7 +2,7 @@
 // aprobados. Orden de urgencia: conexión, resultado, consigna.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { puntosAMascara as m } from '@braille/core';
-import { Narrador, type Escrito } from '../src/narracion/narrador';
+import { Narrador, type Escrito, type OpcionesMensaje } from '../src/narracion/narrador';
 import type { ModoNarracion } from '../src/narracion/preferencia';
 import type { EventosDeVoz } from '../src/narracion/voz';
 
@@ -2021,5 +2021,186 @@ describe('RF-44: cuándo ya no se oye nada (casos 326 y 439)', () => {
     expect(narrador.yaNoSeOye).toBe(false);
     vi.advanceTimersByTime(1);
     expect(narrador.yaNoSeOye).toBe(true);
+  });
+});
+
+describe('RF-44: cómo terminó de oírse un mensaje', () => {
+  const TEXTO = 'Toque el punto 1 de la celda.';
+  const LECTURA_MS = 70 * TEXTO.length;
+
+  /** Narra `TEXTO` y anota cada aviso, junto con lo que el narrador ya había dicho entonces. */
+  function montarConAviso(modo: ModoNarracion, opciones: OpcionesMensaje = {}) {
+    const partes = montar(modo);
+    const avisos: string[] = [];
+    const alTerminarDeOirse = vi.fn((como: string) => {
+      avisos.push(`${como} tras ${partes.dichas.at(-1) ?? 'nada'}`);
+    });
+    partes.narrador.narrar(TEXTO, { ...opciones, alTerminarDeOirse });
+    return { ...partes, alTerminarDeOirse, avisos };
+  }
+
+  it('con la voz, avisa al terminar ese mensaje, cuando ya se dice el que esperaba', () => {
+    const { narrador, empezar, terminar, alTerminarDeOirse, avisos } = montarConAviso('voz');
+    empezar();
+    narrador.narrar('La sesión va a vencer.', { prioridad: 'aviso' });
+    vi.advanceTimersByTime(LECTURA_MS * 2);
+    expect(alTerminarDeOirse).not.toHaveBeenCalled();
+    terminar();
+    expect(avisos).toEqual(['terminó tras La sesión va a vencer.']);
+    terminar();
+    vi.advanceTimersByTime(LECTURA_MS * 2);
+    expect(alTerminarDeOirse).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['antes de sonar', false],
+    ['a mitad de la frase', true],
+  ])('si la voz falla %s, cuenta el tiempo del lector desde la falla', (_, empezo) => {
+    const { empezar, fallar, alTerminarDeOirse } = montarConAviso('voz');
+    if (empezo) empezar();
+    vi.advanceTimersByTime(1_000);
+    fallar();
+    vi.advanceTimersByTime(LECTURA_MS - 1);
+    expect(alTerminarDeOirse).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(alTerminarDeOirse).toHaveBeenCalledExactlyOnceWith('terminó');
+  });
+
+  it('con el lector, cuenta 70 ms por letra desde que llega a la región', () => {
+    const { region, alTerminarDeOirse } = montarConAviso('lector');
+    vi.advanceTimersByTime(60);
+    expect(region).toEqual([TEXTO]);
+    vi.advanceTimersByTime(LECTURA_MS - 1);
+    expect(alTerminarDeOirse).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(alTerminarDeOirse).toHaveBeenCalledExactlyOnceWith('terminó');
+  });
+
+  it('con el lector, un texto corto cuenta 700 ms', () => {
+    const { narrador } = montar('lector');
+    const alTerminarDeOirse = vi.fn();
+    narrador.narrar('Sí.', { alTerminarDeOirse });
+    vi.advanceTimersByTime(60 + 699);
+    expect(alTerminarDeOirse).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(alTerminarDeOirse).toHaveBeenCalledExactlyOnceWith('terminó');
+  });
+
+  it('con la voz, otro mensaje lo corta: avisa enseguida, cuando el otro ya se dice', () => {
+    const { narrador, empezar, terminar, alTerminarDeOirse, avisos } = montarConAviso('voz');
+    empezar();
+    narrador.narrar('Se desconectó.', CONEXION);
+    expect(avisos).toEqual(['cortado tras Se desconectó.']);
+    terminar();
+    expect(alTerminarDeOirse).toHaveBeenCalledOnce();
+  });
+
+  it.each([60, 60 + 600])(
+    'con el lector, otro mensaje a los %i ms no lo corta: el tiempo sigue',
+    (cuando) => {
+      const { narrador, alTerminarDeOirse } = montarConAviso('lector');
+      vi.advanceTimersByTime(cuando);
+      narrador.narrar('Se desconectó.', CONEXION);
+      vi.advanceTimersByTime(60 + LECTURA_MS - cuando - 1);
+      expect(alTerminarDeOirse).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(alTerminarDeOirse).toHaveBeenCalledExactlyOnceWith('terminó');
+    },
+  );
+
+  it('tras una falla de la voz, otro mensaje no lo corta: el tiempo sigue', () => {
+    const { narrador, empezar, fallar, alTerminarDeOirse } = montarConAviso('voz');
+    empezar();
+    fallar();
+    narrador.narrar('Se desconectó.', CONEXION);
+    vi.advanceTimersByTime(LECTURA_MS - 1);
+    expect(alTerminarDeOirse).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(alTerminarDeOirse).toHaveBeenCalledExactlyOnceWith('terminó');
+  });
+
+  describe.each([
+    ['callar', (narrador: Narrador) => narrador.callar()],
+    ['cambiar al lector', (narrador: Narrador) => narrador.cambiarModo('lector')],
+    ['cambiar a la voz', (narrador: Narrador) => narrador.cambiarModo('voz')],
+  ])('%s', (_, detener) => {
+    it('corta lo que dice la voz: avisa enseguida', () => {
+      const { narrador, empezar, alTerminarDeOirse } = montarConAviso('voz');
+      empezar();
+      detener(narrador);
+      expect(alTerminarDeOirse).toHaveBeenCalledExactlyOnceWith('cortado');
+    });
+
+    it('corta el tiempo que ya corría, con el lector', () => {
+      const { narrador, alTerminarDeOirse } = montarConAviso('lector');
+      vi.advanceTimersByTime(60 + 600);
+      detener(narrador);
+      expect(alTerminarDeOirse).toHaveBeenCalledExactlyOnceWith('cortado');
+      vi.advanceTimersByTime(LECTURA_MS);
+      expect(alTerminarDeOirse).toHaveBeenCalledOnce();
+    });
+
+    it('corta el tiempo que ya corría, tras una falla de la voz', () => {
+      const { narrador, fallar, alTerminarDeOirse } = montarConAviso('voz');
+      fallar();
+      detener(narrador);
+      expect(alTerminarDeOirse).toHaveBeenCalledExactlyOnceWith('cortado');
+      vi.advanceTimersByTime(LECTURA_MS);
+      expect(alTerminarDeOirse).toHaveBeenCalledOnce();
+    });
+  });
+
+  it('al callar todo, `silencios` ya subió cuando avisa', () => {
+    const { narrador, empezar } = montar('voz');
+    const vistos: number[] = [];
+    narrador.narrar(TEXTO, { alTerminarDeOirse: () => vistos.push(narrador.silencios) });
+    empezar();
+    narrador.callar();
+    expect(vistos).toEqual([1]);
+  });
+
+  it.each<[string, OpcionesMensaje, (narrador: Narrador) => void]>([
+    ['retirar', {}, (narrador) => narrador.retirar(TEXTO)],
+    ['retirarInvitacion', { sobreLaCelda: true }, (narrador) => narrador.retirarInvitacion()],
+    ['retirarConsigna', { sobreElObjetivo: true }, (narrador) => narrador.retirarConsigna()],
+    ['decirControl', {}, (narrador) => narrador.decirControl(() => 'Siguiente, botón')],
+  ])('con la voz, %s también lo corta', (_, opciones, cortar) => {
+    const { narrador, empezar, alTerminarDeOirse } = montarConAviso('voz', opciones);
+    empezar();
+    cortar(narrador);
+    expect(alTerminarDeOirse).toHaveBeenCalledExactlyOnceWith('cortado');
+  });
+
+  it.each<ModoNarracion>(['voz', 'lector'])(
+    'en modo %s no avisa si lo quitan antes de publicarse: eso lo dice `alResolver`',
+    (modo) => {
+      const alResolver = vi.fn();
+      const { narrador, alTerminarDeOirse } = montarConAviso(modo, { alResolver });
+      narrador.narrar('Se desconectó.', CONEXION);
+      narrador.callar();
+      vi.advanceTimersByTime(LECTURA_MS * 2);
+      expect(alResolver).toHaveBeenCalledExactlyOnceWith(false);
+      expect(alTerminarDeOirse).not.toHaveBeenCalled();
+    },
+  );
+
+  it('con la voz, el nombre de un control no lo corta si todavía no suena: sale después', () => {
+    const { narrador, empezar, terminar, alTerminarDeOirse, avisos } = montarConAviso('voz');
+    narrador.decirControl(() => 'Siguiente, botón');
+    empezar();
+    terminar();
+    expect(alTerminarDeOirse).not.toHaveBeenCalled();
+    empezar();
+    terminar();
+    expect(avisos).toEqual([`terminó tras ${TEXTO}`]);
+  });
+
+  it('se puede narrar desde el aviso: no se cruza con lo que ya seguía', () => {
+    const { narrador, dichas, empezar, terminar } = montar('voz');
+    narrador.narrar(TEXTO, { alTerminarDeOirse: () => narrador.narrar('Escriba la a.') });
+    empezar();
+    narrador.narrar('Se desconectó.', CONEXION);
+    terminar();
+    expect(dichas).toEqual([TEXTO, 'Se desconectó.', 'Escriba la a.']);
   });
 });
