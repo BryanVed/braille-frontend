@@ -16,6 +16,7 @@ import type { Sonidos } from './sonido/sonidos';
 interface PropsPrincipal {
   permitirSimulador: boolean;
   permitirSinEntrar: boolean;
+  permitirModuloCero: boolean;
   sesion: Sesion;
   instantanea: Instantanea;
   narrador: Narrador;
@@ -37,6 +38,7 @@ interface PropsPrincipal {
 export function Principal({
   permitirSimulador,
   permitirSinEntrar,
+  permitirModuloCero,
   sesion,
   instantanea,
   narrador,
@@ -134,6 +136,7 @@ export function Principal({
           key={practica.numero}
           control={control}
           permitirSimulador={permitirSimulador}
+          permitirModuloCero={permitirModuloCero}
           narrador={narrador}
           sonidos={sonidos}
           modoNarracion={modo}

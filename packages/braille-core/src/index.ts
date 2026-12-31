@@ -20,4 +20,5 @@ export type {
   OpcionDeOferta,
   OrdenesDelCajetin,
   PasoCajetin,
+  QueHacer,
 } from './cajetin-estado';

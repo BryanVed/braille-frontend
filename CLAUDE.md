@@ -26,7 +26,7 @@ archivo en el mismo PR. Lo personal va en CLAUDE.local.md (no versionado). -->
 
 - Lo que hay hoy es una **versión de prueba**: la entrada con una cuenta (RF-56: entrar, consultar la sesión y salir) y la práctica (`apps/web/src/practica/`), con
   lectura (levantar un signo en la celda) y presentación de letras por su forma, organizadas en zonas (Aprender, Practicar y, solo en desarrollo, Herramientas de prueba), módulos por series en los que la lectura abre la escritura y el módulo se aprueba con un acierto por letra (RF-48, progreso solo en memoria), escritura con los botones punto por punto, en pizarra o directa (RF-13), que cierra la letra sola tras unos segundos (RF-10, RF-11), la letra correcta en la celda tras un error (RF-16), clics al marcar y un tono por resultado (RF-36), el número de cada punto que se marca con los botones (RF-50),
-  visor de la celda y conexión al ESP32 (el simulador solo existe con `pnpm dev` y en las pruebas). No hay
+  la primera parte del módulo 0 (RF-44, solo con `pnpm dev`: conocer los puntos, prueba libre y sonidos), visor de la celda y conexión al ESP32 (el simulador solo existe con `pnpm dev` y en las pruebas). No hay
   registro de progreso, ni renovación de la sesión, ni PWA todavía.
 - Los PR de esta etapa llevan la etiqueta **`prototipo`** (también en `braille-backend`); las ramas
   siguen el flujo normal (ver Convenciones). La interfaz muestra "Versión de prueba" junto al título.
@@ -43,20 +43,21 @@ Arduino, ArduinoJson 7 y ESP32Servo 3.
 ```text
 apps/web/                 @braille/web: Vite + React; estilos.css, main.tsx, App.tsx (dueños que no se desmontan: narración, sonidos,
 │                         sesión), Principal.tsx (qué pantalla se ve y la región de avisos), PreguntaNarracion.tsx y los
-│                         controles que solo dibujan (ListaModulos, PresentacionLetras, Elegir…)
+│                         controles que solo dibujan (ListaModulos, PresentacionLetras, Elegir…). BotonNarrado.tsx: botón cuyo
+│                         nombre dice la voz del sitio al recibir el foco
 ├── recorrido/            Recorrido de la entrada con Playwright y compose.yml de su API y su base (RF-56)
 ├── src/api/              cliente.ts (único `fetch`, sin excepciones de red) y sesion-acceso.ts (ADR-0027)
 ├── src/sesion/           sesion.ts: único dueño de la sesión y de quién es la práctica; useSesion.ts la narra
 ├── src/entrada/          Formulario, «Entrar otra vez», «Cerrar sesión» y usePantalla.ts (dirección, título y foco)
 ├── src/practica/         Practica.tsx (la pantalla), los hooks `use…` con su estado (un dueño por cada uno), sus
 │                         secciones, sin efectos ni estado (salvo el signo elegido en SeccionLectura), y
-│                         ejercicio.ts (qué letra sigue)
+│                         ejercicio.ts (qué letra sigue). useCajetin.ts: dueño del módulo 0 (RF-44)
 ├── src/sonido/           sonidos.ts: clics y tonos con Web Audio; único que usa el audio (RF-36)
-└── src/narracion/        guion.ts (textos), narrador.ts (qué suena y qué espera), voz.ts (speechSynthesis),
+└── src/narracion/        guion.ts y guion-cajetin.ts (textos), narrador.ts (qué suena y qué espera), voz.ts (speechSynthesis),
                           preferencia.ts (modo guardado en el navegador)
 packages/
 ├── braille-core/         @braille/core: celda.ts, tabla.ts (45 signos), modulos.ts, progreso.ts, traduccion.ts, evaluacion.ts, orientacion.ts, letra-por-puntos.ts, presentacion.ts,
-│   │                     cajetin*.ts, orden-de-puntos.ts y respuesta-por-grupo.ts (módulo 0, RF-44; el sitio todavía no los usa)
+│   │                     cajetin*.ts, orden-de-puntos.ts y respuesta-por-grupo.ts (módulo 0, RF-44)
 │   └── test/             Pruebas, oráculo independiente (referencia.ts) y umbral de cobertura 80 %
 ├── protocol/             @braille/protocol: mensajes.ts (Zod), codec.ts (NDJSON), constantes.ts, ejemplos.ts
 └── device/               @braille/device: puerto.ts (DispositivoBraille), simulador.ts, web-serial.ts,
@@ -86,7 +87,8 @@ Los paquetes exportan su `src/index.ts` directamente (sin paso de compilación).
   mirar `cerradaRef`.
 - **Recorrido (`apps/web/recorrido/`):** corre contra el build, con la API en el 3100, y Chrome lleva ahí el 3000 con
   `--host-resolver-rules`. Nunca cuentas ni datos reales: la CI publica la traza si falla. Sin reintentos: si falla a
-  ratos, se busca la causa. No cubre `pagehide` ni el caso 230, que siguen a mano.
+  ratos, se busca la causa. También comprueba que el módulo 0 no se puede elegir en el build (caso 416), con una
+  placa falsa dentro de la página. No cubre `pagehide` ni el caso 230, que siguen a mano.
 - **Practicar sin entrar** es un permiso aparte del simulador: `App` recibe `permitirSinEntrar`, por defecto
   `import.meta.env.DEV`. En las pruebas `fetch` siempre es la API falsa (`test/preparacion.ts`, `test/api-falsa.ts`).
 - **El dispositivo es un periférico sin lógica de dominio:** mueve puntos y reporta acordes. Toda
@@ -106,7 +108,8 @@ Los paquetes exportan su `src/index.ts` directamente (sin paso de compilación).
   Tras un error levanta la letra pedida (`Comparacion` en `usePedidos.ts`): el siguiente botón o tecla solo la
   baja y no marca. Después de una presentación o de «Mostrar en la celda», el primero la baja en silencio y
   sí marca. Todo pedido que calle la invitación debe dejar la fase en `lista` (lo hace `nuevoPedido`); lo
-  que no mueve la celda se anuncia con `anunciarSinMover`.
+  que no mueve la celda se anuncia con `anunciarSinMover`. Que la celda no confirmó que bajó solo lo recuerda
+  `useCelda`: no reponer ese aviso desde otro lugar.
 - **Dictar y explicar el error (RF-15):** la clase sale de `evaluar` (`braille-core`) en el orden de RN-53, el mismo de
   `resultadoDeEscritura` en la API: si cambia uno, cambia el otro y sus pruebas. Al responder solo se nombran letras;
   cualquier otro signo se dice por sus puntos. Los puntos de la letra que se dicta son la respuesta: no van en la
@@ -124,9 +127,21 @@ Los paquetes exportan su `src/index.ts` directamente (sin paso de compilación).
 - **Número de cada punto (RF-50):** lo dice `narrador.decirPuntos`, nunca `narrar`: va aparte de la cola, no corta
   nada y los que esperan se juntan en una frase. Qué quedó marcado lo dice `puntosRecienMarcados`
   (`braille-core`), que incluye lo recuperado de un mensaje perdido. `actualizarLetra` los descarta cuando no
-  queda nada marcado; si lo marcado queda en pausa, `dejarLetra`. En las pruebas, `anuncios` y `sintesis.dichas`
+  queda nada marcado; si lo marcado queda en pausa, `dejarLetra`. En la prueba libre del módulo 0 van `sueltos`: no
+  se resumen («Punto marcado…») y el que ya empezó no se repite. En las pruebas, `anuncios` y `sintesis.dichas`
   no traen los números (`apps/web/test/numeros.ts`): para verlos, `registrarCadaAnuncio(region, true)` o
   `sintesis.numerosAparte = false`.
+- **Módulo 0 (RF-44, ADR-0028):** `cajetin.ts` (`braille-core`) decide y `useCajetin` cumple lo que su comentario pide a
+  quien lo llama. Cada paso sale en este orden: foco, celda, aviso; nunca se invita a tocar antes del `ack` ni tras una
+  falla. Las formas no se nombran como letras, tampoco en la pantalla. Solo se elige con `permitirModuloCero`, por
+  defecto `import.meta.env.DEV`. Mientras se practica otro módulo sigue recibiendo los botones, sin decir ni mover nada.
+  La instrucción que falta (`pendienteRef`) no guarda su texto: `instruccionDelPaso` lo arma al decirla, con el estado
+  de ese momento, y si otro mensaje la quita se dice otra vez. Una confirmación nunca se repite y va aparte. En un
+  cambio de paso, Siguiente y Confirmar esperan mientras falte (caso 421). `narrador.callar()` cancela la
+  instrucción que falta (`silencios`), que no sale sola después; un aviso de conexión sí puede salir. Si luego la persona
+  pide algo con la celda en camino, o falla la conexión por USB, `renovarPendiente` hace que falte otra vez. Si `tono()` devuelve false, no se habla del tono.
+  `test/tabla-modulo-cero.ts` cruza cada paso con cada evento: un paso o un evento nuevo se agrega ahí.
+  `volverAlPrincipio` es provisional: se borra al construir los ejercicios de buscar.
 - **Sin red en el ciclo de práctica:** respuesta → evaluación → retroalimentación ocurre en el
   navegador. El backend solo recibirá el progreso ya registrado.
 - **Sin dispositivo no hay práctica (ADR-0012, RF-34):** Lectura y Escritura solo existen con el
@@ -166,11 +181,12 @@ cambio por terminado, correr esos cinco en ese orden.
   en la región ni usar `speechSynthesis` desde otro lugar. Con la voz, el texto se ve escrito fuera de la región; por la
   región solo sale entonces el aviso de que la voz no sirve.
 - **Límite de la voz del sitio:** del control que tiene el foco, solo dice los módulos de la lista, con su
-  estado (RF-44). En el resto de la página, quien no ve y no usa lector de pantalla necesita ayuda para moverse.
+  estado, y los cuatro botones del módulo 0 (`BotonNarrado`, RF-44). En el resto de la página, quien no ve y no usa lector de pantalla necesita ayuda para moverse.
 - **Nombre del control enfocado:** corta una instrucción o un aviso, salvo que lleven `elNombreLoEspera` (lo que no
   se puede perder), y espera a un resultado, a la conexión y a los números. `decirControl` recibe una función, que se
   llama al decirlo: el estado puede cambiar mientras espera. Si otro mensaje lo desplaza antes de oírse, sale después. Un reinicio de la placa tampoco
-  lo descarta (`callar({ conservaElControl: true })`). Si ya no está el foco, `olvidarControl`.
+  lo descarta (`callar({ conservaElControl: true })`). Con `esperaConOtros`, dos avisos que no se pueden perder se
+  esperan en lugar de reemplazarse. Si ya no está el foco, `olvidarControl`.
 - Las teclas F D S J K L solo se capturan dentro del área con `role="application"`; fuera de ella
   pertenecen a la navegación rápida de NVDA y JAWS. El bloque `eslint-disable` de `jsx-a11y`
   alrededor de esa área es intencional: no quitarlo ni ampliarlo.

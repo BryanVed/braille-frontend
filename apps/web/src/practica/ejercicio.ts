@@ -11,9 +11,8 @@ import {
 import type { SituacionDelEjercicio } from '../narracion/guion';
 
 /**
- * Módulos que ya se pueden practicar. El 0 no tiene contenido hasta RF-44: se ofrece como «todavía
- * no disponible», no cuenta como aprobado y no bloquea el 1. Al construirlo, esta lista pasa a ser
- * `MODULOS`.
+ * Módulos de letras que ya se pueden practicar. El 0 no está: no tiene letras y lo lleva `useCajetin`.
+ * Mientras le falten los ejercicios (RF-44) no cuenta como aprobado y no bloquea el 1.
  */
 export const MODULOS_DISPONIBLES: readonly Modulo[] = MODULOS.filter((m) => m.tipo === 'nucleo');
 

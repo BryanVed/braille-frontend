@@ -135,7 +135,7 @@ export const notaDeLosBotones = (segundos: number) =>
 
 // ───────────────────────── el número de cada punto ─────────────────────────
 
-const NUMEROS = ['cero', 'uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis'] as const;
+export const NUMEROS = ['cero', 'uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis'] as const;
 
 /** "uno", "uno y cuatro", "uno, cuatro y cinco". */
 const listar = (partes: readonly string[]) =>
@@ -167,15 +167,22 @@ export const numerosQueEsperaron = (nuevos: readonly Punto[], repetidos: readonl
 
 // ───────────────────────── qué se oye al escribir ─────────────────────────
 
-export const NOTA_AL_ESCRIBIR =
-  'Ajuste provisional: al recargar la página, los clics, los tonos y los números vuelven a quedar activados. El número se dice solo con los botones del dispositivo. Si desactiva las dos casillas, no oirá nada al marcar un punto con los botones, hasta que se diga el resultado.';
+/** En el módulo 0 apagar los números no rige en la prueba de botones (caso 335, P69). */
+export const notaAlEscribir = (enElModuloCero: boolean) =>
+  `Ajuste provisional: al recargar la página, los clics, los tonos y los números vuelven a quedar activados. El número se dice solo con los botones del dispositivo. ${
+    enElModuloCero
+      ? 'Al probar los botones del módulo 0, los números se dicen siempre.'
+      : 'Si desactiva las dos casillas, no oirá nada al marcar un punto con los botones, hasta que se diga el resultado.'
+  }`;
 export const sinAudio = (modo: ModoNarracion) =>
   `Este navegador no puede reproducir clics ni tonos. La ${modo === 'voz' ? 'voz' : 'narración'} sigue igual.`;
 /** Las dos confirmaciones son solo de la voz del sitio: el lector ya dice cómo quedó la casilla. */
-export const numerosElegidos = (activados: boolean) =>
-  activados
-    ? 'Listo. Al marcar un punto se dirá su número.'
+export const numerosElegidos = (activados: boolean, enElModuloCero = false) => {
+  if (activados) return 'Listo. Al marcar un punto se dirá su número.';
+  return enElModuloCero
+    ? 'Listo. Ya no se dirá el número al escribir letras. En la prueba de botones sí se dirá.'
     : 'Listo. Ya no se dirá el número de cada punto.';
+};
 export const sonidosElegidos = (activados: boolean) =>
   activados
     ? 'Listo. Sonarán los clics al marcar y los tonos del resultado.'
@@ -216,6 +223,8 @@ export function dispositivoListo(
   if (borrados === '') return `${listo} ${instruccion(situacion)}`;
   return `${listo}${borrados} Escriba otra vez ${nombreConArticulo(situacion.objetivo)}.`;
 }
+/** El módulo 0 no dice qué escribir: lo que sigue se dice aparte (caso 404). */
+export const SUELTE_LOS_BOTONES = 'Suelte todos los botones.';
 export const noSePudoConectar = (motivo: string) => `No se pudo conectar: ${motivo}`;
 export const noSeAbrioPuerto = (motivo: string) => `No se abrió ningún puerto: ${motivo}`;
 

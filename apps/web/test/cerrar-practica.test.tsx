@@ -78,6 +78,7 @@ function Sitio({ modo }: { modo: ModoNarracion }) {
           key={numero}
           control={control}
           permitirSimulador={false}
+          permitirModuloCero={false}
           narrador={narrador}
           sonidos={sonidos}
           modoNarracion={modo}

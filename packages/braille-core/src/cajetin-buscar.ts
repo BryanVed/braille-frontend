@@ -41,7 +41,9 @@ const pedido = (momento: MomentoBuscar): Punto => momento.cola[0]!;
 const celdaPedida = (momento: MomentoBuscar): Mascara => puntosAMascara([pedido(momento)]);
 
 export function empezarABuscar(estado: EstadoCajetin): PasoCajetin {
-  const aviso: MensajeCajetin = { tipo: 'avisoDeBuscar' };
+  const aviso: MensajeCajetin = estado.suenan
+    ? { tipo: 'avisoDeBuscar' }
+    : { tipo: 'avisoDeBuscar', trasLaPrueba: true };
   // Se guarda el corregido: el del dictado tiene que ser distinto de este (caso 415).
   const buscar = ordenDeBuscar(estado.ordenes.buscar);
   const momento: MomentoBuscar = {

@@ -13,9 +13,11 @@ import {
 import {
   accionarAlConocer,
   avanzarEnLosSonidos,
+  decirElSonido,
   decirLoConocido,
   empezarAConocer,
   empezarPrueba,
+  queHacerAlConocer,
   terminarPrueba,
   volverAConocer,
 } from './cajetin-conocer';
@@ -47,6 +49,7 @@ import {
   type MotivoDeVuelta,
   type OrdenesDelCajetin,
   type PasoCajetin,
+  type QueHacer,
 } from './cajetin-estado';
 import { puntosDeBotones, type Orientacion } from './orientacion';
 import {
@@ -84,11 +87,14 @@ import {
 export function empezarCajetin({
   orientacion,
   ordenes,
+  suenan = true,
 }: {
   orientacion: Orientacion;
   ordenes: OrdenesDelCajetin;
+  /** Los tonos se pueden oír. Si cambia después, se avisa con `cambiarSonidos`. */
+  suenan?: boolean;
 }): PasoCajetin {
-  return paso(estadoInicial(orientacion, ordenes), [{ tipo: 'entrada' }]);
+  return paso(estadoInicial(orientacion, ordenes, suenan), [{ tipo: 'entrada' }]);
 }
 
 /** Usó uno de los cuatro botones de control. */
@@ -222,7 +228,7 @@ function repetirPaso(estado: EstadoCajetin): PasoCajetin {
   switch (momento.tipo) {
     case 'conocer':
       if (estado.celda.estado === 'pendiente') return paso(estado);
-      return paso(estado, [decirLoConocido(estado, { ...momento, completo: true })]);
+      return decirCompleto({ ...estado, momento: { ...momento, completo: true } });
     case 'buscar':
       return repetirAlBuscar(estado, momento);
     case 'dictado':
@@ -232,10 +238,27 @@ function repetirPaso(estado: EstadoCajetin): PasoCajetin {
     case 'explicacion':
       return paso(estado, [{ tipo: 'explicacion', orientacion }]);
     case 'sonido':
-      return paso(estado, [{ tipo: 'sonido', cual: momento.cual }]);
+      return paso(estado, [decirElSonido(estado, momento.cual)]);
     default:
       return paso(estado, [{ tipo: momento.tipo }]);
   }
+}
+
+/** Queda en el estado que se dice completo: si algo lo quita antes de oírse, se dice igual. */
+const decirCompleto = (
+  estado: EstadoCajetin & { momento: Extract<EstadoCajetin['momento'], { tipo: 'conocer' }> },
+): PasoCajetin => paso(estado, [decirLoConocido(estado, estado.momento)]);
+
+/**
+ * Qué hacer en el paso, como está ahora: para decirlo otra vez si algo lo quitó antes de publicarse. Vacío si
+ * lo dirá la celda cuando se resuelva: nada que invite a tocar sale antes (caso 462).
+ */
+export function instruccionDelPaso(estado: EstadoCajetin): readonly MensajeCajetin[] {
+  const { momento, menu, enPausa, celda } = estado;
+  if (enPausa) return [{ tipo: 'pausa' }];
+  if (menu !== null) return [preguntarSiSale(menu)];
+  if (momento.tipo !== 'conocer') return repetirPaso(estado).dice;
+  return celda.estado === 'pendiente' ? [] : [decirLoConocido(estado, momento)];
 }
 
 /** Partes en las que, después de explicar la orientación nueva, se repite qué hacer (caso 462). */
@@ -258,6 +281,17 @@ export function cambiarOrientacion(anterior: EstadoCajetin, orientacion: Orienta
   if (!REPITEN_QUE_HACER.includes(estado.momento.tipo)) return paso(estado, [cambio]);
   const repetido = repetirPaso(estado);
   return { ...repetido, dice: [cambio, ...repetido.dice] };
+}
+
+/**
+ * Se apagaron o se activaron los sonidos, o el navegador dejó de poder reproducirlos. Solo se dice algo si
+ * se apagan mientras se presentan: el paso no avanza solo (caso 465).
+ */
+export function cambiarSonidos(anterior: EstadoCajetin, suenan: boolean): PasoCajetin {
+  if (anterior.suenan === suenan) return paso(anterior);
+  const estado = { ...anterior, suenan };
+  const seCalla = estado.enPausa || estado.menu !== null || estado.momento.tipo !== 'sonido';
+  return suenan || seCalla ? paso(estado) : repetirPaso(estado);
 }
 
 /** Terminó la espera de lectura. Sin una espera en curso no hace nada. */
@@ -287,8 +321,45 @@ export function resolverCelda(anterior: EstadoCajetin, confirmo: boolean): PasoC
       return resolverAlBuscar(estado, momento);
     case 'dictado':
       return resolverAlDictar(estado, momento);
-    default:
+    // Lo dice la consigna del dictado que siga (casos 369 y 374).
+    case 'descanso':
+    case 'final':
       return paso(estado);
+    default:
+      return paso(estado, confirmo ? [] : [{ tipo: 'noBajo', puedeResponder: false }]);
+  }
+}
+
+/** Lo que se puede ver escrito de lo que está arriba al conocer los puntos, o null (casos 328 y 451). */
+export function queSeVeDeLoConocido(estado: EstadoCajetin): MensajeCajetin | null {
+  const { momento, celda, enPausa, menu } = estado;
+  if (enPausa || menu !== null || momento.tipo !== 'conocer' || celda.estado !== 'confirmada') {
+    return null;
+  }
+  return decirLoConocido(estado, { ...momento, completo: true });
+}
+
+/**
+ * Qué decir si roza los botones de puntos donde no se usan, o null si no se dice nada. Quien llama lo usa
+ * solo si ya no se oye nada: nunca corta una frase (casos 326 y 439).
+ */
+export function siRozaLosBotones(estado: EstadoCajetin): MensajeCajetin | null {
+  const { momento, celda, enPausa, menu } = estado;
+  const despues = (queHacer: QueHacer) => ({ tipo: 'botonesDespues', queHacer }) as const;
+  if (enPausa) return null;
+  if (menu !== null) return preguntarSiSale(menu);
+  switch (momento.tipo) {
+    case 'entrada':
+      return despues('levantar');
+    case 'explicacion':
+      return despues('probarlos');
+    case 'conocer':
+      if (celda.estado === 'pendiente') return null;
+      return celda.estado === 'fallida'
+        ? { tipo: 'noRespondio' }
+        : despues(queHacerAlConocer(momento));
+    default:
+      return null;
   }
 }
 

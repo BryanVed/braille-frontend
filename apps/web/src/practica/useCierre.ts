@@ -3,6 +3,7 @@ import { LETRA_SIN_EMPEZAR } from '@braille/core';
 import type { Narrador } from '../narracion/narrador';
 import { ESPERA_DE_BAJADA_MS, type ControlDePractica } from './ControlDePractica';
 import { EJERCICIO_INICIAL } from './ejercicio';
+import type { Cajetin } from './useCajetin';
 import type { Celda } from './useCelda';
 import type { Conexion } from './useConexion';
 import type { EstadoDelDispositivo } from './useDispositivo';
@@ -18,6 +19,7 @@ interface PartesDelCierre {
   pedidos: Pedidos;
   entradas: Entradas;
   celda: Celda;
+  cajetin: Cajetin;
   conexion: Conexion;
 }
 
@@ -33,6 +35,7 @@ export function useCierre({
   pedidos,
   entradas,
   celda,
+  cajetin,
   conexion,
 }: PartesDelCierre) {
   const { dispositivo, interrumpidoRef, interrupcionesRef } = estadoDelDispositivo;
@@ -40,6 +43,11 @@ export function useCierre({
   const { comparacionRef, nuevoPedido } = pedidos;
   const { actualizarLetra, celdaVirtualRef, lectorRef, letraRef, tecladoRef } = entradas;
   const { celdaRef } = celda;
+  const {
+    enfocar: enfocarCajetin,
+    esActual: esElCajetin,
+    hayAvance: hayAvanceDelCajetin,
+  } = cajetin;
   const { areaEscrituraRef, dejarDeAtender, presentarRef, tituloDispositivoRef } = conexion;
 
   useEffect(() => {
@@ -76,12 +84,15 @@ export function useCierre({
         return cerrarElPuerto();
       },
       hayAvance: () =>
+        hayAvanceDelCajetin() ||
         ejercicioRef.current.progreso !== EJERCICIO_INICIAL.progreso ||
         letraRef.current.marcados !== 0 ||
         tecladoRef.current.acorde !== 0 ||
         celdaVirtualRef.current !== 0,
-      enfocarEjercicio: () =>
-        (areaEscrituraRef.current ?? presentarRef.current ?? tituloDispositivoRef.current)?.focus(),
+      enfocarEjercicio: () => {
+        if (esElCajetin() && enfocarCajetin()) return;
+        (areaEscrituraRef.current ?? presentarRef.current ?? tituloDispositivoRef.current)?.focus();
+      },
     });
   }, [
     control,
@@ -89,6 +100,9 @@ export function useCierre({
     narrador,
     actualizarLetra,
     dejarDeAtender,
+    enfocarCajetin,
+    esElCajetin,
+    hayAvanceDelCajetin,
     nuevoPedido,
     areaEscrituraRef,
     celdaRef,

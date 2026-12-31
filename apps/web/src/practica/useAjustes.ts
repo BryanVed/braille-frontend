@@ -1,9 +1,10 @@
-import { useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ORIENTACION_INICIAL, SEGUNDOS_DE_CIERRE, type Orientacion } from '@braille/core';
 import * as guion from '../narracion/guion';
 import type { Narrador, OpcionesMensaje } from '../narracion/narrador';
 import type { ModoNarracion } from '../narracion/preferencia';
 import type { Sonidos } from '../sonido/sonidos';
+import type { Cajetin } from './useCajetin';
 import type { Entradas } from './useEntradas';
 import type { Pedidos } from './usePedidos';
 import type { Respuesta } from './useRespuesta';
@@ -19,6 +20,9 @@ export function useAjustes(sonidos: Sonidos) {
   const segundosRef = useRef(segundos);
   /** Clics y tonos (RF-36). */
   const [conSonidos, setConSonidos] = useState(true);
+  const conSonidosRef = useRef(conSonidos);
+  // Los sonidos duran más que la práctica: en una nueva quedan como la casilla, que empieza activada (caso 342).
+  useEffect(() => sonidos.activar(conSonidosRef.current), [sonidos]);
   /** El número de cada punto (RF-50). */
   const [conNumeros, setConNumeros] = useState(true);
   const conNumerosRef = useRef(conNumeros);
@@ -33,6 +37,7 @@ export function useAjustes(sonidos: Sonidos) {
     segundosRef,
     conSonidos,
     setConSonidos,
+    conSonidosRef,
     conNumeros,
     setConNumeros,
     conNumerosRef,
@@ -54,6 +59,7 @@ interface PartesDeCambiarAjustes {
   pedidos: Pedidos;
   entradas: Entradas;
   respuesta: Respuesta;
+  cajetin: Cajetin;
 }
 
 /**
@@ -69,6 +75,7 @@ export function useCambiarAjustes({
   pedidos,
   entradas,
   respuesta,
+  cajetin,
 }: PartesDeCambiarAjustes) {
   const {
     orientacionRef,
@@ -76,10 +83,12 @@ export function useCambiarAjustes({
     segundosRef,
     setSegundos,
     setConSonidos,
+    conSonidosRef,
     conNumerosRef,
     setConNumeros,
   } = ajustes;
-  const { anunciarSinMover, comparacionRef } = pedidos;
+  const { comparacionRef } = pedidos;
+  const { confirmarSinMover } = cajetin;
   const { dejarLetra } = entradas;
   const { anunciarComparacion } = respuesta;
 
@@ -88,7 +97,8 @@ export function useCambiarAjustes({
     if (nueva !== orientacionRef.current) dejarLetra();
     orientacionRef.current = nueva;
     setOrientacion(nueva);
-    anunciarSinMover(guion.orientacionElegida(nueva));
+    if (cajetin.cambiarOrientacion(nueva)) return;
+    confirmarSinMover(guion.orientacionElegida(nueva));
   }
 
   /**
@@ -99,7 +109,7 @@ export function useCambiarAjustes({
     segundosRef.current = nuevos;
     setSegundos(nuevos);
     if (!narrador.usaVoz) return;
-    anunciarSinMover(guion.tiempoElegido(nuevos));
+    confirmarSinMover(guion.tiempoElegido(nuevos));
   }
 
   /**
@@ -109,7 +119,7 @@ export function useCambiarAjustes({
   function confirmarAjuste(texto: string) {
     const comparacion = comparacionRef.current;
     if (comparacion?.fase !== 'invitando') {
-      anunciarSinMover(texto);
+      confirmarSinMover(texto);
       return;
     }
     comparacion.confirmacion = texto;
@@ -123,19 +133,22 @@ export function useCambiarAjustes({
   function elegirNumeros(activados: boolean) {
     conNumerosRef.current = activados;
     setConNumeros(activados);
-    if (!activados) narrador.olvidarPuntos();
-    if (narrador.usaVoz) confirmarAjuste(guion.numerosElegidos(activados));
+    const enElModuloCero = cajetin.esActual(); // allí los números se dicen siempre (caso 335)
+    if (!activados && !enElModuloCero) narrador.olvidarPuntos();
+    if (narrador.usaVoz) confirmarAjuste(guion.numerosElegidos(activados, enElModuloCero));
   }
 
   function elegirSonidos(activados: boolean) {
     if (sonidos.disponible) {
       sonidos.activar(activados);
+      conSonidosRef.current = activados;
       setConSonidos(activados);
     }
-    if (!narrador.usaVoz) return;
-    confirmarAjuste(
-      sonidos.disponible ? guion.sonidosElegidos(activados) : guion.sinAudio(modoNarracion),
-    );
+    const confirmacion = sonidos.disponible
+      ? guion.sonidosElegidos(activados)
+      : guion.sinAudio(modoNarracion);
+    if (cajetin.cambiarSonidos(narrador.usaVoz ? confirmacion : '')) return;
+    if (narrador.usaVoz) confirmarAjuste(confirmacion);
   }
 
   /** Lo que cambiar de modo calló de la comparación se dice una vez, por el modo nuevo (RF-16). */

@@ -95,14 +95,17 @@ export function usePedidos(narrador: Narrador) {
    * Anuncia algo que se pidió y que no mueve la celda. Si la celda baja para un nuevo intento, sigue
    * bajando: lo que se diga cuando termine espera a que esto se oiga completo.
    */
-  function anunciarSinMover(texto: string) {
-    if (comparacionRef.current?.fase === 'bajando') {
-      anunciar(texto, { prioridad: 'conexion' });
-      return;
-    }
-    nuevoPedido();
-    anunciarYComoSeguir(texto);
-  }
+  const anunciarSinMover = useCallback(
+    (texto: string, opciones?: OpcionesMensaje) => {
+      if (comparacionRef.current?.fase === 'bajando') {
+        anunciar(texto, { ...opciones, prioridad: 'conexion' });
+        return;
+      }
+      nuevoPedido();
+      anunciarYComoSeguir(texto, opciones);
+    },
+    [anunciar, anunciarYComoSeguir, nuevoPedido],
+  );
 
   return {
     anunciar,

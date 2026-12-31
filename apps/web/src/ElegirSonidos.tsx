@@ -12,6 +12,8 @@ interface PropsElegirSonidos {
   /** false si el navegador no tiene audio o falló. */
   hayAudio: boolean;
   modoNarracion: ModoNarracion;
+  /** Se practica el módulo 0: allí la nota es otra (RF-44). */
+  enElModuloCero: boolean;
 }
 
 /**
@@ -27,12 +29,13 @@ export function ElegirSonidos({
   onElegirSonidos,
   hayAudio,
   modoNarracion,
+  enElModuloCero,
 }: PropsElegirSonidos) {
   return (
     <>
       <h3 id="t-sonidos">Qué se oye al escribir</h3>
       <p id="nota-sonidos" className="nota">
-        {guion.NOTA_AL_ESCRIBIR}
+        {guion.notaAlEscribir(enElModuloCero)}
       </p>
       <div role="group" aria-labelledby="t-sonidos" aria-describedby="nota-sonidos">
         <label className="casilla">

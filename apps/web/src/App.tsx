@@ -29,22 +29,32 @@ interface PropsApp {
   permitirSimulador?: boolean;
   /** Practicar sin una cuenta. Solo en desarrollo y en las pruebas: en el build hay que entrar (P24). */
   permitirSinEntrar?: boolean;
+  /**
+   * Elegir el módulo 0. Le faltan los ejercicios: en el build sigue «todavía no está disponible» y se
+   * empieza en el módulo 1 (RF-44, caso 416).
+   */
+  permitirModuloCero?: boolean;
 }
 
 export function App({
   permitirSimulador = import.meta.env.DEV,
   permitirSinEntrar = import.meta.env.DEV,
+  permitirModuloCero = import.meta.env.DEV,
 }: PropsApp) {
   return (
     // Sin transiciones: React no aplaza el cambio de dirección, y el foco se mueve cuando ya se ve.
     <BrowserRouter useTransitions={false}>
-      <Sitio permitirSimulador={permitirSimulador} permitirSinEntrar={permitirSinEntrar} />
+      <Sitio
+        permitirSimulador={permitirSimulador}
+        permitirSinEntrar={permitirSinEntrar}
+        permitirModuloCero={permitirModuloCero}
+      />
     </BrowserRouter>
   );
 }
 
 /** Los dueños que no se desmontan al cambiar de dirección: la narración, los sonidos y la sesión. */
-function Sitio({ permitirSimulador, permitirSinEntrar }: Required<PropsApp>) {
+function Sitio({ permitirSimulador, permitirSinEntrar, permitirModuloCero }: Required<PropsApp>) {
   const { pathname } = useLocation();
   const [modo, setModo] = useState(leerPreferencia);
   /** El modo con que se abrió el sitio; null si hubo que preguntar. */
@@ -117,6 +127,7 @@ function Sitio({ permitirSimulador, permitirSinEntrar }: Required<PropsApp>) {
     <Principal
       permitirSimulador={permitirSimulador}
       permitirSinEntrar={permitirSinEntrar}
+      permitirModuloCero={permitirModuloCero}
       sesion={sesion}
       instantanea={instantanea}
       narrador={narrador}
