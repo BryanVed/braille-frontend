@@ -8,6 +8,8 @@ interface PropsSeccionCajetin {
   estado: EstadoCajetin;
   /** Sin él solo queda Repetir, que dice qué pasa con el dispositivo (caso 407). */
   hayDispositivo: boolean;
+  /** false también mientras se reinicia: lo que estaba arriba ya no está, y los botones siguen (caso 403). */
+  celdaLista: boolean;
   narrador: Pick<Narrador, 'decirControl' | 'olvidarControl'>;
   refSeccion: Ref<HTMLElement>;
   refTitulo: Ref<HTMLHeadingElement>;
@@ -27,12 +29,13 @@ function ignorarRepetido(evento: KeyboardEvent) {
 export function SeccionCajetin({
   estado,
   hayDispositivo,
+  celdaLista,
   narrador,
   refSeccion,
   refTitulo,
   onAccionar,
 }: PropsSeccionCajetin) {
-  const enLaCelda = hayDispositivo ? verDelCajetin(queSeVeDeLoConocido(estado)) : null;
+  const enLaCelda = celdaLista ? verDelCajetin(queSeVeDeLoConocido(estado)) : null;
   const botones = BOTONES_DEL_CAJETIN.filter(
     ({ accion }) => hayDispositivo || accion === 'repetir',
   );

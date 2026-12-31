@@ -17,6 +17,7 @@ interface PropsAjustes {
   sonidos: boolean;
   onElegirSonidos: (activados: boolean) => void;
   hayAudio: boolean;
+  enElModuloCero: boolean;
 }
 
 /** «Ajustes»: la narración y los controles provisionales de la escritura. */
@@ -32,6 +33,7 @@ export function SeccionAjustes({
   sonidos,
   onElegirSonidos,
   hayAudio,
+  enElModuloCero,
 }: PropsAjustes) {
   return (
     <section aria-labelledby="t-ajustes" className="barra-ajustes">
@@ -47,6 +49,7 @@ export function SeccionAjustes({
         onElegirSonidos={onElegirSonidos}
         hayAudio={hayAudio}
         modoNarracion={modoNarracion}
+        enElModuloCero={enElModuloCero}
       />
     </section>
   );

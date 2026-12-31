@@ -38,8 +38,7 @@ export interface SituacionDelEjercicio {
 export type OrigenAcorde = 'teclado' | 'celda virtual' | 'dispositivo';
 
 const enumerar = (signos: readonly Signo[]) => signos.map(nombreConArticulo).join(' y ');
-export const mayuscula = (texto: string) =>
-  texto.charAt(0).toLocaleUpperCase('es') + texto.slice(1);
+const mayuscula = (texto: string) => texto.charAt(0).toLocaleUpperCase('es') + texto.slice(1);
 
 // ───────────────────────── modo de narración ─────────────────────────
 
@@ -168,15 +167,22 @@ export const numerosQueEsperaron = (nuevos: readonly Punto[], repetidos: readonl
 
 // ───────────────────────── qué se oye al escribir ─────────────────────────
 
-export const NOTA_AL_ESCRIBIR =
-  'Ajuste provisional: al recargar la página, los clics, los tonos y los números vuelven a quedar activados. El número se dice solo con los botones del dispositivo. Si desactiva las dos casillas, no oirá nada al marcar un punto con los botones, hasta que se diga el resultado.';
+/** En el módulo 0 apagar los números no rige en la prueba de botones (caso 335, P69). */
+export const notaAlEscribir = (enElModuloCero: boolean) =>
+  `Ajuste provisional: al recargar la página, los clics, los tonos y los números vuelven a quedar activados. El número se dice solo con los botones del dispositivo. ${
+    enElModuloCero
+      ? 'Al probar los botones del módulo 0, los números se dicen siempre.'
+      : 'Si desactiva las dos casillas, no oirá nada al marcar un punto con los botones, hasta que se diga el resultado.'
+  }`;
 export const sinAudio = (modo: ModoNarracion) =>
   `Este navegador no puede reproducir clics ni tonos. La ${modo === 'voz' ? 'voz' : 'narración'} sigue igual.`;
 /** Las dos confirmaciones son solo de la voz del sitio: el lector ya dice cómo quedó la casilla. */
-export const numerosElegidos = (activados: boolean) =>
-  activados
-    ? 'Listo. Al marcar un punto se dirá su número.'
+export const numerosElegidos = (activados: boolean, enElModuloCero = false) => {
+  if (activados) return 'Listo. Al marcar un punto se dirá su número.';
+  return enElModuloCero
+    ? 'Listo. Ya no se dirá el número al escribir letras. En la prueba de botones sí se dirá.'
     : 'Listo. Ya no se dirá el número de cada punto.';
+};
 export const sonidosElegidos = (activados: boolean) =>
   activados
     ? 'Listo. Sonarán los clics al marcar y los tonos del resultado.'

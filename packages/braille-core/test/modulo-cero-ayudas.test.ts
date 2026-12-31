@@ -40,7 +40,7 @@ describe('326 y 439: rozar los botones de puntos', () => {
 
   it('en la entrada y en la explicación', () => {
     expect(alRozar(enParte.entrada())).toEqual(despues('levantar'));
-    expect(alRozar(enParte.explicacion())).toEqual(despues('probar'));
+    expect(alRozar(enParte.explicacion())).toEqual(despues('probarlos'));
   });
 
   it('si la celda falló repite el aviso, y si se mueve no dice nada', () => {

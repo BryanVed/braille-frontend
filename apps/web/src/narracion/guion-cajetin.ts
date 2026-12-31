@@ -25,8 +25,12 @@ export const BOTONES_DEL_CAJETIN: readonly { accion: AccionDeControl; nombre: st
 /** Las partes del módulo: al pasar de una a otra, el foco va al encabezado (caso 431). */
 export const parteDe = ({ momento }: EstadoCajetin): 'conocer' | 'botones' =>
   momento.tipo === 'entrada' || momento.tipo === 'conocer' ? 'conocer' : 'botones';
+const NOMBRE_DE_LA_PARTE = { conocer: 'conocer los puntos', botones: 'probar los botones' };
 export const tituloDelCajetin = (estado: EstadoCajetin) =>
-  `Módulo 0: ${parteDe(estado) === 'conocer' ? 'conocer los puntos' : 'probar los botones'}`;
+  `Módulo 0: ${NOMBRE_DE_LA_PARTE[parteDe(estado)]}`;
+/** Al volver desde otro módulo o desde la pausa: con la voz, nadie más lee el encabezado (caso 317, P68). */
+export const volvioAlCajetin = (estado: EstadoCajetin) =>
+  `Volvió al módulo 0: ${NOMBRE_DE_LA_PARTE[parteDe(estado)]}.`;
 
 const ENTRADA =
   'Módulo 0, Conocer el cajetín. En la página hay cuatro botones: Repetir, Siguiente, Confirmar y Menú. Se llega con Tabulador y se activan con Enter. Para levantar los seis puntos, pulse Confirmar.';
@@ -123,10 +127,11 @@ const QUE_HACER: Record<QueHacer, string> = {
   describirOProbar: `Para oír cómo es, pulse Siguiente. ${PASAR_A_LOS_BOTONES}`,
   otraFormaOProbar: OTRA_FORMA_O_BOTONES,
   probar: PASAR_A_LOS_BOTONES,
+  probarlos: 'Para probarlos, pulse Confirmar.',
 };
 
 /** Lo que se dice. Los mensajes de los ejercicios y del final llegan con ellos. */
-export function decirDelCajetin(mensaje: MensajeCajetin, { momento }: EstadoCajetin): string {
+export function decirDelCajetin(mensaje: MensajeCajetin): string {
   switch (mensaje.tipo) {
     case 'entrada':
       return ENTRADA;
@@ -158,13 +163,8 @@ export function decirDelCajetin(mensaje: MensajeCajetin, { momento }: EstadoCaje
       return PAUSA;
     case 'noHayMas':
       return 'Aquí no hay más opciones. Pulse Repetir para oír la instrucción.';
-    case 'botonesDespues': {
-      const queHacer =
-        momento.tipo === 'explicacion'
-          ? 'Para probarlos, pulse Confirmar.'
-          : QUE_HACER[mensaje.queHacer];
-      return `Los botones de puntos se usan después. ${queHacer}`;
-    }
+    case 'botonesDespues':
+      return `Los botones de puntos se usan después. ${QUE_HACER[mensaje.queHacer]}`;
     case 'noRespondio':
       return 'La celda no respondió. Pulse Repetir para intentarlo otra vez.';
     case 'noBajo':

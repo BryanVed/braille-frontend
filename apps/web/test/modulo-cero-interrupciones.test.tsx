@@ -32,6 +32,7 @@ afterEach(() => {
 
 const SIN_CONFIRMAR = { responderAck: false };
 const LISTO = 'Dispositivo listo.';
+const NO_BAJO = 'La celda no confirmó que bajó.';
 const DESCONEXION =
   'Se desconectó el dispositivo. Revise el cable y active «Reconectar». Su ejercicio sigue donde lo dejó.';
 
@@ -509,7 +510,34 @@ describe('RF-44 y P62: el nombre de los cuatro botones con la voz del sitio', ()
     expect(t.region()).toBe('');
   });
 
-  it('428: espera al número de un punto y a que se diga que la celda no bajó', async () => {
+  it('338 y 428: el nombre sale antes que «La celda no confirmó que bajó.», y no corta ese aviso', async () => {
+    const { usuario, falso, sintesis } = await enElCajetinConVoz('punto 6');
+    const siguienteControl = async () => {
+      await usuario.tab();
+      await pasar(100);
+      return document.activeElement?.textContent ?? '';
+    };
+    cambiarOpciones(falso, SIN_CONFIRMAR);
+    await usar(usuario, 'Confirmar');
+    expect(sintesis.sonando).toMatch(/^Ahora, los botones de puntos/); // T5
+    await fallar(falso);
+    const primero = await siguienteControl();
+    expect(primero).toBe('Repetir');
+    expect(sintesis.sonando).toBe(primero); // corta la explicación, no el aviso que espera
+    sintesis.terminar();
+    await pasar(100);
+    expect(sintesis.sonando).toBe(NO_BAJO);
+    const segundo = await siguienteControl();
+    expect(sintesis.sonando).toBe(NO_BAJO);
+    sintesis.terminar();
+    await pasar(100);
+    expect(sintesis.sonando).toBe(segundo);
+    sintesis.terminar();
+    await pasar(1_000);
+    expect(sintesis.dichas.filter((dicha) => dicha === NO_BAJO)).toHaveLength(1);
+  });
+
+  it('428: espera al número de un punto', async () => {
     const { usuario, falso, sintesis } = await enElCajetinConVoz('prueba');
     await pulsar(falso, 5);
     await pasar(100);
@@ -623,7 +651,7 @@ describe('RF-44: el foco dentro del módulo', () => {
   });
 
   it('409: el módulo entero, solo con el teclado, sin perder nunca el foco', async () => {
-    const { usuario, falso } = await enElCajetin();
+    const { usuario, falso } = await enElCajetin('entrada', {}, { audio: true });
     const conTeclado = async (nombre: t.AccionDeLaPagina) => {
       for (let i = 0; i < 40 && document.activeElement !== boton(nombre); i += 1) {
         await usuario.tab();
@@ -639,6 +667,16 @@ describe('RF-44: el foco dentro del módulo', () => {
     expect(t.region()).toBe(t.T5);
     await conTeclado('Confirmar');
     expect(t.region()).toBe(t.T7);
+    await conTeclado('Confirmar');
+    await pasar(600);
+    expect(t.region()).toBe(t.T8);
+    await conTeclado('Siguiente');
+    await pasar(600);
+    expect(t.region()).toBe(t.T9);
+    await conTeclado('Confirmar'); // el último: vuelve al principio, sin perder el foco
+    expect(t.region()).toContain(t.T1);
+    await conTeclado('Confirmar'); // en la entrada, Menú sale sin preguntar
+    expect(t.region()).toBe(t.T36);
     await conTeclado('Menú');
     await conTeclado('Siguiente');
     await conTeclado('Confirmar');

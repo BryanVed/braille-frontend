@@ -87,7 +87,8 @@ Los paquetes exportan su `src/index.ts` directamente (sin paso de compilación).
   mirar `cerradaRef`.
 - **Recorrido (`apps/web/recorrido/`):** corre contra el build, con la API en el 3100, y Chrome lleva ahí el 3000 con
   `--host-resolver-rules`. Nunca cuentas ni datos reales: la CI publica la traza si falla. Sin reintentos: si falla a
-  ratos, se busca la causa. No cubre `pagehide` ni el caso 230, que siguen a mano.
+  ratos, se busca la causa. También comprueba que el módulo 0 no se puede elegir en el build (caso 416), con una
+  placa falsa dentro de la página. No cubre `pagehide` ni el caso 230, que siguen a mano.
 - **Practicar sin entrar** es un permiso aparte del simulador: `App` recibe `permitirSinEntrar`, por defecto
   `import.meta.env.DEV`. En las pruebas `fetch` siempre es la API falsa (`test/preparacion.ts`, `test/api-falsa.ts`).
 - **El dispositivo es un periférico sin lógica de dominio:** mueve puntos y reporta acordes. Toda
@@ -107,7 +108,8 @@ Los paquetes exportan su `src/index.ts` directamente (sin paso de compilación).
   Tras un error levanta la letra pedida (`Comparacion` en `usePedidos.ts`): el siguiente botón o tecla solo la
   baja y no marca. Después de una presentación o de «Mostrar en la celda», el primero la baja en silencio y
   sí marca. Todo pedido que calle la invitación debe dejar la fase en `lista` (lo hace `nuevoPedido`); lo
-  que no mueve la celda se anuncia con `anunciarSinMover`.
+  que no mueve la celda se anuncia con `anunciarSinMover`. Que la celda no confirmó que bajó solo lo recuerda
+  `useCelda`: no reponer ese aviso desde otro lugar.
 - **Dictar y explicar el error (RF-15):** la clase sale de `evaluar` (`braille-core`) en el orden de RN-53, el mismo de
   `resultadoDeEscritura` en la API: si cambia uno, cambia el otro y sus pruebas. Al responder solo se nombran letras;
   cualquier otro signo se dice por sus puntos. Los puntos de la letra que se dicta son la respuesta: no van en la
@@ -125,13 +127,16 @@ Los paquetes exportan su `src/index.ts` directamente (sin paso de compilación).
 - **Número de cada punto (RF-50):** lo dice `narrador.decirPuntos`, nunca `narrar`: va aparte de la cola, no corta
   nada y los que esperan se juntan en una frase. Qué quedó marcado lo dice `puntosRecienMarcados`
   (`braille-core`), que incluye lo recuperado de un mensaje perdido. `actualizarLetra` los descarta cuando no
-  queda nada marcado; si lo marcado queda en pausa, `dejarLetra`. En las pruebas, `anuncios` y `sintesis.dichas`
+  queda nada marcado; si lo marcado queda en pausa, `dejarLetra`. En la prueba libre del módulo 0 van `sueltos`: no
+  se resumen («Punto marcado…») y el que ya empezó no se repite. En las pruebas, `anuncios` y `sintesis.dichas`
   no traen los números (`apps/web/test/numeros.ts`): para verlos, `registrarCadaAnuncio(region, true)` o
   `sintesis.numerosAparte = false`.
 - **Módulo 0 (RF-44, ADR-0028):** `cajetin.ts` (`braille-core`) decide y `useCajetin` cumple lo que su comentario pide a
   quien lo llama. Cada paso sale en este orden: foco, celda, aviso; nunca se invita a tocar antes del `ack` ni tras una
   falla. Las formas no se nombran como letras, tampoco en la pantalla. Solo se elige con `permitirModuloCero`, por
   defecto `import.meta.env.DEV`. Mientras se practica otro módulo sigue recibiendo los botones, sin decir ni mover nada.
+  Siguiente y Confirmar no hacen nada mientras la instrucción del paso no se publique (`faltaLaInstruccionRef`): todo
+  camino nuevo debe terminar por publicarla. Si `tono()` devuelve false, no se habla del tono.
   `volverAlPrincipio` es provisional: se borra al construir los ejercicios de buscar.
 - **Sin red en el ciclo de práctica:** respuesta → evaluación → retroalimentación ocurre en el
   navegador. El backend solo recibirá el progreso ya registrado.
@@ -176,7 +181,8 @@ cambio por terminado, correr esos cinco en ese orden.
 - **Nombre del control enfocado:** corta una instrucción o un aviso, salvo que lleven `elNombreLoEspera` (lo que no
   se puede perder), y espera a un resultado, a la conexión y a los números. `decirControl` recibe una función, que se
   llama al decirlo: el estado puede cambiar mientras espera. Si otro mensaje lo desplaza antes de oírse, sale después. Un reinicio de la placa tampoco
-  lo descarta (`callar({ conservaElControl: true })`). Si ya no está el foco, `olvidarControl`.
+  lo descarta (`callar({ conservaElControl: true })`). Con `esperaConOtros`, dos avisos que no se pueden perder se
+  esperan en lugar de reemplazarse. Si ya no está el foco, `olvidarControl`.
 - Las teclas F D S J K L solo se capturan dentro del área con `role="application"`; fuera de ella
   pertenecen a la navegación rápida de NVDA y JAWS. El bloque `eslint-disable` de `jsx-a11y`
   alrededor de esa área es intencional: no quitarlo ni ampliarlo.

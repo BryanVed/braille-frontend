@@ -1753,8 +1753,113 @@ describe('RF-18, P62: el nombre del control que tiene el foco, con la voz del si
   });
 });
 
+describe('RF-35: la respuesta escrita, si el nombre de un control se dice antes que la letra nueva', () => {
+  it('se borra al empezar el nombre: no espera a que termine', () => {
+    const { narrador, escrito, terminar } = montar('voz');
+    narrador.narrar('Así se escribe la a: punto uno.', { ...RESULTADO, daLaRespuesta: true });
+    narrador.narrar('Escriba la be.', { sobreElObjetivo: true });
+    narrador.retirarRespuesta();
+    narrador.decirControl(() => 'Módulo 2, cerrado');
+    expect(escrito().texto).toBe('Así se escribe la a: punto uno.'); // todavía suena
+    terminar();
+    expect(escrito().texto).toBe('');
+    terminar();
+    expect(escrito().texto).toBe('Escriba la be.');
+  });
+});
+
+describe('RF-44, casos 331 a 335: los números sueltos de la prueba libre', () => {
+  const SUELTOS = { sueltos: true };
+  const cinco = { nuevos: m([5]), repetidos: 0 };
+
+  it('el que no alcanzó a sonar sale después, solo, aunque lo corte una consigna o un resultado', () => {
+    const { narrador, dichas, terminar } = montar('voz');
+    narrador.decirPuntos(cinco, SUELTOS);
+    narrador.narrar('Pulse un botón de puntos.');
+    narrador.narrar('Listo.', RESULTADO);
+    vi.advanceTimersByTime(5_000); // con las letras, después de tanto se resumirían
+    terminar();
+    expect(dichas).toEqual(['Cinco', 'Pulse un botón de puntos.', 'Listo.', 'Cinco']);
+  });
+
+  it('el que ya empezó y se cortó no se repite; los que esperaban sí salen', () => {
+    const { narrador, dichas, empezar, terminar } = montar('voz');
+    narrador.decirPuntos(cinco, SUELTOS);
+    empezar();
+    narrador.decirPuntos({ nuevos: m([2]), repetidos: 0 }, SUELTOS);
+    narrador.narrar('Pulse un botón de puntos.');
+    terminar();
+    expect(dichas).toEqual(['Cinco', 'Pulse un botón de puntos.', 'Dos']);
+  });
+
+  it('al cambiar de modo, el que falta sale por el nuevo', () => {
+    const { narrador, region } = montar('voz');
+    narrador.narrar('Pulse un botón de puntos.');
+    narrador.decirPuntos(cinco, SUELTOS);
+    narrador.cambiarModo('lector');
+    vi.advanceTimersByTime(2_000);
+    expect(region).toEqual(['Cinco']);
+  });
+
+  it('se olvidan al pedirlo y al interrumpirse el dispositivo', () => {
+    for (const olvidar of ['olvidarPuntos', 'callar'] as const) {
+      const { narrador, dichas, voz } = montar('voz');
+      narrador.narrar('Pulse un botón de puntos.');
+      narrador.decirPuntos(cinco, SUELTOS);
+      narrador[olvidar]();
+      voz.callar();
+      narrador.callar();
+      vi.advanceTimersByTime(2_000);
+      expect(dichas).toEqual(['Pulse un botón de puntos.']);
+    }
+  });
+});
+
+describe('RF-44, casos 338, 393 y 425: un aviso que no se puede perder', () => {
+  const NO_BAJO = 'La celda no confirmó que bajó.';
+  const PROTEGIDO = { prioridad: 'aviso', elNombreLoEspera: true } as const;
+  const INSISTE = { ...PROTEGIDO, esperaConOtros: true } as const;
+
+  it.each([
+    ['primero él', NO_BAJO, 'Su sesión venció.'],
+    ['primero el otro', 'Su sesión venció.', NO_BAJO],
+  ])('espera con otro protegido y se dicen los dos: %s', (_cual, uno, otro) => {
+    const { narrador, dichas, terminar } = montar('voz');
+    const opciones = (texto: string) => (texto === NO_BAJO ? INSISTE : PROTEGIDO);
+    narrador.narrar('Ahora, los botones.');
+    narrador.narrar(uno, opciones(uno));
+    narrador.narrar(otro, opciones(otro));
+    terminar();
+    terminar();
+    expect(dichas).toEqual(['Ahora, los botones.', uno, otro]);
+  });
+
+  it('tampoco corta al que ya suena', () => {
+    const { narrador, dichas, terminar } = montar('voz');
+    narrador.narrar('Su sesión venció.', PROTEGIDO);
+    narrador.narrar(NO_BAJO, INSISTE);
+    expect(dichas).toEqual(['Su sesión venció.']);
+    terminar();
+    expect(dichas).toEqual(['Su sesión venció.', NO_BAJO]);
+  });
+
+  it('entre dos avisos corrientes, o el mismo dos veces, vale el último', () => {
+    const { narrador, dichas, terminar } = montar('voz');
+    narrador.narrar('Ahora, los botones.');
+    narrador.narrar(NO_BAJO, INSISTE);
+    narrador.narrar(NO_BAJO, INSISTE);
+    terminar();
+    terminar();
+    vi.advanceTimersByTime(100);
+    expect(dichas).toEqual(['Ahora, los botones.', NO_BAJO]);
+    narrador.narrar('Uno.', PROTEGIDO);
+    narrador.narrar('Dos.', PROTEGIDO);
+    expect(dichas.at(-1)).toBe('Dos.');
+  });
+});
+
 describe('RF-44: el mensaje que presenta un sonido o cuenta como dicho', () => {
-  it('328: el tono suena cuando le llega el turno a su texto, no sobre otra frase', () => {
+  it('340: el tono suena cuando le llega el turno a su texto, no sobre otra frase', () => {
     const { narrador, dichas, terminar } = montar('voz');
     const alLlegarSuTurno = vi.fn(() => 300);
     narrador.narrar('Correcto.', RESULTADO);
@@ -1768,7 +1873,7 @@ describe('RF-44: el mensaje que presenta un sonido o cuenta como dicho', () => {
     expect(alLlegarSuTurno).toHaveBeenCalledOnce();
   });
 
-  it('328: con el lector, el texto llega a la región después del tono', () => {
+  it('341: con el lector, el texto llega a la región después del tono', () => {
     const { narrador, region } = montar('lector');
     narrador.narrar('Este sonido dice que acertó.', { alLlegarSuTurno: () => 300 });
     vi.advanceTimersByTime(299);
@@ -1777,7 +1882,7 @@ describe('RF-44: el mensaje que presenta un sonido o cuenta como dicho', () => {
     expect(region).toEqual(['Este sonido dice que acertó.']);
   });
 
-  it('328: si algo lo reemplaza antes de su turno, el tono no suena', () => {
+  it('340: si algo lo reemplaza antes de su turno, el tono no suena', () => {
     const { narrador, terminar } = montar('voz');
     const alLlegarSuTurno = vi.fn(() => 300);
     narrador.narrar('Correcto.', RESULTADO);

@@ -23,6 +23,11 @@ export interface OpcionesMensaje {
   sobreLaCelda?: boolean;
   /** El nombre de un control lo espera aunque no sea un resultado: ver `decirControl` (P62 y P65). */
   elNombreLoEspera?: boolean;
+  /**
+   * Es para un aviso con `elNombreLoEspera` que no se puede perder: ni quita de la espera a otro aviso así ni
+   * lo corta, y tampoco al revés. Se dicen los dos, en el orden en que llegaron.
+   */
+  esperaConOtros?: boolean;
   /** Pide escribir una letra: no vale si se elige otra para dictar. */
   sobreElObjetivo?: boolean;
   /**
@@ -70,6 +75,11 @@ interface Numeros {
   desde: number;
   /** Una consigna cortó la frase y no se sabe cuáles se oyeron: se dicen todos los marcados. */
   cortados: boolean;
+  /**
+   * Cada uno se entiende solo, aunque salga tarde: es la prueba libre del módulo 0, que no forma una letra. No
+   * se resumen, y el que ya empezó a sonar no se repite (casos 331 a 334).
+   */
+  sueltos: boolean;
 }
 
 interface Mensaje extends OpcionesMensaje {
@@ -96,6 +106,12 @@ const loEsperaElControl = (mensaje: Mensaje) =>
   urgencia(mensaje) <= URGENCIA.resultado ||
   mensaje.numeros !== undefined ||
   mensaje.elNombreLoEspera === true;
+
+/** Los dos son avisos que no se pueden perder: ninguno reemplaza al otro. */
+const esperanLosDos = (uno: Mensaje, otro: Mensaje) =>
+  [uno, otro].every((m) => urgencia(m) === URGENCIA.aviso && m.elNombreLoEspera === true) &&
+  (uno.esperaConOtros === true || otro.esperaConOtros === true) &&
+  uno.texto !== otro.texto;
 
 /** Un mensaje que ya sonó, o que ya no va a sonar, no vuelve a avisar. */
 function resolver(mensaje: Mensaje | null, sono: boolean): void {
@@ -206,21 +222,33 @@ export class Narrador {
   narrar(texto: string, opciones: OpcionesMensaje = {}): void {
     const saleDesde = performance.now() + (opciones.esperaMs ?? 0);
     const mensaje: Mensaje = { ...opciones, texto, saleDesde };
-    // Se cerró la letra o se interrumpió el dispositivo: sus números ya no importan.
-    if (urgencia(mensaje) <= URGENCIA.resultado) this.numeros = null;
-    const antes = this.urgenciaDeLoQueVaAntes();
-    if (antes !== null && urgencia(mensaje) > antes) {
-      this.quitarDeEspera((otro) => urgencia(otro) >= urgencia(mensaje));
+    // Se cerró la letra o se interrumpió el dispositivo: sus números ya no importan. Los sueltos no son de
+    // ninguna letra.
+    const olvidaLosNumeros = urgencia(mensaje) <= URGENCIA.resultado;
+    if (olvidaLosNumeros && !this.numeros?.sueltos) this.numeros = null;
+    const primero = this.loQueVaAntes();
+    const debeEsperar =
+      primero === 'control'
+        ? urgencia(mensaje) > URGENCIA.control
+        : primero !== undefined &&
+          (urgencia(mensaje) > urgencia(primero) || esperanLosDos(mensaje, primero));
+    if (debeEsperar) {
+      this.quitarDeEspera(
+        (otro) => urgencia(otro) >= urgencia(mensaje) && !esperanLosDos(mensaje, otro),
+      );
       this.enEspera.push(mensaje);
       return;
     }
-    if (urgencia(mensaje) > URGENCIA.resultado) this.recuperarNumeros(true);
+    if (!olvidaLosNumeros || this.actual?.numeros?.sueltos) this.recuperarNumeros(true);
     this.descartar();
     this.emitir(mensaje);
   }
 
-  /** Se pulsaron estos puntos con los botones: dice sus números apenas se pueda (RF-50). */
-  decirPuntos({ nuevos, repetidos }: Pulsacion): void {
+  /**
+   * Se pulsaron estos puntos con los botones: dice sus números apenas se pueda (RF-50). `sueltos`: no son de
+   * una letra.
+   */
+  decirPuntos({ nuevos, repetidos }: Pulsacion, { sueltos = false } = {}): void {
     if ((nuevos | repetidos) === 0) return;
     const { actual } = this;
     // Se repite un punto cuyo número va a salir y todavía no se oye: sale solo que ya estaba marcado.
@@ -236,7 +264,7 @@ export class Narrador {
     const juntos = new Map(puntos);
     mascaraAPuntos(nuevos).forEach((p) => juntos.set(p, false));
     mascaraAPuntos(repetidos).forEach((p) => juntos.set(p, true));
-    this.numeros = { puntos: juntos, desde, cortados };
+    this.numeros = { puntos: juntos, desde, cortados, sueltos };
     if (!sobra) {
       this.seguirConLosNumeros();
       return;
@@ -355,7 +383,8 @@ export class Narrador {
   }
 
   cambiarModo(modo: ModoNarracion): void {
-    this.numeros = null;
+    this.recuperarNumeros(true);
+    if (!this.numeros?.sueltos) this.numeros = null; // los sueltos que faltan salen por el modo nuevo
     this.descartar();
     this.control = null;
     window.clearTimeout(this.temporizadorDeAviso);
@@ -364,6 +393,7 @@ export class Narrador {
     this.escritoSobreLaCelda = false;
     this.anotarRespuesta(false);
     this.escribir({ region: '', texto: '' });
+    if (this.numeros) this.seguirEnseguida();
   }
 
   /** Por la región live, aunque el modo sea la voz: es para cuando la voz no sirve. */
@@ -391,11 +421,9 @@ export class Narrador {
     return this.enEspera[0];
   }
 
-  /** La del actual o, si se acaba de callar y lo que espera todavía no sale, la de lo primero que saldrá. */
-  private urgenciaDeLoQueVaAntes(): number | null {
-    const primero = this.actual ?? this.elQueSigue();
-    if (primero === undefined) return null;
-    return primero === 'control' ? URGENCIA.control : urgencia(primero);
+  /** El actual o, si se acaba de callar y lo que espera todavía no sale, lo primero que saldrá. */
+  private loQueVaAntes(): Mensaje | 'control' | undefined {
+    return this.actual ?? this.elQueSigue();
   }
 
   private emitir(mensaje: Mensaje): void {
@@ -473,6 +501,8 @@ export class Narrador {
     const { control } = this;
     if (control !== null && this.elQueSigue() === 'control') {
       this.control = null;
+      // El nombre no reemplaza lo escrito: si da la respuesta de otra letra, no puede esperar a que termine.
+      if (this.respuestaPorBorrar) this.borrarRespuesta({ texto: '' });
       this.emitir({ texto: control(), control, saleDesde: performance.now() });
       return;
     }
@@ -502,28 +532,27 @@ export class Narrador {
   private emitirNumeros(): void {
     if (!this.numeros) return;
     const { numeros } = this;
-    const { puntos, desde, cortados } = numeros;
+    const { puntos, desde, cortados, sueltos } = numeros;
     this.numeros = null;
     const ahora = performance.now();
     const todos = [...puntos.keys()];
     const nuevos = todos.filter((p) => !puntos.get(p));
     const repetidos = todos.filter((p) => puntos.get(p));
+    const seResumen = !sueltos && ahora - desde > ESPERA_DE_NUMEROS_MS;
     let texto = puntosMarcados(todos);
-    if (!cortados) {
-      const decir = ahora - desde > ESPERA_DE_NUMEROS_MS ? numerosQueEsperaron : numerosDePuntos;
-      texto = decir(nuevos, repetidos);
-    }
+    if (!cortados) texto = (seResumen ? numerosQueEsperaron : numerosDePuntos)(nuevos, repetidos);
     this.emitir({ texto, numeros, saleDesde: ahora });
   }
 
-  /** Se va a callar la frase actual: si dice números, todos vuelven a esperar. */
+  /** Se va a callar la frase actual: si dice números, todos vuelven a esperar, salvo sueltos que ya se oían. */
   private recuperarNumeros(cortados: boolean): void {
     const frase = this.actual?.numeros;
-    if (!frase) return;
+    if (!frase || (frase.sueltos && this.actual?.empezo)) return;
     this.numeros = {
       puntos: new Map([...frase.puntos, ...(this.numeros?.puntos ?? [])]),
       desde: frase.desde,
-      cortados: cortados || frase.cortados,
+      cortados: !frase.sueltos && (cortados || frase.cortados),
+      sueltos: frase.sueltos,
     };
   }
 

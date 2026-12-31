@@ -335,7 +335,7 @@ export function siRozaLosBotones(estado: EstadoCajetin): MensajeCajetin | null {
     case 'entrada':
       return despues('levantar');
     case 'explicacion':
-      return despues('probar');
+      return despues('probarlos');
     case 'conocer':
       if (celda.estado === 'pendiente') return null;
       return celda.estado === 'fallida'

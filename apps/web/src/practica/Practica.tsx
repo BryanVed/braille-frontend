@@ -94,7 +94,7 @@ export function Practica({
     estadoDelDispositivo;
   const { ejercicio, ejercicioRef, actualizarEjercicio, ultimaActividadRef } = enCurso;
   const { orientacion, segundos, conSonidos, conNumeros, hayAudio } = ajustes;
-  const { anunciar, comparacionRef, nuevoPedido, anunciarSinMover } = pedidos;
+  const { anunciar, comparacionRef, nuevoPedido } = pedidos;
   const {
     celdaVirtual,
     actualizarCeldaVirtual,
@@ -105,10 +105,10 @@ export function Practica({
     ultimoAcorde,
     setUltimoAcorde,
   } = entradas;
-  const { celdaLevantada, fallarEnSilencio } = celda;
+  const { celdaLevantada } = celda;
   const { repetirInstruccion } = respuesta;
   const { modulo, progreso } = ejercicio;
-  const { accionar, esActual: esElCajetin } = cajetin;
+  const { accionar, confirmarSinMover, esActual: esElCajetin } = cajetin;
   const estadoDelCajetin = cajetin.enCurso?.esActual ? cajetin.enCurso.estado : null;
   const esFisico = dispositivo !== simulador;
   /**
@@ -165,7 +165,6 @@ export function Practica({
     entradas,
     celda,
     respuesta,
-    botones: cajetin,
     cajetin,
     repetirUltimo,
   });
@@ -225,18 +224,18 @@ export function Practica({
     const actual = ejercicioRef.current;
     const posicion = MODULOS_DISPONIBLES.indexOf(nuevo);
     if (posicion === -1) {
-      anunciarSinMover(guion.moduloNoDisponible(nuevo));
+      confirmarSinMover(guion.moduloNoDisponible(nuevo));
       return;
     }
     if (!moduloAbierto(actual.progreso, nuevo, MODULOS_DISPONIBLES)) {
       const anterior = MODULOS_DISPONIBLES[posicion - 1]!;
-      anunciarSinMover(guion.moduloCerrado(nuevo, anterior));
+      confirmarSinMover(guion.moduloCerrado(nuevo, anterior));
       return;
     }
-    const faltaDecirQueNoBajo = cajetin.dejar();
+    cajetin.dejar();
     ultimaActividadRef.current = 'instruccion';
     if (nuevo === actual.modulo && comparacionRef.current) {
-      anunciarSinMover(guion.letrasDelModulo(nuevo)); // la comparación sigue: todavía no se escribe
+      confirmarSinMover(guion.letrasDelModulo(nuevo)); // la comparación sigue: todavía no se escribe
       return;
     }
     nuevoPedido();
@@ -248,7 +247,6 @@ export function Practica({
       actualizarCeldaVirtual(0);
     }
     anunciar(guion.entradaAlModulo(ejercicioRef.current));
-    if (faltaDecirQueNoBajo) fallarEnSilencio();
   }
 
   /**
@@ -300,6 +298,7 @@ export function Practica({
         sonidos={conSonidos}
         onElegirSonidos={elegirSonidos}
         hayAudio={hayAudio}
+        enElModuloCero={estadoDelCajetin !== null}
       />
 
       {practicaDisponible && (
@@ -319,6 +318,7 @@ export function Practica({
         <SeccionCajetin
           estado={estadoDelCajetin}
           hayDispositivo={practicaDisponible}
+          celdaLista={practicaDisponible && puedeMoverCelda(estado)}
           narrador={narrador}
           refSeccion={cajetin.seccionRef}
           refTitulo={cajetin.tituloRef}

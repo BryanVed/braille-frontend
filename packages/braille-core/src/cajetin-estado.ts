@@ -69,7 +69,14 @@ export type MensajeCajetin =
 
 /** Los caminos de cada paso en el que los botones de puntos no se usan. */
 export type QueHacer =
-  'levantar' | 'seguir' | 'formasOProbar' | 'describirOProbar' | 'otraFormaOProbar' | 'probar';
+  | 'levantar'
+  | 'seguir'
+  | 'formasOProbar'
+  | 'describirOProbar'
+  | 'otraFormaOProbar'
+  | 'probar'
+  /** Como `probar`, cuando se acaba de hablar de los botones. */
+  | 'probarlos';
 
 export type InvitacionABuscar = 'primero' | 'otro' | 'vueltaFinal' | 'repetir';
 

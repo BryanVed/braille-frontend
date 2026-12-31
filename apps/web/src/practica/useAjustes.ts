@@ -1,4 +1,4 @@
-import { useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ORIENTACION_INICIAL, SEGUNDOS_DE_CIERRE, type Orientacion } from '@braille/core';
 import * as guion from '../narracion/guion';
 import type { Narrador, OpcionesMensaje } from '../narracion/narrador';
@@ -21,6 +21,8 @@ export function useAjustes(sonidos: Sonidos) {
   /** Clics y tonos (RF-36). */
   const [conSonidos, setConSonidos] = useState(true);
   const conSonidosRef = useRef(conSonidos);
+  // Los sonidos duran más que la práctica: en una nueva quedan como la casilla, que empieza activada (caso 342).
+  useEffect(() => sonidos.activar(conSonidosRef.current), [sonidos]);
   /** El número de cada punto (RF-50). */
   const [conNumeros, setConNumeros] = useState(true);
   const conNumerosRef = useRef(conNumeros);
@@ -85,7 +87,8 @@ export function useCambiarAjustes({
     conNumerosRef,
     setConNumeros,
   } = ajustes;
-  const { anunciarSinMover, comparacionRef } = pedidos;
+  const { comparacionRef } = pedidos;
+  const { confirmarSinMover } = cajetin;
   const { dejarLetra } = entradas;
   const { anunciarComparacion } = respuesta;
 
@@ -95,7 +98,7 @@ export function useCambiarAjustes({
     orientacionRef.current = nueva;
     setOrientacion(nueva);
     if (cajetin.cambiarOrientacion(nueva)) return;
-    anunciarSinMover(guion.orientacionElegida(nueva));
+    confirmarSinMover(guion.orientacionElegida(nueva));
   }
 
   /**
@@ -106,7 +109,7 @@ export function useCambiarAjustes({
     segundosRef.current = nuevos;
     setSegundos(nuevos);
     if (!narrador.usaVoz) return;
-    anunciarSinMover(guion.tiempoElegido(nuevos));
+    confirmarSinMover(guion.tiempoElegido(nuevos));
   }
 
   /**
@@ -116,7 +119,7 @@ export function useCambiarAjustes({
   function confirmarAjuste(texto: string) {
     const comparacion = comparacionRef.current;
     if (comparacion?.fase !== 'invitando') {
-      anunciarSinMover(texto);
+      confirmarSinMover(texto);
       return;
     }
     comparacion.confirmacion = texto;
@@ -130,8 +133,9 @@ export function useCambiarAjustes({
   function elegirNumeros(activados: boolean) {
     conNumerosRef.current = activados;
     setConNumeros(activados);
-    if (!activados) narrador.olvidarPuntos();
-    if (narrador.usaVoz) confirmarAjuste(guion.numerosElegidos(activados));
+    const enElModuloCero = cajetin.esActual(); // allí los números se dicen siempre (caso 335)
+    if (!activados && !enElModuloCero) narrador.olvidarPuntos();
+    if (narrador.usaVoz) confirmarAjuste(guion.numerosElegidos(activados, enElModuloCero));
   }
 
   function elegirSonidos(activados: boolean) {
@@ -152,7 +156,6 @@ export function useCambiarAjustes({
     // Lo que se diga cuando la celda termine de bajar, aunque sea un resultado, espera a la confirmación.
     const bajando = comparacionRef.current?.fase === 'bajando';
     await onElegirNarracion(modo, bajando ? 'conexion' : 'resultado');
-    cajetin.repetirLoNoPublicado();
     const comparacion = comparacionRef.current;
     // Con el lector no se confirma: ya dice cómo quedó cada control.
     if (comparacion && modo === 'lector') comparacion.confirmacion = null;

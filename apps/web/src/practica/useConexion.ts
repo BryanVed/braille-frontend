@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { LETRA_SIN_EMPEZAR, escrituraHabilitada } from '@braille/core';
 import {
   DispositivoWebSerial,
@@ -17,7 +17,6 @@ import {
   type OpcionesMensaje,
 } from '../narracion/narrador';
 import type { ControlDePractica } from './ControlDePractica';
-import type { Botones } from './useBotones';
 import type { Cajetin } from './useCajetin';
 import type { Celda } from './useCelda';
 import { puedeMoverCelda, type EstadoDelDispositivo } from './useDispositivo';
@@ -37,7 +36,6 @@ interface PartesDeConexion {
   celda: Celda;
   respuesta: Respuesta;
   /** Los de las letras o los del módulo 0, según el que se practique. */
-  botones: Botones;
   cajetin: Cajetin;
   /** Tecla Repetir del dispositivo. */
   repetirUltimo: () => void;
@@ -60,7 +58,6 @@ export function useConexion({
   entradas,
   celda,
   respuesta,
-  botones,
   cajetin,
   repetirUltimo,
 }: PartesDeConexion) {
@@ -81,11 +78,12 @@ export function useConexion({
   const { actualizarLetra, lectorRef, letraRef } = entradas;
   const { celdaRef, faltaAvisarRef, setCeldaLevantada } = celda;
   const { mostrarLaCorrecta } = respuesta;
-  const { manejarPulsadores, manejarAcorde } = botones;
   const {
     devolverElFoco,
     esActual: esElCajetin,
     interrumpir: interrumpirCajetin,
+    manejarAcorde,
+    manejarPulsadores,
     pedirQueSuelte,
     volvioElDispositivo,
   } = cajetin;
@@ -98,6 +96,8 @@ export function useConexion({
   /** Al volver la práctica tras reconectar, el foco va a donde se retoma el ejercicio. */
   const enfocarPracticaRef = useRef(false);
   const reconectarRef = useRef<HTMLButtonElement>(null);
+  /** Cuántas veces falló «Reconectar»: el botón se quita mientras se intenta, y al volver recupera el foco. */
+  const [reconexionesFallidas, setReconexionesFallidas] = useState(0);
   const practicaAnteriorRef = useRef(false);
   const tituloDispositivoRef = useRef<HTMLHeadingElement>(null);
   /** true cuando la persona ya empezó a conectar: el aviso inicial deja de tener sentido. */
@@ -313,6 +313,7 @@ export function useConexion({
             interrumpidoRef.current = !puedeMoverCelda(simulador.estado);
             setDispositivo(simulador);
           }
+          if (reconectandoRef.current) setReconexionesFallidas((fallidas) => fallidas + 1);
           reconectandoRef.current = false;
           enfocarPracticaRef.current = false;
         });
@@ -348,6 +349,12 @@ export function useConexion({
       enfocarPracticaRef.current = false;
     }
   }, [practicaDisponible, estado, devolverElFoco, esElCajetin]);
+
+  // Si «Reconectar» falla, el foco vuelve a él, salvo que la persona lo haya llevado a otro control (caso 444).
+  useEffect(() => {
+    if (reconexionesFallidas > 0 && document.activeElement === document.body)
+      reconectarRef.current?.focus();
+  }, [reconexionesFallidas]);
 
   /** Lo que mostraba el dispositivo anterior ya no aplica al nuevo. */
   function cambiarDispositivo(nuevo: DispositivoBraille) {
