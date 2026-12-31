@@ -38,6 +38,18 @@ const enfocar = async (nombre: string | RegExp) => {
   act(() => boton(nombre).focus());
   await pasar(100);
 };
+/** El puerto tarda en cerrarse: tras retirar el cable, la práctica sigue un momento en la página. */
+async function tardarEnCerrarElPuerto() {
+  const { serial } = navigator as unknown as {
+    serial: { getPorts: () => Promise<{ close: () => Promise<void> }[]> };
+  };
+  const [puerto] = await serial.getPorts();
+  const cerrarPuerto = puerto!.close.bind(puerto);
+  puerto!.close = async () => {
+    await new Promise((r) => setTimeout(r, 500));
+    await cerrarPuerto();
+  };
+}
 const ENTRADA_AL_1 = 'Módulo 1, Serie 1: de la a a la jota. Escriba la a.';
 const CERRADO_EL_2 = 'Módulo 2 cerrado. Se abre al aprobar el módulo 1.';
 
@@ -278,17 +290,93 @@ describe('RF-18, P62: qué módulo tiene el foco, con la voz del sitio', () => {
     await comprobar();
   });
 
+  describe('428: la placa se reinicia con el nombre sin oírse y el foco todavía en el módulo', () => {
+    /** «Dispositivo listo…» suena tras un reinicio, y el nombre del módulo 2 espera. */
+    async function conElNombreEsperando() {
+      const todo = await escribiendoConVoz();
+      const { falso, sintesis } = todo;
+      falso.reiniciar();
+      await vi.waitFor(() => expect(sintesis.sonando).toMatch(/^Dispositivo listo\./));
+      await enfocar(/^Módulo 2/);
+      expect(sintesis.sonando).toMatch(/^Dispositivo listo\./);
+      sintesis.dichas.length = 0;
+      return todo;
+    }
+    const terminarTodo = async (sintesis: SintesisFalsa) => {
+      sintesis.terminaSola = true;
+      if (sintesis.sonando !== '') sintesis.terminar();
+      await pasar(3_000);
+    };
+    const LISTO = expect.stringMatching(/^Dispositivo listo\./) as string;
+
+    it('si esperaba su turno, se dice una vez', async () => {
+      const { falso, sintesis } = await conElNombreEsperando();
+      falso.reiniciar();
+      await pasar(1_000);
+      await terminarTodo(sintesis);
+      expect(sintesis.dichas).toContainEqual(LISTO);
+      expect(sintesis.dichas.filter((d) => d.startsWith('Módulo 2'))).toEqual([
+        'Módulo 2, cerrado',
+      ]);
+    });
+
+    it.each(['esperaba su turno', 'ya estaba en la voz'])(
+      'si %s y «Dispositivo listo» llega antes de que suene, sale después',
+      async (donde) => {
+        const { falso, sintesis } = await conElNombreEsperando();
+        sintesis.empiezaSola = false; // el navegador todavía no hace sonar el nombre
+        if (donde === 'ya estaba en la voz') {
+          sintesis.terminar();
+          await pasar(100);
+          expect(sintesis.sonando).toBe('Módulo 2, cerrado');
+        }
+        sintesis.pedidas.length = 0;
+        falso.reiniciar();
+        await vi.waitFor(() => expect(sintesis.pedidas).toContainEqual(LISTO));
+        sintesis.empiezaSola = true;
+        sintesis.empezar();
+        await terminarTodo(sintesis);
+        expect(sintesis.dichas).toEqual([LISTO, 'Módulo 2, cerrado']);
+      },
+    );
+
+    it('si ya sonaba, se corta y no vuelve', async () => {
+      const { falso, sintesis } = await conElNombreEsperando();
+      sintesis.terminar();
+      await pasar(100);
+      expect(sintesis.dichas).toEqual(['Módulo 2, cerrado']);
+      falso.reiniciar();
+      await pasar(1_000);
+      await terminarTodo(sintesis);
+      expect(sintesis.dichas).toEqual(['Módulo 2, cerrado', LISTO]);
+    });
+
+    it('si en lugar de reiniciarse se desconecta, se olvida', async () => {
+      const { falso, sintesis } = await conElNombreEsperando();
+      await tardarEnCerrarElPuerto();
+      falso.desconectarCable();
+      await pasar(100);
+      expect(boton(/^Módulo 2/)).toBe(document.activeElement);
+      await pasar(1_000);
+      await terminarTodo(sintesis);
+      expect(sintesis.dichas).toEqual([expect.stringMatching(/^Se desconectó el dispositivo\./)]);
+    });
+
+    it('si el foco sale durante el reinicio, no se dice', async () => {
+      const { falso, sintesis } = await conElNombreEsperando();
+      sintesis.empiezaSola = false;
+      falso.reiniciar();
+      act(() => boton(PRESENTAR).focus());
+      sintesis.empiezaSola = true;
+      await pasar(1_000);
+      await terminarTodo(sintesis);
+      expect(sintesis.dichas).toEqual([LISTO]);
+    });
+  });
+
   it('428: si la lista desaparece antes de que el nombre suene, no se dice', async () => {
     const { falso, sintesis } = await escribiendoConVoz();
-    const { serial } = navigator as unknown as {
-      serial: { getPorts: () => Promise<{ close: () => Promise<void> }[]> };
-    };
-    const [puerto] = await serial.getPorts();
-    const cerrarPuerto = puerto!.close.bind(puerto);
-    puerto!.close = async () => {
-      await new Promise((r) => setTimeout(r, 500));
-      await cerrarPuerto();
-    };
+    await tardarEnCerrarElPuerto();
     falso.desconectarCable();
     await pasar(100);
     sintesis.empiezaSola = false; // el navegador todavía no hace sonar el nombre

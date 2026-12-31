@@ -312,13 +312,18 @@ export class Narrador {
     if (this.escrito.texto === texto) this.escribir({ texto: '' });
   }
 
-  /** Calla lo que suena y descarta lo pendiente. */
-  callar(): void {
+  /**
+   * Calla lo que suena y descarta lo pendiente. Con `conservaElControl`, el nombre del control enfocado que
+   * todavía no se oía no se olvida: es para cuando el foco sigue en él y nadie más volvería a decirlo.
+   */
+  callar({ conservaElControl = false } = {}): void {
     this.numeros = null;
     this.descartar();
-    this.control = null;
+    if (!conservaElControl) this.control = null;
     this.borrarInvitacion();
     this.borrarSiNadaSigue(); // también se calló la instrucción que iba a reemplazarlo
+    // Sin esto, lo que llegue después esperaría para siempre a un nombre que nadie hace salir.
+    if (this.control !== null) this.seguirEnseguida();
   }
 
   cambiarModo(modo: ModoNarracion): void {

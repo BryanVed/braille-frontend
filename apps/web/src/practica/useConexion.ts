@@ -168,7 +168,8 @@ export function useConexion({
       actualizarLetra(LETRA_SIN_EMPEZAR);
       // Una tecla que se suelte con el área ya fuera de la pantalla quedaría como presionada.
       lectorRef.current?.reiniciar();
-      narrador.callar();
+      // Con un reinicio la práctica sigue en la página, y el foco, donde estaba.
+      narrador.callar({ conservaElControl: motivo === 'reinicio' });
       const comparacion = comparacionRef.current;
       if (comparacion?.restaurada || comparacion?.fase === 'bajando') comparacionRef.current = null;
       // La invitación que se calló ya no vale: al volver se levanta otra vez la letra.
