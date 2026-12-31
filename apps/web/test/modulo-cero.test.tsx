@@ -18,6 +18,7 @@ import {
   soltar,
 } from './ayudas-escritura';
 import { boton, esperarAnuncio, montar } from './ayudas-modulo';
+import { conDispositivo } from './ayudas-sesion';
 
 usarRelojSimulado();
 vi.setConfig({ testTimeout: 20_000 });
@@ -43,7 +44,7 @@ describe('RF-44: elegir el módulo 0', () => {
   });
 
   it('416: en desarrollo está abierto, y se sigue empezando en el módulo 1', async () => {
-    await montar();
+    await conDispositivo(); // no le dice a `App` si se puede elegir: cuenta su valor por defecto
     const cero = boton('Módulo 0, Conocer el cajetín, abierto');
     expect(cero.getAttribute('aria-disabled')).toBeNull();
     expect(cero.getAttribute('aria-current')).toBeNull();
@@ -362,6 +363,24 @@ describe('RF-44: conocer los puntos', () => {
     await pasar(300);
     expect(ordenes(falso)).toEqual([0b111111, 1]);
     expect(anuncios).toEqual([t.NO_RESPONDIO, t.T2]);
+  });
+
+  it('452: si falla una forma, tampoco: Siguiente pasa a la que sigue y Repetir la vuelve a levantar', async () => {
+    const { usuario, falso, anuncios } = await enElCajetin('punto 6');
+    cambiarOpciones(falso, SIN_CONFIRMAR);
+    await usar(usuario, 'Siguiente');
+    await fallar(falso);
+    await pasar(300);
+    expect(anuncios).toEqual([t.NO_RESPONDIO]);
+    expect(t.seccion().querySelector('.en-la-celda')).toBeNull();
+    await usar(usuario, 'Repetir');
+    await fallar(falso);
+    await pasar(300);
+    await usar(usuario, 'Siguiente');
+    await confirmar(falso);
+    await pasar(300);
+    expect(ordenes(falso)).toEqual([0b111, 0b111, 0b101]);
+    expect(anuncios).toEqual([t.NO_RESPONDIO, t.NO_RESPONDIO, t.T40]);
   });
 
   it('326: si la celda falló, un roce repite el aviso de falla', async () => {

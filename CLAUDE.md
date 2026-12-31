@@ -135,8 +135,11 @@ Los paquetes exportan su `src/index.ts` directamente (sin paso de compilación).
   quien lo llama. Cada paso sale en este orden: foco, celda, aviso; nunca se invita a tocar antes del `ack` ni tras una
   falla. Las formas no se nombran como letras, tampoco en la pantalla. Solo se elige con `permitirModuloCero`, por
   defecto `import.meta.env.DEV`. Mientras se practica otro módulo sigue recibiendo los botones, sin decir ni mover nada.
-  Siguiente y Confirmar no hacen nada mientras la instrucción del paso no se publique (`faltaLaInstruccionRef`): todo
-  camino nuevo debe terminar por publicarla. Si `tono()` devuelve false, no se habla del tono.
+  La instrucción que falta (`pendienteRef`) no guarda su texto: `instruccionDelPaso` lo arma al decirla, con el estado
+  de ese momento, y si otro mensaje la quita se dice otra vez. Una confirmación nunca se repite y va aparte. En un
+  cambio de paso, Siguiente y Confirmar esperan mientras falte (caso 421). `narrador.callar()` cancela todo eso
+  (`silencios`): entonces no la retiene nada y la da Repetir. Si `tono()` devuelve false, no se habla del tono.
+  `test/tabla-modulo-cero.ts` cruza cada paso con cada evento: un paso o un evento nuevo se agrega ahí.
   `volverAlPrincipio` es provisional: se borra al construir los ejercicios de buscar.
 - **Sin red en el ciclo de práctica:** respuesta → evaluación → retroalimentación ocurre en el
   navegador. El backend solo recibirá el progreso ya registrado.

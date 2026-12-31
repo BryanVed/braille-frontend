@@ -70,16 +70,30 @@ type PuntosPorDecir = ReadonlyMap<Punto, boolean>;
 
 /** Números que esperan su turno (RF-50). Van aparte de la cola: así no desplazan a otro mensaje. */
 interface Numeros {
-  puntos: PuntosPorDecir;
+  /** Las frases que faltan, en orden. Las de una letra se juntan siempre en una. */
+  frases: readonly PuntosPorDecir[];
   /** Cuándo empezó a esperar el primero. */
   desde: number;
   /** Una consigna cortó la frase y no se sabe cuáles se oyeron: se dicen todos los marcados. */
   cortados: boolean;
   /**
    * Cada uno se entiende solo, aunque salga tarde: es la prueba libre del módulo 0, que no forma una letra. No
-   * se resumen, y el que ya empezó a sonar no se repite (casos 331 a 334).
+   * se resumen, y el que ya empezó a sonar no se repite. Cada pulsación cuenta: un punto que ya está en la
+   * última frase que espera empieza otra (casos 331 a 334).
    */
   sueltos: boolean;
+}
+
+/** Junta estos puntos con la última frase; si son sueltos y alguno ya está en ella, van en otra. */
+function agregarPuntos(
+  frases: readonly PuntosPorDecir[],
+  puntos: PuntosPorDecir,
+  sueltos: boolean,
+): readonly PuntosPorDecir[] {
+  const ultima = frases.at(-1);
+  if (!ultima || (sueltos && [...puntos.keys()].some((p) => ultima.has(p))))
+    return [...frases, puntos];
+  return [...frases.slice(0, -1), new Map([...ultima, ...puntos])];
 }
 
 interface Mensaje extends OpcionesMensaje {
@@ -188,6 +202,7 @@ export class Narrador {
   private temporizadorDeBorrado: number | undefined;
   /** true si ya se avisó que la voz no sirve y desde entonces no ha vuelto a sonar. */
   private avisoLaFalla = false;
+  private vecesCallado = 0;
 
   /** `modo` null: la persona todavía no ha elegido, y solo se usa la región. */
   constructor(
@@ -199,6 +214,19 @@ export class Narrador {
   /** El modo con que saldrá el próximo mensaje: cambia antes que la pantalla. */
   get usaVoz(): boolean {
     return this.modo === 'voz';
+  }
+
+  /**
+   * Cuántas veces se calló todo, con `callar`: por salir de la página, al conectar o al cerrar. Lo que se quitó
+   * así no se vuelve a pedir; lo que quitó otro mensaje, u otro modo, sí se puede.
+   */
+  get silencios(): number {
+    return this.vecesCallado;
+  }
+
+  /** true mientras la voz del sitio dice este texto. Con el lector de pantalla no se sabe: siempre false. */
+  estaDiciendo(texto: string): boolean {
+    return this.usaVoz && this.actual?.empezo === true && this.actual.texto === texto;
   }
 
   /**
@@ -254,17 +282,17 @@ export class Narrador {
     // Se repite un punto cuyo número va a salir y todavía no se oye: sale solo que ya estaba marcado.
     const sobra =
       !actual?.empezo &&
-      mascaraAPuntos(repetidos).some((p) => actual?.numeros?.puntos.get(p) === false);
+      mascaraAPuntos(repetidos).some((p) => actual?.numeros?.frases[0]?.get(p) === false);
     if (sobra) this.recuperarNumeros(false);
-    const { puntos, desde, cortados } = this.numeros ?? {
-      puntos: new Map<Punto, boolean>(),
+    const { frases, desde, cortados } = this.numeros ?? {
+      frases: [],
       desde: performance.now(),
       cortados: false,
     };
-    const juntos = new Map(puntos);
-    mascaraAPuntos(nuevos).forEach((p) => juntos.set(p, false));
-    mascaraAPuntos(repetidos).forEach((p) => juntos.set(p, true));
-    this.numeros = { puntos: juntos, desde, cortados, sueltos };
+    const pulsados = new Map<Punto, boolean>();
+    mascaraAPuntos(nuevos).forEach((p) => pulsados.set(p, false));
+    mascaraAPuntos(repetidos).forEach((p) => pulsados.set(p, true));
+    this.numeros = { frases: agregarPuntos(frases, pulsados, sueltos), desde, cortados, sueltos };
     if (!sobra) {
       this.seguirConLosNumeros();
       return;
@@ -372,6 +400,7 @@ export class Narrador {
    * todavía no se oía no se olvida: es para cuando el foco sigue en él y nadie más volvería a decirlo.
    */
   callar({ conservaElControl = false } = {}): void {
+    this.vecesCallado += 1; // antes de descartar: a lo descartado se le avisa enseguida
     this.numeros = null;
     this.leeHasta = 0;
     this.descartar();
@@ -530,10 +559,11 @@ export class Narrador {
   }
 
   private emitirNumeros(): void {
-    if (!this.numeros) return;
     const { numeros } = this;
-    const { puntos, desde, cortados, sueltos } = numeros;
-    this.numeros = null;
+    const [puntos, ...siguen] = numeros?.frases ?? [];
+    if (!numeros || !puntos) return;
+    const { desde, cortados, sueltos } = numeros;
+    this.numeros = siguen.length > 0 ? { ...numeros, frases: siguen } : null;
     const ahora = performance.now();
     const todos = [...puntos.keys()];
     const nuevos = todos.filter((p) => !puntos.get(p));
@@ -541,7 +571,7 @@ export class Narrador {
     const seResumen = !sueltos && ahora - desde > ESPERA_DE_NUMEROS_MS;
     let texto = puntosMarcados(todos);
     if (!cortados) texto = (seResumen ? numerosQueEsperaron : numerosDePuntos)(nuevos, repetidos);
-    this.emitir({ texto, numeros, saleDesde: ahora });
+    this.emitir({ texto, numeros: { ...numeros, frases: [puntos] }, saleDesde: ahora });
   }
 
   /** Se va a callar la frase actual: si dice números, todos vuelven a esperar, salvo sueltos que ya se oían. */
@@ -549,7 +579,10 @@ export class Narrador {
     const frase = this.actual?.numeros;
     if (!frase || (frase.sueltos && this.actual?.empezo)) return;
     this.numeros = {
-      puntos: new Map([...frase.puntos, ...(this.numeros?.puntos ?? [])]),
+      frases: (this.numeros?.frases ?? []).reduce(
+        (frases, puntos) => agregarPuntos(frases, puntos, frase.sueltos),
+        frase.frases,
+      ),
       desde: frase.desde,
       cortados: !frase.sueltos && (cortados || frase.cortados),
       sueltos: frase.sueltos,

@@ -1792,6 +1792,38 @@ describe('RF-44, casos 331 a 335: los números sueltos de la prueba libre', () =
     expect(dichas).toEqual(['Cinco', 'Pulse un botón de puntos.', 'Dos']);
   });
 
+  it('332: cada pulsación cuenta: un punto repetido empieza otra frase', () => {
+    const { narrador, dichas, terminar } = montar('voz');
+    narrador.narrar('Pulse un botón de puntos.');
+    for (const punto of [5, 2, 5, 5] as const) {
+      narrador.decirPuntos({ nuevos: m([punto]), repetidos: 0 }, SUELTOS);
+    }
+    for (let vez = 0; vez < 4; vez += 1) terminar();
+    vi.advanceTimersByTime(10_000);
+    expect(dichas).toEqual(['Pulse un botón de puntos.', 'Cinco y dos', 'Cinco', 'Cinco']);
+  });
+
+  it('332: si algo corta la primera frase sin empezar, salen todas y en orden', () => {
+    const { narrador, dichas, empezar, terminar } = montar('voz');
+    narrador.decirPuntos(cinco, SUELTOS);
+    narrador.decirPuntos(cinco, SUELTOS);
+    narrador.narrar('Listo.', RESULTADO);
+    empezar();
+    for (let vez = 0; vez < 3; vez += 1) terminar();
+    expect(dichas).toEqual(['Cinco', 'Listo.', 'Cinco', 'Cinco']);
+  });
+
+  it('las letras siguen en una sola frase', () => {
+    const { narrador, dichas, terminar } = montar('voz');
+    narrador.narrar('Escriba la e.');
+    narrador.decirPuntos(cinco);
+    narrador.decirPuntos({ nuevos: m([1]), repetidos: 0 });
+    narrador.decirPuntos({ nuevos: 0, repetidos: m([5]) });
+    terminar();
+    terminar();
+    expect(dichas).toHaveLength(2);
+  });
+
   it('al cambiar de modo, el que falta sale por el nuevo', () => {
     const { narrador, region } = montar('voz');
     narrador.narrar('Pulse un botón de puntos.');
@@ -1803,15 +1835,50 @@ describe('RF-44, casos 331 a 335: los números sueltos de la prueba libre', () =
 
   it('se olvidan al pedirlo y al interrumpirse el dispositivo', () => {
     for (const olvidar of ['olvidarPuntos', 'callar'] as const) {
-      const { narrador, dichas, voz } = montar('voz');
+      const { narrador, dichas, terminar } = montar('voz');
       narrador.narrar('Pulse un botón de puntos.');
-      narrador.decirPuntos(cinco, SUELTOS);
+      for (let vez = 0; vez < 4; vez += 1) narrador.decirPuntos(cinco, SUELTOS);
       narrador[olvidar]();
-      voz.callar();
-      narrador.callar();
-      vi.advanceTimersByTime(2_000);
-      expect(dichas).toEqual(['Pulse un botón de puntos.']);
+      // La frase que los tapaba termina: si alguno siguiera esperando, saldría ahora.
+      if (olvidar === 'olvidarPuntos') terminar();
+      else narrador.narrar('Listo.');
+      if (olvidar === 'callar') terminar();
+      vi.advanceTimersByTime(10_000);
+      expect(dichas).toEqual([
+        'Pulse un botón de puntos.',
+        ...(olvidar === 'callar' ? ['Listo.'] : []),
+      ]);
     }
+  });
+});
+
+describe('RF-44: saber por qué no se dijo algo', () => {
+  it('`silencios` cambia al callar todo, antes de avisar a lo que se quitó, y con nada más', () => {
+    const { narrador } = montar('voz');
+    const alQuitarlo: number[] = [];
+    narrador.narrar('Toque la celda.', { alResolver: () => alQuitarlo.push(narrador.silencios) });
+    narrador.narrar('Listo.', RESULTADO); // la reemplaza
+    narrador.narrar('Toque la celda.', { alResolver: () => alQuitarlo.push(narrador.silencios) });
+    narrador.olvidarPuntos();
+    expect(narrador.silencios).toBe(0);
+    narrador.callar();
+    expect(narrador.silencios).toBe(1);
+    expect(alQuitarlo.at(-1)).toBe(1);
+  });
+
+  it('`estaDiciendo` solo es true mientras la voz lo dice', () => {
+    const { narrador, empezar, terminar } = montar('voz');
+    narrador.narrar('Toque la celda.');
+    expect(narrador.estaDiciendo('Toque la celda.')).toBe(false);
+    empezar();
+    expect(narrador.estaDiciendo('Toque la celda.')).toBe(true);
+    expect(narrador.estaDiciendo('Otra cosa.')).toBe(false);
+    terminar();
+    expect(narrador.estaDiciendo('Toque la celda.')).toBe(false);
+    const conLector = montar('lector').narrador;
+    conLector.narrar('Toque la celda.');
+    vi.advanceTimersByTime(200);
+    expect(conLector.estaDiciendo('Toque la celda.')).toBe(false);
   });
 });
 

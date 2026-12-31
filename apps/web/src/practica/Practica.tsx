@@ -59,7 +59,7 @@ export function Practica({
   const ajustes = useAjustes(sonidos);
   const pedidos = usePedidos(narrador);
   const entradas = useEntradas(narrador);
-  const celda = useCelda({ estadoDelDispositivo, enCurso, pedidos, entradas });
+  const celda = useCelda({ narrador, estadoDelDispositivo, enCurso, pedidos, entradas });
   const respuesta = useRespuesta({
     narrador,
     sonidos,

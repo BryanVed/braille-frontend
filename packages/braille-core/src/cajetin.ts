@@ -228,7 +228,7 @@ function repetirPaso(estado: EstadoCajetin): PasoCajetin {
   switch (momento.tipo) {
     case 'conocer':
       if (estado.celda.estado === 'pendiente') return paso(estado);
-      return paso(estado, [decirLoConocido(estado, { ...momento, completo: true })]);
+      return decirCompleto({ ...estado, momento: { ...momento, completo: true } });
     case 'buscar':
       return repetirAlBuscar(estado, momento);
     case 'dictado':
@@ -242,6 +242,23 @@ function repetirPaso(estado: EstadoCajetin): PasoCajetin {
     default:
       return paso(estado, [{ tipo: momento.tipo }]);
   }
+}
+
+/** Queda en el estado que se dice completo: si algo lo quita antes de oírse, se dice igual. */
+const decirCompleto = (
+  estado: EstadoCajetin & { momento: Extract<EstadoCajetin['momento'], { tipo: 'conocer' }> },
+): PasoCajetin => paso(estado, [decirLoConocido(estado, estado.momento)]);
+
+/**
+ * Qué hacer en el paso, como está ahora: para decirlo otra vez si algo lo quitó antes de publicarse. Vacío si
+ * lo dirá la celda cuando se resuelva: nada que invite a tocar sale antes (caso 462).
+ */
+export function instruccionDelPaso(estado: EstadoCajetin): readonly MensajeCajetin[] {
+  const { momento, menu, enPausa, celda } = estado;
+  if (enPausa) return [{ tipo: 'pausa' }];
+  if (menu !== null) return [preguntarSiSale(menu)];
+  if (momento.tipo !== 'conocer') return repetirPaso(estado).dice;
+  return celda.estado === 'pendiente' ? [] : [decirLoConocido(estado, momento)];
 }
 
 /** Partes en las que, después de explicar la orientación nueva, se repite qué hacer (caso 462). */

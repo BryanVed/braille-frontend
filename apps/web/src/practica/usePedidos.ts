@@ -98,7 +98,7 @@ export function usePedidos(narrador: Narrador) {
   const anunciarSinMover = useCallback(
     (texto: string, opciones?: OpcionesMensaje) => {
       if (comparacionRef.current?.fase === 'bajando') {
-        anunciar(texto, { prioridad: 'conexion' });
+        anunciar(texto, { ...opciones, prioridad: 'conexion' });
         return;
       }
       nuevoPedido();

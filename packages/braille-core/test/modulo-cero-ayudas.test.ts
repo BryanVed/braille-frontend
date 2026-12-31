@@ -2,6 +2,7 @@
 // puede ver escrito de lo que está arriba (328 y 451).
 import { describe, expect, it } from 'vitest';
 import {
+  instruccionDelPaso,
   mascaraDesdeCadena as m,
   queSeVeDeLoConocido,
   siRozaLosBotones,
@@ -88,5 +89,57 @@ describe('328 y 451: qué se ve de lo que está arriba', () => {
     for (const parte of ['entrada', 'explicacion', 'prueba', 'sonido1'] as const) {
       expect(seVe(enParte[parte]()), parte).toBeNull();
     }
+  });
+});
+
+describe('421: la instrucción del paso, para decirla otra vez si algo la quitó', () => {
+  const instruccion = (p: PracticaCajetin) => instruccionDelPaso(p.estado);
+
+  it('en cada parte es la misma que se dio al llegar, y pedirla no cambia nada', () => {
+    const partes = ['entrada', 'seis', 'punto1', 'punto6', 'forma1', 'prueba', 'sonido1'] as const;
+    for (const parte of [...partes, 'sonido2'] as const) {
+      const p = enParte[parte]();
+      const antes = p.estado;
+      expect(instruccion(p), parte).toEqual(p.paso.dice);
+      expect(p.estado).toBe(antes);
+    }
+  });
+
+  it('462: con la celda en movimiento no hay nada que decir; al resolverse, lo que corresponda', () => {
+    const p = enParte.punto1().siguiente();
+    expect(instruccion(p)).toEqual([]);
+    expect(instruccion(p.ack())).toEqual([{ tipo: 'presentar', punto: 2, completo: false }]);
+    expect(instruccion(enParte.punto1().siguiente().falla())).toEqual([{ tipo: 'noRespondio' }]);
+  });
+
+  it('la explicación no espera a la celda', () => {
+    const p = enParte.punto6().confirmar();
+    expect(instruccion(p)).toEqual([{ tipo: 'explicacion', orientacion: 'directa' }]);
+  });
+
+  it('407: tras Repetir sigue siendo la forma completa, y el punto siguiente vuelve a la corta', () => {
+    const p = enParte.punto1().siguiente().ack().repetir().ack();
+    expect(instruccion(p)).toEqual([{ tipo: 'presentar', punto: 2, completo: true }]);
+    p.siguiente().ack();
+    expect(instruccion(p)).toEqual([{ tipo: 'presentar', punto: 3, completo: false }]);
+  });
+
+  it('465: es la del estado de ahora, no la de cuando se llegó', () => {
+    const p = enParte.sonido1();
+    const conSonido = p.paso.dice;
+    p.conSonidos(false);
+    expect(instruccion(p)).toEqual(p.paso.dice);
+    expect(instruccion(p)).not.toEqual(conSonido);
+    expect(instruccion(p.conSonidos(true))).toEqual(conSonido);
+    const q = enParte.explicacion().orientar('pizarra');
+    expect(instruccion(q)).toEqual([{ tipo: 'explicacion', orientacion: 'pizarra' }]);
+  });
+
+  it('422 y 425: con la pregunta de Menú es la opción puesta, y en pausa, cómo seguir', () => {
+    const p = enParte.prueba().menu();
+    expect(instruccion(p)).toEqual(p.paso.dice);
+    p.siguiente();
+    expect(instruccion(p)).toEqual(p.paso.dice);
+    expect(instruccion(enParte.prueba().pausar())).toEqual([{ tipo: 'pausa' }]);
   });
 });

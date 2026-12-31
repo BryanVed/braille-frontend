@@ -7,6 +7,7 @@ import {
   cambiarOrientacion as orientarCajetin,
   cambiarSonidos as cambiarSonidosDelCajetin,
   empezarCajetin,
+  instruccionDelPaso,
   ordenDeBuscar,
   ordenDeDictado,
   pausarCajetin,
@@ -59,32 +60,35 @@ interface CajetinEnCurso {
   esActual: boolean;
 }
 
-/** Lo último que se narró; `publicado` si llegó a la persona. */
-interface Dicho {
-  dice: readonly MensajeCajetin[];
-  estado: EstadoCajetin;
+/**
+ * La instrucción del paso, mientras no llegue a la persona. No guarda su texto: se arma al decirla, con el estado
+ * de ese momento. Las confirmaciones van aparte y no se vuelven a pedir: vale la última.
+ */
+interface Pendiente {
+  /** Se dice antes, en el mismo mensaje. */
   antes: string;
-  publicado: boolean;
+  /** El paso cambió: hasta que se publique, Siguiente y Confirmar no lo dejan atrás (caso 421). */
+  retiene: boolean;
+  /** Su tono ya sonó: si falta el texto, sale solo el texto (caso 340). */
+  tonoSono: boolean;
+  /** `narrador.silencios` de cuando se pidió: si después se calló todo, ya no se dice. */
+  silencios: number;
+  /** Cuántas veces se ha narrado: solo la última cuenta. */
+  intento: number;
 }
 
-/** Lo que dice qué hacer en el paso. Lo demás la acompaña o responde a algo. */
-const INSTRUCCIONES: ReadonlySet<MensajeCajetin['tipo']> = new Set([
-  'entrada',
-  'preguntar',
-  'describir',
-  'presentar',
-  'noRespondio',
-  'explicacion',
-  'prueba',
-  'sonido',
-  'seguirSinSonidos',
-]);
+/** Acompañan a la instrucción: confirman un ajuste o dicen cómo quedó la celda. */
+const ACOMPANAN: ReadonlySet<MensajeCajetin['tipo']> = new Set(['orientacion', 'noBajo']);
+/** Responden a un botón que aquí no hace nada. */
+const RESPUESTAS: ReadonlySet<MensajeCajetin['tipo']> = new Set(['noHayMas', 'botonesDespues']);
+
+const unir = (...frases: readonly string[]) => frases.filter((frase) => frase !== '').join(' ');
 
 interface OpcionesDePaso {
   /** Lleva el foco al encabezado aunque la persona lo tuviera fuera del módulo: lo acaba de elegir. */
   enfocar?: boolean;
-  /** Se dice antes, en el mismo mensaje. */
-  antes?: string;
+  /** Es el mismo paso, pero empieza de nuevo: volvió el dispositivo. */
+  seRehace?: boolean;
   /** Se dice enseguida, en un mensaje aparte que la instrucción no corta. */
   frase?: string;
 }
@@ -120,10 +124,12 @@ function volverAlPrincipio({
   };
 }
 
-/** Qué se toca y si ya se oyó cómo es; null fuera de esa parte. */
-function queSeConoce(estado: EstadoCajetin | undefined): string | null {
-  const momento = estado?.momento;
-  return momento?.tipo === 'conocer' ? `${momento.elemento} ${momento.descrito}` : null;
+/** Qué paso es: si cambia, tiene otra instrucción. */
+function pasoDe({ momento, menu, enPausa }: EstadoCajetin): string {
+  let detalle = '';
+  if (momento.tipo === 'conocer') detalle = `${momento.elemento} ${momento.descrito}`;
+  if (momento.tipo === 'sonido') detalle = momento.cual;
+  return `${enPausa} ${menu} ${momento.tipo} ${detalle}`;
 }
 
 /** Los números de la prueba libre valen mientras se siga en ella (casos 331 a 335). */
@@ -185,13 +191,19 @@ export function useCajetin({
   const presentadoRef = useRef(false);
   /** Cuántas órdenes ha dado este módulo: solo el resultado de la última cuenta. */
   const ordenesRef = useRef(0);
-  const dichoRef = useRef<Dicho | null>(null);
-  /** El paso cambió y su instrucción no se ha publicado: todavía no se puede dejar atrás (caso 421). */
-  const faltaLaInstruccionRef = useRef(false);
+  /** null si la instrucción del paso ya llegó a la persona. */
+  const pendienteRef = useRef<Pendiente | null>(null);
+  /** El texto de la última instrucción que llegó a la persona. */
+  const ultimaRef = useRef<string | null>(null);
   /** Lo último que llegó de los botones, según su cableado: para saber cuál es nuevo. */
   const vistosRef = useRef<AcordeEnCurso>(SIN_ACORDE);
+  /**
+   * Volvió el dispositivo sin reiniciarse y todavía no llega nada de los botones. Un `chord` sin `press` puede ser
+   * de lo que se tenía presionado antes: se descarta (caso 404).
+   */
+  const puedeSerDeAntesRef = useRef(false);
   // Lo que esperaba para decirse otra vez no sale con la práctica ya fuera de la página.
-  useEffect(() => () => void (dichoRef.current = null), []);
+  useEffect(() => () => void (pendienteRef.current = null), []);
 
   /** El avance, con los sonidos como están ahora: el audio pudo fallar solo un momento (caso 465). */
   const conLosSonidosAlDia = useCallback(
@@ -203,84 +215,89 @@ export function useCajetin({
   );
 
   /**
-   * Dice el paso en un solo mensaje. Si algo lo quita antes de que llegue a la persona, se dice otra vez: un
-   * ajuste, un módulo cerrado, otro modo o un aviso no pueden dejar el paso sin instrucción.
+   * Dice qué hacer en el paso, si falta, en un solo mensaje. Si otro lo quita antes de que llegue a la persona, se
+   * arma otra vez con el estado de ese momento: un ajuste, un módulo cerrado, otro modo o un aviso no pueden dejar
+   * el paso sin instrucción. `primero` es lo que se confirma en el mismo mensaje: eso no se vuelve a decir.
    */
-  const publicar = useCallback(
-    function publicar(dice: readonly MensajeCajetin[], estado: EstadoCajetin, antes = '') {
-      if (dice.some(({ tipo }) => tipo === 'noBajo')) {
-        fallarEnSilencio({ insiste: true });
-        return;
-      }
-      const texto = [antes, ...dice.map(decirDelCajetin)].filter((frase) => frase !== '').join(' ');
-      if (texto === '') return;
-      const dicho: Dicho = { dice, estado, antes, publicado: false };
-      dichoRef.current = dicho;
+  const decirPendiente = useCallback(
+    function decirPendiente(primero = '') {
+      const pendiente = pendienteRef.current;
+      const actual = cajetinRef.current;
+      if (pendiente === null || !actual?.esActual || interrumpidoRef.current) return;
+      const dice = instruccionDelPaso(actual.estado);
+      if (dice.length === 0) return; // sale cuando la celda se resuelva
+      const texto = unir(primero, pendiente.antes, ...dice.map(decirDelCajetin));
       const presenta = dice.some(({ tipo }) => tipo === 'presentar');
       const invita =
         presenta || dice.some(({ tipo }) => tipo === 'preguntar' || tipo === 'describir');
       const sonido = dice.find((mensaje) => mensaje.tipo === 'sonido');
-      // La invitación que falta sale cuando la celda confirme: no debe cortar la explicación (caso 462).
-      const faltaInvitar =
-        dice.at(-1)?.tipo === 'orientacion' && estado.celda.estado === 'pendiente';
-      /** Un instante después, si todavía no se publica y nada lo reemplazó. */
-      const siSigueFaltando = (hacer: (actual: EstadoCajetin) => void) =>
+      const intento = (pendiente.intento += 1);
+      const esEsta = () => pendienteRef.current === pendiente && pendiente.intento === intento;
+      /** Un instante después: lo que la quitó se está narrando ahora, y sale primero. */
+      const otraVez = (antes?: () => void) =>
         window.setTimeout(() => {
-          const actual = cajetinRef.current;
-          if (dichoRef.current !== dicho || dicho.publicado || interrumpidoRef.current) return;
-          if (actual?.esActual) hacer(actual.estado);
+          if (!esEsta() || pendiente.silencios !== narrador.silencios) return;
+          antes?.();
+          decirPendiente();
         }, 0);
       narrador.narrar(texto, {
-        prioridad: faltaInvitar ? 'resultado' : 'consigna',
         sobreLaCelda: invita,
-        ...(sonido && {
-          // El tono suena justo antes de su texto. La espera da tiempo a reemplazarlo si no sonó: no se habla
-          // de un sonido que no se oyó (caso 465). Los sonidos siguen activados, por si fue un momento.
-          alLlegarSuTurno: () => {
-            if (!sonidos.tono(sonido.cual === 'acierto' ? 'acierto' : 'otra vez')) {
-              siSigueFaltando((actual) => {
-                const paso = cambiarSonidosDelCajetin(actual, false);
-                guardar(paso.estado, true);
-                publicar(paso.dice, paso.estado, antes);
-              });
-            }
-            return ESPERA_DEL_TONO_MS;
-          },
-        }),
+        ...(sonido &&
+          !pendiente.tonoSono && {
+            // El tono suena justo antes de su texto. La espera da tiempo a reemplazarlo si no sonó: no se habla
+            // de un sonido que no se oyó (caso 465). Los sonidos siguen activados, por si fue un momento.
+            alLlegarSuTurno: () => {
+              pendiente.tonoSono = sonidos.tono(sonido.cual === 'acierto' ? 'acierto' : 'otra vez');
+              if (!pendiente.tonoSono) {
+                otraVez(() => {
+                  const { estado } = cajetinRef.current!;
+                  guardar(cambiarSonidosDelCajetin(estado, false).estado, true);
+                });
+              }
+              return ESPERA_DEL_TONO_MS;
+            },
+          }),
         alPublicar: () => {
-          dicho.publicado = true;
+          ultimaRef.current = texto;
           if (presenta) presentadoRef.current = true;
-          if (dichoRef.current === dicho && dice.some(({ tipo }) => INSTRUCCIONES.has(tipo)))
-            faltaLaInstruccionRef.current = false;
+          if (esEsta()) pendienteRef.current = null;
         },
         alResolver: (sono) => {
-          if (!sono) siSigueFaltando(() => publicar(dice, estado, antes));
+          if (!sono) otraVez();
         },
       });
     },
-    [fallarEnSilencio, guardar, interrumpidoRef, narrador, sonidos],
+    [guardar, interrumpidoRef, narrador, sonidos],
   );
+
+  /** La instrucción del paso está por decirse, y nadie calló todo desde que se pidió. */
+  const porPublicar = useCallback((): Pendiente | null => {
+    const pendiente = pendienteRef.current;
+    return pendiente?.silencios === narrador.silencios ? pendiente : null;
+  }, [narrador]);
 
   /** Aplica un paso, en este orden: el foco, la celda y lo que se dice. */
   const aplicar = useCallback(
     (primero: PasoCajetin, opciones?: OpcionesDePaso) => {
-      const terminar = (numero: number, confirmo: boolean) => {
+      const terminar = (numero: number, silencios: number, confirmo: boolean) => {
         const actual = cajetinRef.current;
         if (numero !== ordenesRef.current || actual === null) return;
         const paso = resolverCelda(actual.estado, confirmo);
-        if (actual.esActual) {
+        const seCallo = silencios !== narrador.silencios; // lo que se iba a decir ya no se dice
+        if (actual.esActual && !seCallo) {
           hacer(paso);
           return;
         }
-        guardar(paso.estado, false);
-        if (!confirmo) fallarEnSilencio({ insiste: true }); // lo dice el módulo que se practica ahora (caso 405)
+        guardar(paso.estado, actual.esActual);
+        // Lo dice el módulo que se practica ahora (caso 405).
+        if (!confirmo && !seCallo) fallarEnSilencio({ insiste: true });
       };
 
       const hacer = (
         paso: PasoCajetin,
-        { enfocar = false, antes = '', frase = '' }: OpcionesDePaso = {},
+        { enfocar = false, seRehace = false, frase = '' }: OpcionesDePaso = {},
       ) => {
-        const { estado, dice, celda: mascara, antes: alVolver } = volverAlPrincipio(paso);
+        const { estado, dice, celda: mascara, antes } = volverAlPrincipio(paso);
         const anterior = cajetinRef.current;
         const sale = estado.enPausa && anterior?.estado.enPausa === false;
         const cambiaDeParte = anterior !== null && parteDe(anterior.estado) !== parteDe(estado);
@@ -292,32 +309,72 @@ export function useCajetin({
           (estado.enPausa ? tituloDeModulosRef : tituloRef).current?.focus();
         } else guardar(estado, true);
 
+        const anunciado = porPublicar();
+        const cambiaElPaso =
+          seRehace ||
+          mascara !== null ||
+          anterior?.esActual !== true ||
+          pasoDe(anterior.estado) !== pasoDe(estado);
+        const instruye = dice.some(({ tipo }) => !ACOMPANAN.has(tipo) && !RESPUESTAS.has(tipo));
+        if (cambiaElPaso || instruye) {
+          pendienteRef.current = {
+            antes: cambiaElPaso ? antes : (anunciado?.antes ?? ''),
+            retiene: cambiaElPaso || anunciado?.retiene === true,
+            tonoSono: false,
+            silencios: narrador.silencios,
+            intento: 0,
+          };
+        }
+
         if (mascara !== null) {
           nuevoPedido(); // retira la invitación a tocar lo que estaba arriba
-          dichoRef.current = null;
           const numero = (ordenesRef.current += 1);
+          const { silencios } = narrador;
           // Si el dispositivo está volviendo, la orden se rechazaría: se da otra vez cuando vuelva.
           if (!interrumpidoRef.current) {
             void ordenarCelda(mascara, {
               sinNombrarla: true,
-              alQuedarQuieta: () => terminar(numero, true),
-              alFallar: () => terminar(numero, false),
+              alQuedarQuieta: () => terminar(numero, silencios, true),
+              alFallar: () => terminar(numero, silencios, false),
             });
           }
         }
-        const esOtroPaso =
-          mascara !== null || queSeConoce(anterior?.estado) !== queSeConoce(estado);
-        if (esOtroPaso && estado.momento.tipo === 'conocer') faltaLaInstruccionRef.current = true;
-        if (frase !== '') {
-          faltaLaInstruccionRef.current = true;
-          narrador.narrar(frase, { prioridad: 'resultado' });
+        if (frase !== '') narrador.narrar(frase, { prioridad: 'resultado' });
+        if (dice.some(({ tipo }) => tipo === 'noBajo')) fallarEnSilencio({ insiste: true });
+        const cambio = unir(
+          ...dice.filter(({ tipo }) => tipo === 'orientacion').map(decirDelCajetin),
+        );
+        if (instruye && anunciado === null) decirPendiente(cambio);
+        else {
+          // Si falta la instrucción, sale después y aparte: no corta la explicación (caso 462), y que esta empiece
+          // a oírse no cuenta como haberla dado (caso 421).
+          if (cambio !== '') {
+            narrador.narrar(cambio, { prioridad: porPublicar() ? 'resultado' : 'consigna' });
+          }
+          if (instruye) decirPendiente();
         }
-        publicar(dice, estado, [antes, alVolver].filter((texto) => texto !== '').join(' '));
+        const respuesta = dice.find(({ tipo }) => RESPUESTAS.has(tipo));
+        if (respuesta) responder(respuesta);
       };
+
+      /** Responde a algo que no hace nada aquí. Se dice una vez; si falta la instrucción, sale después. */
+      const responder = (respuesta: MensajeCajetin) =>
+        narrador.narrar(decirDelCajetin(respuesta), {
+          prioridad: porPublicar() ? 'resultado' : 'consigna',
+        });
 
       hacer(primero, opciones);
     },
-    [fallarEnSilencio, guardar, interrumpidoRef, narrador, nuevoPedido, ordenarCelda, publicar],
+    [
+      decirPendiente,
+      fallarEnSilencio,
+      guardar,
+      interrumpidoRef,
+      narrador,
+      nuevoPedido,
+      ordenarCelda,
+      porPublicar,
+    ],
   );
 
   const esActual = useCallback(() => cajetinRef.current?.esActual === true, []);
@@ -330,7 +387,7 @@ export function useCajetin({
       const { momento, menu, enPausa } = actual.estado;
       const deja = accion === 'siguiente' || accion === 'confirmar';
       // Todavía no se sabe qué hay que hacer: no se salta ni se dice que no hay más (caso 421).
-      if (deja && faltaLaInstruccionRef.current && menu === null && !enPausa) return;
+      if (deja && porPublicar()?.retiene === true && menu === null && !enPausa) return;
       // Si el tono no sonó, Confirmar sigue desde ahí y Repetir lo intenta otra vez.
       const alDia = momento.tipo !== 'sonido' || accion === 'repetir';
       const paso = accionarEnElCajetin(
@@ -340,7 +397,7 @@ export function useCajetin({
       if (!sigueEnLaPrueba(paso.estado)) narrador.olvidarPuntos();
       aplicar(paso);
     },
-    [aplicar, conLosSonidosAlDia, interrumpidoRef, narrador],
+    [aplicar, conLosSonidosAlDia, interrumpidoRef, narrador, porPublicar],
   );
 
   /**
@@ -358,21 +415,24 @@ export function useCajetin({
       });
       const ignorado = [antes.grupos, grupos].some(({ botones: grupo }) => grupo === 'ignorado');
       const empieza = antes.grupos.botones === 'suelto';
-      const roce = empieza && narrador.yaNoSeOye ? siRozaLosBotones(antes) : null;
+      const seOyoTodo = narrador.yaNoSeOye && porPublicar() === null;
+      // Sin botones nuevos es un `chord` de antes de volver a conectar: se descarta (caso 404).
+      const roce = empieza && seOyoTodo && nuevosBotones !== 0 ? siRozaLosBotones(antes) : null;
       if (sigueEnLaPrueba(paso.estado) && !ignorado) {
         sonidos.clic(enPuntos(pulsados));
         narrador.decirPuntos(enPuntos(nuevosBotones), { sueltos: true });
       }
       aplicar(paso);
-      if (roce) publicar([roce], paso.estado);
+      if (roce) narrador.narrar(decirDelCajetin(roce));
     },
-    [aplicar, narrador, publicar, sonidos],
+    [aplicar, narrador, porPublicar, sonidos],
   );
 
   const manejarPulsadores = useCallback(
     (nuevo: AcordeEnCurso) => {
       const actual = cajetinRef.current;
       // Al terminar el acorde o al interrumpirse llega vacío: lo atienden los otros avisos.
+      if (nuevo.acorde !== 0) puedeSerDeAntesRef.current = false;
       if (actual !== null && nuevo.acorde !== 0) {
         const { presionados, acorde } = vistosRef.current;
         vistosRef.current = nuevo;
@@ -390,8 +450,10 @@ export function useCajetin({
   const manejarAcorde = useCallback(
     (acorde: Mascara) => {
       const actual = cajetinRef.current;
+      const esDeAntes = puedeSerDeAntesRef.current;
+      puedeSerDeAntesRef.current = false;
       if (actual !== null) {
-        const recientes = acorde & ~vistosRef.current.acorde; // si se perdió el `press`
+        const recientes = esDeAntes ? 0 : acorde & ~vistosRef.current.acorde; // si se perdió el `press`
         vistosRef.current = SIN_ACORDE;
         const paso = soltarPuntos(actual.estado, 'botones', acorde);
         if (actual.esActual) atenderBotones(actual.estado, paso, recientes, 0);
@@ -472,7 +534,7 @@ export function useCajetin({
     if (!enPausa) aplicar({ ...pausarCajetin(actual.estado), dice: [] });
     guardar(cajetinRef.current!.estado, false);
     setCeldaLevantada(null);
-    dichoRef.current = null;
+    pendienteRef.current = null;
   }, [actualizarLetra, aplicar, guardar, narrador, setCeldaLevantada]);
 
   /**
@@ -481,11 +543,10 @@ export function useCajetin({
    */
   const confirmarSinMover = useCallback(
     (texto: string) => {
-      const falta = faltaLaInstruccionRef.current || dichoRef.current?.publicado === false;
-      const esSuyo = cajetinRef.current?.esActual === true;
-      anunciarSinMover(texto, esSuyo && falta ? { prioridad: 'resultado' } : undefined);
+      const falta = cajetinRef.current?.esActual === true && porPublicar() !== null;
+      anunciarSinMover(texto, falta ? { prioridad: 'resultado' } : undefined);
     },
-    [anunciarSinMover],
+    [anunciarSinMover, porPublicar],
   );
 
   /**
@@ -505,6 +566,7 @@ export function useCajetin({
       vistosRef.current = SIN_ACORDE;
       const actual = cajetinRef.current;
       if (actual === null) return false;
+      puedeSerDeAntesRef.current = !trasReinicio;
       const paso = reconectar(actual.estado, trasReinicio ? 'reinicio' : 'desconexion');
       if (!actual.esActual) {
         ordenesRef.current += 1; // lo que hubiera en camino ya no dice cómo está la celda
@@ -516,7 +578,7 @@ export function useCajetin({
         prioridad: 'conexion',
         alResolver,
       });
-      aplicar(paso);
+      aplicar(paso, { seRehace: true });
       return true;
     },
     [aplicar, botonesSinSoltarRef, guardar, narrador],
@@ -531,23 +593,32 @@ export function useCajetin({
     (yaSeAviso: boolean): boolean => {
       const actual = cajetinRef.current;
       if (!actual?.esActual) return false;
-      // Con la voz, esto corta lo que ya se oía. Lo que no alcanzó a publicarse se dice otra vez solo.
-      const dicho = dichoRef.current;
-      const seCorta = dicho?.publicado === true && narrador.usaVoz && !narrador.yaNoSeOye;
+      // Con la voz, esto corta la instrucción que ya se oía. La que falta sale otra vez sola.
+      const seCorta = ultimaRef.current !== null && narrador.estaDiciendo(ultimaRef.current);
       const soloLoQueFalta = yaSeAviso && !narrador.usaVoz;
       narrador.narrar(
         soloLoQueFalta ? SUELTE_LOS_BOTONES : `${soloListo(false)} ${SUELTE_LOS_BOTONES}`,
         { prioridad: 'conexion' },
       );
-      if (seCorta) publicar(dicho.dice, dicho.estado, dicho.antes);
+      if (seCorta && pendienteRef.current === null) {
+        const { silencios } = narrador;
+        pendienteRef.current = {
+          antes: '',
+          retiene: false,
+          tonoSono: true,
+          silencios,
+          intento: 0,
+        };
+        decirPendiente();
+      }
       return true;
     },
-    [narrador, publicar],
+    [decirPendiente, narrador],
   );
 
   /** Se interrumpió el dispositivo: lo que se decía ya no vale. Recuerda el foco, para devolverlo. */
   const interrumpir = useCallback(() => {
-    dichoRef.current = null;
+    pendienteRef.current = null;
     focoAnteriorRef.current = esActual() ? (document.activeElement as HTMLElement | null) : null;
   }, [esActual]);
 
@@ -579,31 +650,50 @@ export function useCajetin({
   );
 
   /** Devuelve true si el módulo 0 dijo el cambio. Sin el dispositivo nunca invita a tocar. */
-  const cambiarEstado = useCallback(
-    (cambiar: (estado: EstadoCajetin) => PasoCajetin, antes = ''): boolean => {
+  const cambiarOrientacion = useCallback(
+    (nueva: Orientacion): boolean => {
       const actual = cajetinRef.current;
       if (actual === null) return false;
-      const paso = cambiar(actual.estado);
+      const paso = orientarCajetin(actual.estado, nueva);
       if (!actual.esActual || interrumpidoRef.current || paso.dice.length === 0) {
         guardar(paso.estado, actual.esActual);
         return false;
       }
-      aplicar(paso, { antes });
+      aplicar(paso);
       return true;
     },
     [aplicar, guardar, interrumpidoRef],
   );
-  const cambiarOrientacion = useCallback(
-    (nueva: Orientacion) => cambiarEstado((estado) => orientarCajetin(estado, nueva)),
-    [cambiarEstado],
-  );
-  /** `confirmacion`: lo que confirma el ajuste, si se dice; sale antes. */
+  /**
+   * Cambió si se pueden oír los sonidos. Si se presentaba uno, la instrucción ya no es la misma y se dice otra
+   * vez, después de `confirmacion`. Devuelve false si no hizo falta: entonces confirma quien llama.
+   */
   const cambiarSonidos = useCallback(
-    (confirmacion = '') => {
-      const suenan = conSonidosRef.current && sonidos.disponible;
-      return cambiarEstado((estado) => cambiarSonidosDelCajetin(estado, suenan), confirmacion);
+    (confirmacion = ''): boolean => {
+      const actual = cajetinRef.current;
+      if (actual === null) return false;
+      const { estado } = cambiarSonidosDelCajetin(
+        actual.estado,
+        conSonidosRef.current && sonidos.disponible,
+      );
+      const cambia = estado.suenan !== actual.estado.suenan;
+      guardar(estado, actual.esActual);
+      const sePresentaba =
+        estado.momento.tipo === 'sonido' && estado.menu === null && !estado.enPausa;
+      if (!cambia || !sePresentaba || !actual.esActual || interrumpidoRef.current) return false;
+      const anunciada = porPublicar();
+      pendienteRef.current = {
+        antes: anunciada?.antes ?? '',
+        retiene: anunciada?.retiene === true,
+        tonoSono: anunciada?.tonoSono === true,
+        silencios: narrador.silencios,
+        intento: 0,
+      };
+      if (confirmacion !== '') narrador.narrar(confirmacion, { prioridad: 'resultado' });
+      decirPendiente();
+      return true;
     },
-    [cambiarEstado, conSonidosRef, sonidos],
+    [conSonidosRef, decirPendiente, guardar, interrumpidoRef, narrador, porPublicar, sonidos],
   );
   // El navegador dejó de poder reproducirlos. Un instante después: el aviso puede llegar mientras se narra.
   useEffect(() => {

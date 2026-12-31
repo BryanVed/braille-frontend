@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { escrituraHabilitada, type Mascara } from '@braille/core';
 import { ErrorConexionCerrada } from '@braille/device';
 import * as guion from '../narracion/guion';
+import type { Narrador } from '../narracion/narrador';
 import type { EstadoDelDispositivo } from './useDispositivo';
 import type { EjercicioEnCurso } from './useEjercicio';
 import type { Entradas } from './useEntradas';
@@ -15,6 +16,7 @@ export interface OpcionesMovimiento {
 }
 
 interface PartesDeCelda {
+  narrador: Narrador;
   estadoDelDispositivo: EstadoDelDispositivo;
   enCurso: EjercicioEnCurso;
   pedidos: Pedidos;
@@ -22,12 +24,19 @@ interface PartesDeCelda {
 }
 
 /** Lo que se le ordena a la celda, cómo quedó y qué se dice si no confirmó que bajó (RF-04, RF-16). */
-export function useCelda({ estadoDelDispositivo, enCurso, pedidos, entradas }: PartesDeCelda) {
+export function useCelda({
+  narrador,
+  estadoDelDispositivo,
+  enCurso,
+  pedidos,
+  entradas,
+}: PartesDeCelda) {
   const { dispositivo, interrumpidoRef, interrupcionesRef } = estadoDelDispositivo;
   const { ejercicioRef } = enCurso;
   const { anunciar, anunciarYComoSeguir, comparacionRef, levantandoRef, nuevoPedido, pedidoRef } =
     pedidos;
-  const { celdaVirtualRef, descartarMarcados, letraRef, tecladoRef } = entradas;
+  const { celdaVirtual, celdaVirtualRef, letra, letraRef, teclado, tecladoRef } = entradas;
+  const { descartarMarcados } = entradas;
 
   const [celdaLevantada, setCeldaLevantada] = useState<Mascara | null>(null);
   /** La última orden a la celda; termina bien aunque la orden falle. */
@@ -41,8 +50,12 @@ export function useCelda({ estadoDelDispositivo, enCurso, pedidos, entradas }: P
   const celdaRef = useRef<'abajo' | 'arriba' | 'bajando' | 'sin confirmar'>('abajo');
   /** La celda no confirmó que bajó y falta decirlo. Deja de importar cuando se le ordena otra cosa. */
   const faltaAvisarRef = useRef(false);
-  /** La bajada que falló la ordenó el módulo 0: el aviso se vuelve a pedir hasta que se publique (caso 405). */
-  const insisteRef = useRef(false);
+  /**
+   * La bajada que falló la ordenó el módulo 0: el aviso se vuelve a pedir hasta que se publique (caso 405).
+   * Guarda `narrador.silencios` de cuando falló: si después se calló todo, ya no insiste. null si no insiste.
+   */
+  const insisteRef = useRef<number | null>(null);
+  const insiste = useCallback(() => insisteRef.current === narrador.silencios, [narrador]);
   /** true con el módulo 0: el aviso no habla de escribir. */
   const sinEscrituraRef = useRef(false);
   /** Cuántas veces se ha pedido el aviso: solo la última dice si falta. */
@@ -88,7 +101,7 @@ export function useCelda({ estadoDelDispositivo, enCurso, pedidos, entradas }: P
         // Mientras el dispositivo vuelve, la orden se rechaza sin enviarse: la celda no cambia.
         if (!interrumpidoRef.current) celdaRef.current = mascara === 0 ? 'bajando' : 'arriba';
         faltaAvisarRef.current = false; // lo de la orden anterior ya no importa
-        insisteRef.current = false;
+        insisteRef.current = null;
         await (mascara === 0 ? dispositivo.limpiar() : dispositivo.mostrarCelda(mascara));
         return true;
       };
@@ -131,7 +144,7 @@ export function useCelda({ estadoDelDispositivo, enCurso, pedidos, entradas }: P
         celdaVirtualRef.current !== 0;
       if (siNoSeEscribe && (ocupada || escribiendo)) return;
       faltaAvisarRef.current = false;
-      const insiste = insisteRef.current;
+      const vuelveAPedirse = insiste();
       const numero = (avisosRef.current += 1);
       const interrupciones = interrupcionesRef.current;
       let publicado = false;
@@ -142,20 +155,21 @@ export function useCelda({ estadoDelDispositivo, enCurso, pedidos, entradas }: P
         prioridad: 'aviso',
         sobreLaCelda: true,
         elNombreLoEspera: true,
-        esperaConOtros: insiste,
+        esperaConOtros: vuelveAPedirse,
         alPublicar: () => {
           publicado = true;
         },
         alResolver: (sono) => {
           if (numero !== avisosRef.current) return; // ya se pidió otra vez
-          const llego = insiste ? publicado : sono;
+          const llego = vuelveAPedirse ? publicado : sono;
           faltaAvisarRef.current = !llego && celdaRef.current === 'sin confirmar';
           const sinInterrupcion = () =>
             interrupciones === interrupcionesRef.current && !interrumpidoRef.current;
-          if (!insiste || !faltaAvisarRef.current || !sinInterrupcion()) return;
+          if (!insiste() || !faltaAvisarRef.current || !sinInterrupcion()) return;
           // Un instante después: lo que lo quitó se está narrando ahora, y sale primero.
+          window.clearTimeout(reintentoRef.current);
           reintentoRef.current = window.setTimeout(() => {
-            if (sinInterrupcion()) avisar({ siNoSeEscribe: true });
+            if (insiste() && sinInterrupcion()) avisar({ siNoSeEscribe: true });
           }, 0);
         },
       });
@@ -165,6 +179,7 @@ export function useCelda({ estadoDelDispositivo, enCurso, pedidos, entradas }: P
       celdaVirtualRef,
       comparacionRef,
       ejercicioRef,
+      insiste,
       interrumpidoRef,
       interrupcionesRef,
       letraRef,
@@ -178,14 +193,20 @@ export function useCelda({ estadoDelDispositivo, enCurso, pedidos, entradas }: P
    * la ordenó el módulo 0, aunque ya se practique otro.
    */
   const fallarEnSilencio = useCallback(
-    ({ insiste = false } = {}) => {
+    ({ insiste: vuelveAPedirse = false } = {}) => {
       if (celdaRef.current !== 'sin confirmar') return; // después se pidió mover la celda
       faltaAvisarRef.current = true;
-      if (insiste) insisteRef.current = true;
+      if (vuelveAPedirse) insisteRef.current = narrador.silencios;
       avisarQueNoBajo({ siNoSeEscribe: true });
     },
-    [avisarQueNoBajo],
+    [avisarQueNoBajo, narrador],
   );
+
+  // Lo escrito se puede descartar sin que haya un resultado que traiga el aviso (caso 405). Solo si la bajada la
+  // ordenó el módulo 0: en las demás no cambia cuándo se dice.
+  useEffect(() => {
+    if (insiste() && !interrumpidoRef.current) avisarQueNoBajo({ siNoSeEscribe: true });
+  }, [letra, teclado, celdaVirtual, avisarQueNoBajo, insiste, interrumpidoRef]);
 
   /**
    * Mueve la celda porque se pidió. No dice nada si mientras tanto se pidió otra cosa: vale lo último
