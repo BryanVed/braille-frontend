@@ -167,8 +167,20 @@ Los paquetes exportan su `src/index.ts` directamente (sin paso de compilación).
 | `pio run` (en `firmware/`)             | Compila el firmware (requiere PlatformIO Core)                                               |
 
 No hay `test:watch` en la raíz: usar `pnpm --filter <paquete> exec vitest`. El CI corre
-`format:check`, `lint`, `typecheck`, `test` y `build`, y en otros dos trabajos `pio run` y el recorrido. Antes de dar un
-cambio por terminado, correr esos cinco en ese orden.
+`format:check`, `lint`, `typecheck`, `test` y `build`, y en otros dos trabajos `pio run` y el recorrido.
+
+**Qué pruebas correr:** mientras se trabaja, solo las afectadas; antes de avisar que se terminó, esos cinco, una vez, en
+ese orden y sobre el commit final. Una sola suite a la vez.
+
+- Un archivo: `pnpm --filter @braille/web exec vitest run test/sonidos.test.tsx`.
+- Las que importan lo que cambió: `pnpm --filter @braille/web exec vitest run --changed` (con `origin/develop` al
+  final, toda la rama). Cambiar casi cualquier archivo de `apps/web/src` elige casi todas, porque importan `App`:
+  mientras se trabaja, elegir los archivos a mano.
+- Los paquetes que cambiaron y los que los usan: `pnpm exec turbo run test --filter='...[HEAD]'`.
+
+`--changed` sigue las importaciones: no ve el CSS ni la configuración, y no dice qué comportamiento cambió. Si cambia
+la configuración, el reloj de las pruebas o una ayuda que usan muchas, se corren todas. `pnpm test` ya no necesita
+`--force`: la huella de Turbo cuenta los paquetes que se usan y `tsconfig.base.json` (tarea `transit` de `turbo.json`).
 
 ## Accesibilidad (requisito, no adorno)
 
