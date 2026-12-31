@@ -20,15 +20,19 @@ export const MASCARAS_K_T = [5, 7, 13, 29, 21, 15, 31, 23, 14, 30];
 
 type Falso = ReturnType<typeof puertoFalso>['falso'];
 
-/** Monta la app sin simulador y conecta un dispositivo con el firmware falso. `conHerramientas`: las de prueba. */
+/**
+ * Monta la app sin simulador y conecta un dispositivo con el firmware falso. `conHerramientas`: las de prueba.
+ * `conModuloCero` en false es el sitio como en producción: el módulo 0 todavía no se puede elegir (caso 416).
+ */
 export async function montar(
   opciones: Parameters<typeof puertoFalso>[0] = {},
   conHerramientas = false,
+  conModuloCero = true,
 ) {
   const usuario = userEvent.setup();
   const { falso, puerto } = puertoFalso(opciones);
   simularSerial(() => Promise.resolve(puerto), [puerto]);
-  render(<App permitirSimulador={conHerramientas} />);
+  render(<App permitirSimulador={conHerramientas} permitirModuloCero={conModuloCero} />);
   await conectarDispositivo(usuario);
   const anuncios = registrarAnuncios(screen.getByRole('status'));
   return { usuario, falso, anuncios };

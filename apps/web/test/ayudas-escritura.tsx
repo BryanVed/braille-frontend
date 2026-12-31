@@ -94,6 +94,19 @@ export async function escribiendoConVoz(...opciones: Parameters<typeof montar>) 
   return { ...todo, sintesis };
 }
 
+/** El puerto tarda en cerrarse: tras retirar el cable, la práctica sigue un momento en la página. */
+export async function tardarEnCerrarElPuerto() {
+  const { serial } = navigator as unknown as {
+    serial: { getPorts: () => Promise<{ close: () => Promise<void> }[]> };
+  };
+  const [puerto] = await serial.getPorts();
+  const cerrarPuerto = puerto!.close.bind(puerto);
+  puerto!.close = async () => {
+    await new Promise((r) => setTimeout(r, 500));
+    await cerrarPuerto();
+  };
+}
+
 /**
  * Deja pasar un rato en pasos cortos, para que la pantalla se dibuje entre uno y otro: de un salto, dos
  * anuncios seguidos en la región se verían como uno.

@@ -11,9 +11,14 @@ import {
   type PuertoSerie,
 } from '@braille/device';
 import * as guion from '../narracion/guion';
-import { RETARDO_AVISO_INICIAL_MS, type Narrador } from '../narracion/narrador';
+import {
+  RETARDO_AVISO_INICIAL_MS,
+  type Narrador,
+  type OpcionesMensaje,
+} from '../narracion/narrador';
 import type { ControlDePractica } from './ControlDePractica';
 import type { Botones } from './useBotones';
+import type { Cajetin } from './useCajetin';
 import type { Celda } from './useCelda';
 import { puedeMoverCelda, type EstadoDelDispositivo } from './useDispositivo';
 import type { EjercicioEnCurso } from './useEjercicio';
@@ -31,7 +36,9 @@ interface PartesDeConexion {
   entradas: Entradas;
   celda: Celda;
   respuesta: Respuesta;
+  /** Los de las letras o los del módulo 0, según el que se practique. */
   botones: Botones;
+  cajetin: Cajetin;
   /** Tecla Repetir del dispositivo. */
   repetirUltimo: () => void;
 }
@@ -54,6 +61,7 @@ export function useConexion({
   celda,
   respuesta,
   botones,
+  cajetin,
   repetirUltimo,
 }: PartesDeConexion) {
   const {
@@ -74,6 +82,13 @@ export function useConexion({
   const { celdaRef, faltaAvisarRef, setCeldaLevantada } = celda;
   const { mostrarLaCorrecta } = respuesta;
   const { manejarPulsadores, manejarAcorde } = botones;
+  const {
+    devolverElFoco,
+    esActual: esElCajetin,
+    interrumpir: interrumpirCajetin,
+    pedirQueSuelte,
+    volvioElDispositivo,
+  } = cajetin;
 
   /** Donde se retoma el ejercicio tras reconectar: el área de escritura o, en lectura, el botón. */
   const areaEscrituraRef = useRef<HTMLDivElement>(null);
@@ -110,19 +125,37 @@ export function useConexion({
     return () => window.clearTimeout(temporizador);
   }, [permitirSimulador, anunciar]);
 
+  /** El último aviso de que falta el dispositivo: es lo que dice Repetir mientras no vuelve (caso 407). */
+  const avisoDeConexionRef = useRef<{ texto: string; opciones?: OpcionesMensaje } | null>(null);
+  const avisarConexion = useCallback(
+    (texto: string, opciones?: OpcionesMensaje) => {
+      avisoDeConexionRef.current = { texto, ...(opciones && { opciones }) };
+      anunciar(texto, opciones);
+    },
+    [anunciar],
+  );
+  const repetirAvisoDeConexion = useCallback(() => {
+    const aviso = avisoDeConexionRef.current;
+    if (aviso) anunciar(aviso.texto, aviso.opciones);
+  }, [anunciar]);
+
   /** El dispositivo volvió: qué se perdió y qué hay que hacer ahora. */
   const anunciarListo = useCallback(
-    (esSimulador = false) => {
+    ({ esSimulador = false, trasReinicio = false } = {}) => {
       const interrupcion = interrupcionRef.current;
       // Lo último narrado es la instrucción: Repetir debe repetirla (RF-07).
       ultimaActividadRef.current = 'instruccion';
+      const alResolver = () => {
+        interrupcion.seAviso = true;
+      };
+      if (volvioElDispositivo({ trasReinicio, esSimulador, alResolver })) return;
       const comparacion = comparacionRef.current;
       if (comparacion) {
         comparacion.restaurada = true;
         // La invitación llega cuando la celda confirma: no debe cortar este aviso.
         anunciar(guion.soloListo(esSimulador), {
           prioridad: 'conexion',
-          alResolver: () => (interrupcion.seAviso = true),
+          alResolver,
         });
         mostrarLaCorrecta(comparacion);
         return;
@@ -135,12 +168,13 @@ export function useConexion({
         }),
         // Cuenta como dicho cuando sale, no cuando se pide: otra interrupción puede callarlo antes. Si lo
         // calla la persona al pedir otra cosa, ya no hace falta.
-        { elNombreLoEspera: true, alResolver: () => (interrupcion.seAviso = true) },
+        { elNombreLoEspera: true, alResolver },
       );
     },
     [
       anunciar,
       mostrarLaCorrecta,
+      volvioElDispositivo,
       botonesSinSoltarRef,
       comparacionRef,
       ejercicioRef,
@@ -170,6 +204,7 @@ export function useConexion({
       lectorRef.current?.reiniciar();
       // Con un reinicio la práctica sigue en la página, y el foco, donde estaba.
       narrador.callar({ conservaElControl: motivo === 'reinicio' });
+      interrumpirCajetin();
       const comparacion = comparacionRef.current;
       if (comparacion?.restaurada || comparacion?.fase === 'bajando') comparacionRef.current = null;
       // La invitación que se calló ya no vale: al volver se levanta otra vez la letra.
@@ -182,6 +217,7 @@ export function useConexion({
     },
     [
       actualizarLetra,
+      interrumpirCajetin,
       narrador,
       comparacionRef,
       ejercicioRef,
@@ -201,8 +237,10 @@ export function useConexion({
   const manejarBotonesSinSoltar = useCallback(
     (sinSoltar: boolean) => {
       botonesSinSoltarRef.current = sinSoltar;
+      if (!sinSoltar || interrumpidoRef.current) return;
+      if (pedirQueSuelte(interrupcionRef.current.seAviso)) return;
       const { progreso: avance, modulo: actual } = ejercicioRef.current;
-      if (!sinSoltar || interrumpidoRef.current || !escrituraHabilitada(avance, actual)) return;
+      if (!escrituraHabilitada(avance, actual)) return;
       if (comparacionRef.current) return; // todavía no se pide escribir
       if (narrador.usaVoz || !interrupcionRef.current.seAviso) anunciarListo();
       else anunciar(guion.soltarYEscribir(ejercicioRef.current), { sobreElObjetivo: true });
@@ -211,6 +249,7 @@ export function useConexion({
       anunciar,
       anunciarListo,
       narrador,
+      pedirQueSuelte,
       botonesSinSoltarRef,
       comparacionRef,
       ejercicioRef,
@@ -234,13 +273,13 @@ export function useConexion({
           setCeldaLevantada(0);
         } else if (nuevo === 'listo' && reiniciado) {
           reiniciado = false;
-          anunciarListo();
+          anunciarListo({ trasReinicio: true });
         }
         anterior = nuevo;
         if (nuevo === 'listo') setPracticaDisponible(true);
         else if (nuevo === 'desconectado' || nuevo === 'error') setPracticaDisponible(false);
         if (nuevo === 'desconectado' && interrupcionRef.current.motivo === 'desconexion') {
-          anunciar(guion.DESCONEXION, { prioridad: 'conexion' });
+          avisarConexion(guion.DESCONEXION, { prioridad: 'conexion' });
         }
       }),
       dispositivo.onAcorde(manejarAcorde),
@@ -257,12 +296,12 @@ export function useConexion({
         .conectar()
         .then((info) => {
           if (cerradaRef.current) return;
-          anunciarListo(info.firmware === 'simulador');
+          anunciarListo({ esSimulador: info.firmware === 'simulador' });
           reconectandoRef.current = false;
         })
         .catch((error: Error) => {
           if (cerradaRef.current) return;
-          anunciar(
+          avisarConexion(
             error instanceof ErrorIncompatible
               ? guion.ACTUALIZACION
               : guion.noSePudoConectar(error.message),
@@ -288,7 +327,7 @@ export function useConexion({
     manejarInterrupcion,
     manejarBotonesSinSoltar,
     repetirUltimo,
-    anunciar,
+    avisarConexion,
     anunciarListo,
     interrumpidoRef,
     setDispositivo,
@@ -304,10 +343,11 @@ export function useConexion({
     practicaAnteriorRef.current = practicaDisponible;
     if (habiaPractica && !practicaDisponible) reconectarRef.current?.focus();
     if (practicaDisponible && enfocarPracticaRef.current) {
-      (areaEscrituraRef.current ?? presentarRef.current)?.focus();
+      if (esElCajetin()) devolverElFoco(reconectarRef.current);
+      else (areaEscrituraRef.current ?? presentarRef.current)?.focus();
       enfocarPracticaRef.current = false;
     }
-  }, [practicaDisponible, estado]);
+  }, [practicaDisponible, estado, devolverElFoco, esElCajetin]);
 
   /** Lo que mostraba el dispositivo anterior ya no aplica al nuevo. */
   function cambiarDispositivo(nuevo: DispositivoBraille) {
@@ -334,7 +374,7 @@ export function useConexion({
       if (cerradaRef.current) return;
       reconectandoRef.current = false;
       enfocarPracticaRef.current = false;
-      anunciar(guion.noSeAbrioPuerto((error as Error).message), { elNombreLoEspera: true });
+      avisarConexion(guion.noSeAbrioPuerto((error as Error).message), { elNombreLoEspera: true });
     }
   }
 
@@ -372,6 +412,7 @@ export function useConexion({
     conectarUsb,
     reconectar,
     volverAlSimulador,
+    repetirAvisoDeConexion,
     dejarDeAtender,
   };
 }

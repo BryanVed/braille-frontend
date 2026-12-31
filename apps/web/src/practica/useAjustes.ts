@@ -4,6 +4,7 @@ import * as guion from '../narracion/guion';
 import type { Narrador, OpcionesMensaje } from '../narracion/narrador';
 import type { ModoNarracion } from '../narracion/preferencia';
 import type { Sonidos } from '../sonido/sonidos';
+import type { Cajetin } from './useCajetin';
 import type { Entradas } from './useEntradas';
 import type { Pedidos } from './usePedidos';
 import type { Respuesta } from './useRespuesta';
@@ -19,6 +20,7 @@ export function useAjustes(sonidos: Sonidos) {
   const segundosRef = useRef(segundos);
   /** Clics y tonos (RF-36). */
   const [conSonidos, setConSonidos] = useState(true);
+  const conSonidosRef = useRef(conSonidos);
   /** El número de cada punto (RF-50). */
   const [conNumeros, setConNumeros] = useState(true);
   const conNumerosRef = useRef(conNumeros);
@@ -33,6 +35,7 @@ export function useAjustes(sonidos: Sonidos) {
     segundosRef,
     conSonidos,
     setConSonidos,
+    conSonidosRef,
     conNumeros,
     setConNumeros,
     conNumerosRef,
@@ -54,6 +57,7 @@ interface PartesDeCambiarAjustes {
   pedidos: Pedidos;
   entradas: Entradas;
   respuesta: Respuesta;
+  cajetin: Cajetin;
 }
 
 /**
@@ -69,6 +73,7 @@ export function useCambiarAjustes({
   pedidos,
   entradas,
   respuesta,
+  cajetin,
 }: PartesDeCambiarAjustes) {
   const {
     orientacionRef,
@@ -76,6 +81,7 @@ export function useCambiarAjustes({
     segundosRef,
     setSegundos,
     setConSonidos,
+    conSonidosRef,
     conNumerosRef,
     setConNumeros,
   } = ajustes;
@@ -88,6 +94,7 @@ export function useCambiarAjustes({
     if (nueva !== orientacionRef.current) dejarLetra();
     orientacionRef.current = nueva;
     setOrientacion(nueva);
+    if (cajetin.cambiarOrientacion(nueva)) return;
     anunciarSinMover(guion.orientacionElegida(nueva));
   }
 
@@ -130,12 +137,14 @@ export function useCambiarAjustes({
   function elegirSonidos(activados: boolean) {
     if (sonidos.disponible) {
       sonidos.activar(activados);
+      conSonidosRef.current = activados;
       setConSonidos(activados);
     }
-    if (!narrador.usaVoz) return;
-    confirmarAjuste(
-      sonidos.disponible ? guion.sonidosElegidos(activados) : guion.sinAudio(modoNarracion),
-    );
+    const confirmacion = sonidos.disponible
+      ? guion.sonidosElegidos(activados)
+      : guion.sinAudio(modoNarracion);
+    if (cajetin.cambiarSonidos(narrador.usaVoz ? confirmacion : '')) return;
+    if (narrador.usaVoz) confirmarAjuste(confirmacion);
   }
 
   /** Lo que cambiar de modo calló de la comparación se dice una vez, por el modo nuevo (RF-16). */
@@ -143,6 +152,7 @@ export function useCambiarAjustes({
     // Lo que se diga cuando la celda termine de bajar, aunque sea un resultado, espera a la confirmación.
     const bajando = comparacionRef.current?.fase === 'bajando';
     await onElegirNarracion(modo, bajando ? 'conexion' : 'resultado');
+    cajetin.repetirLoNoPublicado();
     const comparacion = comparacionRef.current;
     // Con el lector no se confirma: ya dice cómo quedó cada control.
     if (comparacion && modo === 'lector') comparacion.confirmacion = null;

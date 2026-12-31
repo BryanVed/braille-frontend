@@ -57,7 +57,7 @@ describe('RF-48: lista de módulos', () => {
   });
 
   it('W2, A1 y A2: ofrece los módulos 0 a 3 en orden, con su estado y sin selector de series', async () => {
-    const { usuario } = await montar();
+    const { usuario } = await montar({}, false, false);
 
     expect(botonesDeModulos().map((b) => b.textContent)).toEqual([
       'Módulo 0, Conocer el cajetín, todavía no disponible',
@@ -98,7 +98,7 @@ describe('RF-48: lista de módulos', () => {
   });
 
   it('W4: el módulo 0 dice que todavía no está disponible', async () => {
-    const { usuario } = await montar();
+    const { usuario } = await montar({}, false, false);
 
     await usuario.click(boton(/^Módulo 0/));
 
@@ -249,7 +249,7 @@ describe('RF-48: escritura y aprobación', () => {
   });
 
   it('W8 y W12: el módulo 3 incluye la ñ y la w en la lectura y en la escritura', async () => {
-    const { usuario, falso } = await montar();
+    const { usuario, falso } = await montar({}, false, false);
     await completarLectura(usuario);
     await escribir(falso, MASCARAS_A_J);
     await esperarAnuncio('Correcto: la jota. Módulo 1 aprobado. Se abrió el módulo 2, Serie 2.');

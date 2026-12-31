@@ -37,6 +37,11 @@ export interface OpcionesMensaje {
    * Entretanto ya ocupa su lugar: lo menos urgente espera, y lo que hoy lo descarta cancela la espera.
    */
   esperaMs?: number;
+  /**
+   * Se llama una vez, cuando ya no hay nada más urgente por decir, y devuelve los milisegundos que debe
+   * esperar el texto desde entonces. Es para un tono que presenta su texto: así no suena sobre otra frase.
+   */
+  alLlegarSuTurno?: () => number;
   /** Lo que queda escrito si la voz falla antes de empezar; por defecto, el mismo texto. */
   siNoSuena?: string;
   /**
@@ -44,6 +49,8 @@ export interface OpcionesMensaje {
    * llegó a hacerlo.
    */
   alResolver?: (sono: boolean) => void;
+  /** Se llama una vez, si llegó a la persona: en la región, sonando o, si la voz falla, escrito. */
+  alPublicar?: () => void;
 }
 
 /** Lo que se ve en pantalla. Solo `region` lo anuncia el lector de pantalla. */
@@ -92,10 +99,18 @@ const loEsperaElControl = (mensaje: Mensaje) =>
 
 /** Un mensaje que ya sonó, o que ya no va a sonar, no vuelve a avisar. */
 function resolver(mensaje: Mensaje | null, sono: boolean): void {
+  if (sono) publicar(mensaje);
   const avisar = mensaje?.alResolver;
   if (!mensaje || !avisar) return;
   mensaje.alResolver = undefined;
   avisar(sono);
+}
+
+function publicar(mensaje: Mensaje | null): void {
+  const avisar = mensaje?.alPublicar;
+  if (!mensaje || !avisar) return;
+  mensaje.alPublicar = undefined;
+  avisar();
 }
 
 /**
@@ -142,6 +157,8 @@ export class Narrador {
   private control: (() => string) | null = null;
   /** Con el lector de pantalla, desde cuándo se puede escribir un número en la región. */
   private regionLibreDesde = 0;
+  /** Con el lector de pantalla, hasta cuándo se supone que lee lo último que se escribió. */
+  private leeHasta = 0;
   private temporizador: number | undefined;
   private temporizadorDeAviso: number | undefined;
   private escrito: Escrito = { region: '', texto: '' };
@@ -174,6 +191,16 @@ export class Narrador {
    */
   get diciendoPresentacion(): boolean {
     return this.usaVoz && this.actual?.esPresentacion === true;
+  }
+
+  /**
+   * true si no suena ni espera nada. Con el lector de pantalla no se sabe cuándo termina: se calcula por lo
+   * largo del texto.
+   */
+  get yaNoSeOye(): boolean {
+    const nadaPorDecir =
+      !this.actual && this.enEspera.length === 0 && !this.numeros && this.control === null;
+    return nadaPorDecir && (this.usaVoz || performance.now() >= this.leeHasta);
   }
 
   narrar(texto: string, opciones: OpcionesMensaje = {}): void {
@@ -318,6 +345,7 @@ export class Narrador {
    */
   callar({ conservaElControl = false } = {}): void {
     this.numeros = null;
+    this.leeHasta = 0;
     this.descartar();
     if (!conservaElControl) this.control = null;
     this.borrarInvitacion();
@@ -372,6 +400,11 @@ export class Narrador {
 
   private emitir(mensaje: Mensaje): void {
     this.actual = mensaje;
+    const { alLlegarSuTurno } = mensaje;
+    if (alLlegarSuTurno) {
+      mensaje.alLlegarSuTurno = undefined;
+      mensaje.saleDesde = performance.now() + alLlegarSuTurno();
+    }
     const espera = mensaje.saleDesde - performance.now();
     if (this.modo !== 'voz') this.anunciar(mensaje, Math.max(espera, RETARDO_REGION_MS));
     else if (espera <= 0) this.decir(mensaje);
@@ -386,10 +419,10 @@ export class Narrador {
       this.escribir({ region: mensaje.texto });
       this.escritoSobreLaCelda = mensaje.sobreLaCelda ?? false;
       this.anotarRespuesta(mensaje.daLaRespuesta === true || mensaje.numeros !== undefined);
-      const pausa = mensaje.numeros
-        ? Math.max(LECTURA_MINIMA_MS, LECTURA_POR_LETRA_MS * mensaje.texto.length)
-        : PAUSA_EN_REGION_MS;
-      this.regionLibreDesde = performance.now() + pausa;
+      const ahora = performance.now();
+      const lectura = Math.max(LECTURA_MINIMA_MS, LECTURA_POR_LETRA_MS * mensaje.texto.length);
+      this.leeHasta = ahora + lectura;
+      this.regionLibreDesde = ahora + (mensaje.numeros ? lectura : PAUSA_EN_REGION_MS);
       mensaje.numeros = undefined; // ya los tomó el lector: no se repiten ni se pueden callar
       if (this.enEspera.length > 0) {
         this.temporizador = window.setTimeout(() => this.seguir(), PAUSA_EN_REGION_MS);
@@ -420,6 +453,7 @@ export class Narrador {
       alFallar: (motivo) => {
         if (!mensaje.empezo && mensaje.siNoSuena !== undefined)
           this.escribir({ texto: mensaje.siNoSuena });
+        publicar(mensaje);
         resolver(mensaje, false);
         this.avisarFalla(motivo);
         this.seguir();

@@ -78,8 +78,8 @@ async function equivocarse<T extends Contexto>(contexto: T): Promise<T> {
   return contexto;
 }
 /** Y la celda ya muestra la a, con la invitación hecha. */
-async function comparando() {
-  const contexto = await equivocarse(await escribiendo());
+async function comparando(...opciones: Parameters<typeof escribiendo>) {
+  const contexto = await equivocarse(await escribiendo(...opciones));
   await confirmar(contexto.falso);
   await pasar(700);
   return contexto;
@@ -655,7 +655,7 @@ describe('RF-16: siempre hay salida mientras la celda baja (48a)', () => {
   it.each(AVISOS)(
     '48f: %s no detiene la bajada, y después se pide escribir',
     async (_que, pedir, aviso) => {
-      const { usuario, falso, anuncios } = await comparando();
+      const { usuario, falso, anuncios } = await comparando({}, false, false);
       await pulsar(falso, 1);
       await pedir(usuario);
       await confirmar(falso);
@@ -1164,7 +1164,7 @@ describe('RF-16: cambios y pedidos durante la comparación', () => {
   );
 
   it.each([SIGUIENTE, /^Módulo 2/, /^Módulo 0/])('48d: «%s» también lo dice', async (nombre) => {
-    const { usuario, falso, anuncios } = await equivocarse(await escribiendo());
+    const { usuario, falso, anuncios } = await equivocarse(await escribiendo({}, false, false));
     await usuario.click(boton(nombre));
     await confirmar(falso);
     await pasar(1_000);

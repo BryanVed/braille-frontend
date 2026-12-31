@@ -38,7 +38,8 @@ export interface SituacionDelEjercicio {
 export type OrigenAcorde = 'teclado' | 'celda virtual' | 'dispositivo';
 
 const enumerar = (signos: readonly Signo[]) => signos.map(nombreConArticulo).join(' y ');
-const mayuscula = (texto: string) => texto.charAt(0).toLocaleUpperCase('es') + texto.slice(1);
+export const mayuscula = (texto: string) =>
+  texto.charAt(0).toLocaleUpperCase('es') + texto.slice(1);
 
 // ───────────────────────── modo de narración ─────────────────────────
 
@@ -135,7 +136,7 @@ export const notaDeLosBotones = (segundos: number) =>
 
 // ───────────────────────── el número de cada punto ─────────────────────────
 
-const NUMEROS = ['cero', 'uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis'] as const;
+export const NUMEROS = ['cero', 'uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis'] as const;
 
 /** "uno", "uno y cuatro", "uno, cuatro y cinco". */
 const listar = (partes: readonly string[]) =>
@@ -216,6 +217,8 @@ export function dispositivoListo(
   if (borrados === '') return `${listo} ${instruccion(situacion)}`;
   return `${listo}${borrados} Escriba otra vez ${nombreConArticulo(situacion.objetivo)}.`;
 }
+/** El módulo 0 no dice qué escribir: lo que sigue se dice aparte (caso 404). */
+export const SUELTE_LOS_BOTONES = 'Suelte todos los botones.';
 export const noSePudoConectar = (motivo: string) => `No se pudo conectar: ${motivo}`;
 export const noSeAbrioPuerto = (motivo: string) => `No se abrió ningún puerto: ${motivo}`;
 

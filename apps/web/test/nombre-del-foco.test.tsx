@@ -20,6 +20,7 @@ import {
   fallar,
   pasar,
   pulsar,
+  tardarEnCerrarElPuerto,
   tecla,
 } from './ayudas-escritura';
 import { boton, cerrarLetra, escribir, montar, PRESENTAR, SIGUIENTE } from './ayudas-modulo';
@@ -38,18 +39,6 @@ const enfocar = async (nombre: string | RegExp) => {
   act(() => boton(nombre).focus());
   await pasar(100);
 };
-/** El puerto tarda en cerrarse: tras retirar el cable, la práctica sigue un momento en la página. */
-async function tardarEnCerrarElPuerto() {
-  const { serial } = navigator as unknown as {
-    serial: { getPorts: () => Promise<{ close: () => Promise<void> }[]> };
-  };
-  const [puerto] = await serial.getPorts();
-  const cerrarPuerto = puerto!.close.bind(puerto);
-  puerto!.close = async () => {
-    await new Promise((r) => setTimeout(r, 500));
-    await cerrarPuerto();
-  };
-}
 const ENTRADA_AL_1 = 'Módulo 1, Serie 1: de la a a la jota. Escriba la a.';
 const CERRADO_EL_2 = 'Módulo 2 cerrado. Se abre al aprobar el módulo 1.';
 
@@ -63,7 +52,7 @@ async function alEmpezarConVoz() {
 
 describe('RF-18, P62: qué módulo tiene el foco, con la voz del sitio', () => {
   it('427: con Tabulador se oye cada módulo con su estado, y cada uno corta al anterior', async () => {
-    const { usuario, sintesis } = await escribiendoConVoz();
+    const { usuario, sintesis } = await escribiendoConVoz({}, false, false);
     await enfocar(/^Módulo 0/);
     for (let n = 1; n <= 3; n += 1) {
       await usuario.tab();
@@ -138,7 +127,7 @@ describe('RF-18, P62: qué módulo tiene el foco, con la voz del sitio', () => {
   });
 
   it('427: con el foco en un módulo, hacer clic en otro solo dice lo de hoy', async () => {
-    const { usuario, sintesis } = await escribiendoConVoz();
+    const { usuario, sintesis } = await escribiendoConVoz({}, false, false);
     /** El foco llega al oprimir; el clic, al soltar. */
     const clicLento = async (nombre: RegExp) => {
       await usuario.pointer({ keys: '[MouseLeft>]', target: boton(nombre) });
@@ -369,6 +358,24 @@ describe('RF-18, P62: qué módulo tiene el foco, con la voz del sitio', () => {
       act(() => boton(PRESENTAR).focus());
       sintesis.empiezaSola = true;
       await pasar(1_000);
+      await terminarTodo(sintesis);
+      expect(sintesis.dichas).toEqual([LISTO]);
+    });
+
+    it('si el foco sale cuando la placa ya se está reconociendo, tampoco se dice', async () => {
+      const { falso, sintesis } = await conElNombreEsperando();
+      sintesis.empiezaSola = false;
+      sintesis.pedidas.length = 0;
+      cambiarOpciones(falso, { responderHello: false });
+      falso.recibidos.length = 0;
+      falso.reiniciar();
+      await pasar(100);
+      expect(falso.recibidos).toContainEqual(expect.objectContaining({ t: 'hello' })); // conectando
+      expect(sintesis.pedidas).not.toContainEqual(LISTO);
+      act(() => boton(PRESENTAR).focus());
+      cambiarOpciones(falso, { responderHello: true });
+      sintesis.empiezaSola = true;
+      await pasar(3_000); // el saludo se repite
       await terminarTodo(sintesis);
       expect(sintesis.dichas).toEqual([LISTO]);
     });

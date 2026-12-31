@@ -9,11 +9,13 @@ import type { Sonidos } from '../sonido/sonidos';
 import type { ControlDePractica } from './ControlDePractica';
 import { MODULOS_DISPONIBLES, ejercicioDe } from './ejercicio';
 import { SeccionAjustes } from './SeccionAjustes';
+import { SeccionCajetin } from './SeccionCajetin';
 import { SeccionDispositivo } from './SeccionDispositivo';
 import { SeccionEscritura } from './SeccionEscritura';
 import { SeccionLectura } from './SeccionLectura';
 import { useAjustes, useCambiarAjustes } from './useAjustes';
 import { useBotones } from './useBotones';
+import { useCajetin } from './useCajetin';
 import { useCelda } from './useCelda';
 import { useCierre } from './useCierre';
 import { useConexion } from './useConexion';
@@ -29,6 +31,7 @@ interface PropsPractica {
   /** Con qué se cierra desde fuera al cerrar la sesión (RF-56). */
   control: ControlDePractica;
   permitirSimulador: boolean;
+  permitirModuloCero: boolean;
   narrador: Narrador;
   sonidos: Sonidos;
   modoNarracion: ModoNarracion;
@@ -39,10 +42,13 @@ interface PropsPractica {
   ) => Promise<void>;
 }
 
+const MODULO_CERO = MODULOS[0]!;
+
 /** Conexión del dispositivo, ajustes y práctica: todo lo que viene después de elegir el modo. */
 export function Practica({
   control,
   permitirSimulador,
+  permitirModuloCero,
   narrador,
   sonidos,
   modoNarracion,
@@ -74,6 +80,16 @@ export function Practica({
     celda,
     respuesta,
   });
+  const cajetin = useCajetin({
+    narrador,
+    sonidos,
+    estadoDelDispositivo,
+    ajustes,
+    pedidos,
+    entradas,
+    celda,
+    botones,
+  });
   const { simulador, dispositivo, estado, practicaDisponible, interrumpidoRef } =
     estadoDelDispositivo;
   const { ejercicio, ejercicioRef, actualizarEjercicio, ultimaActividadRef } = enCurso;
@@ -89,9 +105,11 @@ export function Practica({
     ultimoAcorde,
     setUltimoAcorde,
   } = entradas;
-  const { celdaLevantada } = celda;
+  const { celdaLevantada, fallarEnSilencio } = celda;
   const { repetirInstruccion } = respuesta;
   const { modulo, progreso } = ejercicio;
+  const { accionar, esActual: esElCajetin } = cajetin;
+  const estadoDelCajetin = cajetin.enCurso?.esActual ? cajetin.enCurso.estado : null;
   const esFisico = dispositivo !== simulador;
   /**
    * Con la práctica en pantalla, `conectando` es un reinicio del dispositivo que se recupera solo.
@@ -111,6 +129,7 @@ export function Practica({
       pedidos,
       entradas,
       respuesta,
+      cajetin,
     });
 
   /** Se reemplaza en cada render: así la tecla Repetir presenta la letra actual, no una vieja. */
@@ -119,11 +138,22 @@ export function Practica({
   /** Tecla Repetir del dispositivo: repite lo último, la presentación o la instrucción (RF-07). */
   const repetirUltimo = useCallback(() => {
     if (interrumpidoRef.current) return; // lo explica el aviso de conexión
+    if (esElCajetin()) {
+      accionar('repetir');
+      return;
+    }
     // Mientras la celda baja para un nuevo intento, es la misma espera, aunque se cambiara de letra.
     if (comparacionRef.current?.fase === 'bajando') return;
     if (ultimaActividadRef.current === 'presentacion') void presentarLetraRef.current();
     else repetirInstruccion();
-  }, [repetirInstruccion, comparacionRef, interrumpidoRef, ultimaActividadRef]);
+  }, [
+    accionar,
+    esElCajetin,
+    repetirInstruccion,
+    comparacionRef,
+    interrumpidoRef,
+    ultimaActividadRef,
+  ]);
 
   const conexion = useConexion({
     control,
@@ -135,7 +165,8 @@ export function Practica({
     entradas,
     celda,
     respuesta,
-    botones,
+    botones: cajetin,
+    cajetin,
     repetirUltimo,
   });
   const {
@@ -146,6 +177,7 @@ export function Practica({
     conectarUsb,
     reconectar,
     volverAlSimulador,
+    repetirAvisoDeConexion,
   } = conexion;
   useCierre({
     control,
@@ -155,6 +187,7 @@ export function Practica({
     pedidos,
     entradas,
     celda,
+    cajetin,
     conexion,
   });
 
@@ -185,6 +218,10 @@ export function Practica({
   });
 
   function elegirModulo(nuevo: Modulo) {
+    if (nuevo.tipo === 'cajetin' && permitirModuloCero) {
+      cajetin.elegir();
+      return;
+    }
     const actual = ejercicioRef.current;
     const posicion = MODULOS_DISPONIBLES.indexOf(nuevo);
     if (posicion === -1) {
@@ -196,6 +233,7 @@ export function Practica({
       anunciarSinMover(guion.moduloCerrado(nuevo, anterior));
       return;
     }
+    const faltaDecirQueNoBajo = cajetin.dejar();
     ultimaActividadRef.current = 'instruccion';
     if (nuevo === actual.modulo && comparacionRef.current) {
       anunciarSinMover(guion.letrasDelModulo(nuevo)); // la comparación sigue: todavía no se escribe
@@ -210,6 +248,7 @@ export function Practica({
       actualizarCeldaVirtual(0);
     }
     anunciar(guion.entradaAlModulo(ejercicioRef.current));
+    if (faltaDecirQueNoBajo) fallarEnSilencio();
   }
 
   /**
@@ -267,14 +306,27 @@ export function Practica({
         <ListaModulos
           modulos={MODULOS}
           disponibles={MODULOS_DISPONIBLES}
+          cajetin={permitirModuloCero ? MODULO_CERO : null}
           progreso={progreso}
-          actual={modulo}
+          actual={estadoDelCajetin ? MODULO_CERO : modulo}
           narrador={narrador}
+          refTitulo={cajetin.tituloDeModulosRef}
           onElegir={elegirModulo}
         />
       )}
 
-      {practicaDisponible && (
+      {estadoDelCajetin && !estadoDelCajetin.enPausa && (
+        <SeccionCajetin
+          estado={estadoDelCajetin}
+          hayDispositivo={practicaDisponible}
+          narrador={narrador}
+          refSeccion={cajetin.seccionRef}
+          refTitulo={cajetin.tituloRef}
+          onAccionar={practicaDisponible ? accionar : repetirAvisoDeConexion}
+        />
+      )}
+
+      {practicaDisponible && !estadoDelCajetin && (
         <div className="zonas">
           <section aria-labelledby="t-aprender" className="zona">
             <h2 id="t-aprender" className="zona-titulo">

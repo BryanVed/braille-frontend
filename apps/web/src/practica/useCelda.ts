@@ -54,11 +54,17 @@ export function useCelda({ estadoDelDispositivo, enCurso, pedidos, entradas }: P
         alQuedarQuieta,
         alFallar,
         sigueVigente,
+        sinNombrarla = false,
       }: {
         alQuedarQuieta?: () => void;
         alFallar: (motivo: string) => void;
         /** Si se indica, espera a la orden anterior y no envía esta si ya no hace falta. */
         sigueVigente?: () => boolean;
+        /**
+         * Levanta algo que las herramientas de prueba no deben describir: las formas del módulo 0 también
+         * son letras, y no se nombran (caso 451).
+         */
+        sinNombrarla?: boolean;
       },
     ) => {
       const interrupciones = interrupcionesRef.current;
@@ -93,7 +99,7 @@ export function useCelda({ estadoDelDispositivo, enCurso, pedidos, entradas }: P
       }
       if (!sinInterrupcion()) return;
       quedo('abajo');
-      setCeldaLevantada(mascara);
+      setCeldaLevantada(sinNombrarla && mascara !== 0 ? null : mascara);
       alQuedarQuieta?.();
     },
     [dispositivo, interrumpidoRef, interrupcionesRef],
@@ -184,6 +190,7 @@ export function useCelda({ estadoDelDispositivo, enCurso, pedidos, entradas }: P
     faltaAvisarRef,
     avisarQueNoBajo,
     fallarEnSilencio,
+    ordenarCelda,
     moverCelda,
     bajarAlEscribir,
   };

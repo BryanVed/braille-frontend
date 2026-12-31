@@ -1752,3 +1752,102 @@ describe('RF-18, P62: el nombre del control que tiene el foco, con la voz del si
     expect(escrito().texto).toBe('Escriba la a.');
   });
 });
+
+describe('RF-44: el mensaje que presenta un sonido o cuenta como dicho', () => {
+  it('328: el tono suena cuando le llega el turno a su texto, no sobre otra frase', () => {
+    const { narrador, dichas, terminar } = montar('voz');
+    const alLlegarSuTurno = vi.fn(() => 300);
+    narrador.narrar('Correcto.', RESULTADO);
+    narrador.narrar('Este sonido dice que acertó.', { alLlegarSuTurno });
+    expect(alLlegarSuTurno).not.toHaveBeenCalled();
+    terminar();
+    expect(alLlegarSuTurno).toHaveBeenCalledOnce();
+    expect(dichas).toEqual(['Correcto.']);
+    vi.advanceTimersByTime(300);
+    expect(dichas).toEqual(['Correcto.', 'Este sonido dice que acertó.']);
+    expect(alLlegarSuTurno).toHaveBeenCalledOnce();
+  });
+
+  it('328: con el lector, el texto llega a la región después del tono', () => {
+    const { narrador, region } = montar('lector');
+    narrador.narrar('Este sonido dice que acertó.', { alLlegarSuTurno: () => 300 });
+    vi.advanceTimersByTime(299);
+    expect(region).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(region).toEqual(['Este sonido dice que acertó.']);
+  });
+
+  it('328: si algo lo reemplaza antes de su turno, el tono no suena', () => {
+    const { narrador, terminar } = montar('voz');
+    const alLlegarSuTurno = vi.fn(() => 300);
+    narrador.narrar('Correcto.', RESULTADO);
+    narrador.narrar('Este sonido dice que acertó.', { alLlegarSuTurno });
+    narrador.narrar('Para continuar, pulse Confirmar.');
+    terminar();
+    expect(alLlegarSuTurno).not.toHaveBeenCalled();
+  });
+
+  it('406: cuenta como publicado al llegar a la región', () => {
+    const { narrador } = montar('lector');
+    const alPublicar = vi.fn();
+    narrador.narrar('Este es el punto uno.', { alPublicar });
+    expect(alPublicar).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(60);
+    expect(alPublicar).toHaveBeenCalledOnce();
+  });
+
+  it('406: con la voz, al empezar a sonar; si falla, cuando queda escrito', () => {
+    const { narrador, empezar, terminar, fallar, escrito } = montar('voz');
+    const alPublicar = vi.fn();
+    narrador.narrar('Uno.', { alPublicar });
+    expect(alPublicar).not.toHaveBeenCalled();
+    empezar();
+    terminar();
+    expect(alPublicar).toHaveBeenCalledOnce();
+    const alFallar = vi.fn();
+    narrador.narrar('Dos.', { alPublicar: alFallar });
+    fallar();
+    expect(alFallar).toHaveBeenCalledOnce();
+    expect(escrito().texto).toBe('Dos.');
+  });
+
+  it('406: si otro lo reemplaza antes, no se publicó', () => {
+    const { narrador, empezar } = montar('voz');
+    const alPublicar = vi.fn();
+    narrador.narrar('Uno.', { alPublicar });
+    narrador.narrar('Dos.');
+    empezar();
+    expect(alPublicar).not.toHaveBeenCalled();
+  });
+});
+
+describe('RF-44: cuándo ya no se oye nada (casos 326 y 439)', () => {
+  it('con la voz, hasta que termina todo lo que espera', () => {
+    const { narrador, empezar, terminar } = montar('voz');
+    expect(narrador.yaNoSeOye).toBe(true);
+    narrador.narrar('Correcto.', RESULTADO);
+    narrador.narrar('Escriba la be.');
+    empezar();
+    expect(narrador.yaNoSeOye).toBe(false);
+    terminar();
+    empezar();
+    expect(narrador.yaNoSeOye).toBe(false);
+    terminar();
+    expect(narrador.yaNoSeOye).toBe(true);
+  });
+
+  it('con el lector, lo que se calcula que tarda en leerlo: 70 ms por letra, y mínimo 700', () => {
+    const { narrador } = montar('lector');
+    narrador.narrar('x'.repeat(100));
+    expect(narrador.yaNoSeOye).toBe(false);
+    vi.advanceTimersByTime(60 + 6_999);
+    expect(narrador.yaNoSeOye).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(narrador.yaNoSeOye).toBe(true);
+    narrador.narrar('Uno');
+    vi.advanceTimersByTime(60 + 699);
+    expect(narrador.yaNoSeOye).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(narrador.yaNoSeOye).toBe(true);
+  });
+});

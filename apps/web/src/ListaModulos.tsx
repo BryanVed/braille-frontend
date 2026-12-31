@@ -1,15 +1,20 @@
-import { useLayoutEffect, useRef } from 'react';
+import type { Ref } from 'react';
 import { moduloAbierto, moduloAprobado, type Modulo, type Progreso } from '@braille/core';
+import { BotonNarrado } from './BotonNarrado';
 import { moduloEnfocado } from './narracion/guion';
 import type { Narrador } from './narracion/narrador';
 
 interface PropsListaModulos {
   modulos: readonly Modulo[];
-  /** Los que ya se pueden practicar, en orden de enseñanza. */
+  /** Los de letras que ya se pueden practicar, en orden de enseñanza. */
   disponibles: readonly Modulo[];
+  /** El módulo 0, si se puede elegir: no depende de otro y todavía no se aprueba (RF-44). */
+  cajetin: Modulo | null;
   progreso: Progreso;
   actual: Modulo;
   narrador: Pick<Narrador, 'decirControl' | 'olvidarControl'>;
+  /** Para llevar el foco aquí al salir del módulo 0 (caso 425). */
+  refTitulo: Ref<HTMLHeadingElement>;
   onElegir: (modulo: Modulo) => void;
 }
 
@@ -21,60 +26,40 @@ interface PropsListaModulos {
 export function ListaModulos({
   modulos,
   disponibles,
+  cajetin,
   progreso,
   actual,
   narrador,
+  refTitulo,
   onElegir,
 }: PropsListaModulos) {
-  /**
-   * El ratón enfoca y activa a la vez: el nombre solo estorbaría a lo que se dice al activar. Solo vale
-   * mientras se atiende el `mousedown`, que es cuando el navegador mueve el foco.
-   */
-  const conRatonRef = useRef(false);
-
-  function alOprimirElRaton() {
-    conRatonRef.current = true;
-    window.setTimeout(() => (conRatonRef.current = false), 0);
-  }
-
   function estadoDe(modulo: Modulo): string {
+    if (modulo === cajetin) return 'abierto';
     if (!disponibles.includes(modulo)) return 'todavía no disponible';
     if (moduloAprobado(progreso, modulo)) return 'aprobado';
     return moduloAbierto(progreso, modulo, disponibles) ? 'abierto' : 'cerrado';
   }
-  /** El nombre puede esperar su turno, y entretanto el módulo pudo abrirse o aprobarse. */
-  const estadoVigenteRef = useRef(estadoDe);
-  useLayoutEffect(() => {
-    estadoVigenteRef.current = estadoDe;
-  });
-  // Si la lista desaparece con el foco puesto, React no avisa con `onBlur`: el nombre ya no se dice.
-  useLayoutEffect(() => () => narrador.olvidarControl(), [narrador]);
+  const sePuedeElegir = (modulo: Modulo) =>
+    modulo === cajetin || moduloAbierto(progreso, modulo, disponibles);
 
   return (
     <section aria-labelledby="t-modulos" className="modulos">
-      <h2 id="t-modulos">Módulos</h2>
+      <h2 id="t-modulos" ref={refTitulo} tabIndex={-1}>
+        Módulos
+      </h2>
       <ol>
         {modulos.map((modulo) => (
           <li key={modulo.numero}>
-            <button
-              type="button"
+            <BotonNarrado
+              narrador={narrador}
+              nombre={moduloEnfocado(modulo, estadoDe(modulo))}
+              id={`modulo-${modulo.numero}`}
               aria-current={modulo === actual ? 'true' : undefined}
-              aria-disabled={moduloAbierto(progreso, modulo, disponibles) ? undefined : 'true'}
-              onMouseDown={alOprimirElRaton}
-              onFocus={() => {
-                if (conRatonRef.current) return;
-                narrador.decirControl(() =>
-                  moduloEnfocado(modulo, estadoVigenteRef.current(modulo)),
-                );
-              }}
-              onBlur={() => narrador.olvidarControl()}
-              onClick={() => {
-                narrador.olvidarControl(); // si todavía esperaba, saldría antes que la respuesta
-                onElegir(modulo);
-              }}
+              aria-disabled={sePuedeElegir(modulo) ? undefined : 'true'}
+              onActivar={() => onElegir(modulo)}
             >
               {`Módulo ${modulo.numero}, ${modulo.nombre}, ${estadoDe(modulo)}`}
-            </button>
+            </BotonNarrado>
           </li>
         ))}
       </ol>
