@@ -5,7 +5,7 @@
 // textos se copian de los casos aprobados.
 import * as React from 'react';
 import { fireEvent, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FirmwareFalso } from '@braille/device/pruebas';
 import { instalarAudio, type AudioFalso } from './audio-falso';
 import { NOMBRE_BOTON_CONECTAR, adelantar, pasarVentana, registrarCadaAnuncio } from './ayudas';
@@ -17,9 +17,9 @@ import { SintesisFalsa, instalarSintesis } from './sintesis-falsa';
 
 /**
  * En desarrollo, React guarda una pila de llamadas por cada elemento que crea, para detallar sus advertencias:
- * aquí era el 40 % del tiempo. Deja de hacerlo después de 10 000 por segundo, pero con el reloj simulado ese segundo
- * pasa enseguida y vuelve a empezar. Esto le dice que ya llegó a ese tope; lo que dibuja es igual. Es una variable
- * interna: si otra versión de React la quita, la tabla prueba lo mismo y solo tarda más.
+ * aquí era el 40 % del tiempo. Solo deja de hacerlo al pasar de 10 000 por segundo real, y la tabla casi nunca llega.
+ * Esto le dice que ya llegó a ese tope; lo que dibuja es igual. Es una variable interna: si otra versión de React la
+ * quita o no deja cambiarla, la tabla prueba lo mismo y solo tarda más.
  */
 function noGuardarPilasDeReact() {
   const interno: unknown = Reflect.get(
@@ -27,9 +27,18 @@ function noGuardarPilasDeReact() {
     '__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE',
   );
   if (typeof interno !== 'object' || interno === null) return;
-  Object.defineProperty(interno, 'recentlyCreatedOwnerStacks', {
-    get: () => Infinity,
-    set: () => undefined, // React lo reinicia en cada segundo
+  const contador = 'recentlyCreatedOwnerStacks';
+  const original = Object.getOwnPropertyDescriptor(interno, contador);
+  if (!original?.configurable) return;
+  beforeAll(() => {
+    Object.defineProperty(interno, contador, {
+      configurable: true,
+      get: () => Infinity,
+      set: () => undefined, // React lo reinicia en cada segundo
+    });
+  });
+  afterAll(() => {
+    Object.defineProperty(interno, contador, original);
   });
 }
 
@@ -382,9 +391,10 @@ async function preparar(modo: Modo, { hasta }: Paso, esLaEntrada: boolean): Prom
   sintesis.numerosAparte = false;
   const { api, falso } = await conAna({ modo });
   // Como `conectarDispositivo`, sin `userEvent` ni `findBy`: los dos esperan de verdad, y aquí es en cada fila.
-  clic(NOMBRE_BOTON_CONECTAR);
+  fireEvent.click(screen.getByRole('button', { name: NOMBRE_BOTON_CONECTAR }));
   const listo = /^Dispositivo listo\./;
-  for (let i = 0; i < 60 && !screen.queryByText(listo); i += 1) await adelantar(10);
+  // Hasta 3,5 s: el saludo puede tardar 3 (`TIEMPO_MAXIMO_SALUDO_MS`).
+  for (let i = 0; i < 350 && !screen.queryByText(listo); i += 1) await adelantar(10);
   screen.getByText(listo);
   await pasarVentana();
   await adelantar(500);
