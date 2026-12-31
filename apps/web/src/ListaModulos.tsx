@@ -47,6 +47,8 @@ export function ListaModulos({
   useLayoutEffect(() => {
     estadoVigenteRef.current = estadoDe;
   });
+  // Si la lista desaparece con el foco puesto, React no avisa con `onBlur`: el nombre ya no se dice.
+  useLayoutEffect(() => () => narrador.olvidarControl(), [narrador]);
 
   return (
     <section aria-labelledby="t-modulos" className="modulos">

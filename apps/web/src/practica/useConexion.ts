@@ -265,6 +265,7 @@ export function useConexion({
             error instanceof ErrorIncompatible
               ? guion.ACTUALIZACION
               : guion.noSePudoConectar(error.message),
+            { elNombreLoEspera: true },
           );
           // Si falla, el dispositivo queda en error con "Reconectar" a mano. Solo en desarrollo, y
           // en la primera conexión, se vuelve al simulador.
@@ -332,7 +333,7 @@ export function useConexion({
       if (cerradaRef.current) return;
       reconectandoRef.current = false;
       enfocarPracticaRef.current = false;
-      anunciar(guion.noSeAbrioPuerto((error as Error).message));
+      anunciar(guion.noSeAbrioPuerto((error as Error).message), { elNombreLoEspera: true });
     }
   }
 

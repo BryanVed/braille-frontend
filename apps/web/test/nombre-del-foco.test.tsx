@@ -1,8 +1,16 @@
 // RF-18, P62: la voz del sitio dice qué módulo de la lista tiene el foco, con su estado. Los números son los
 // de los casos del sitio de RF-44. El orden con los demás mensajes está en `narrador.test.tsx`.
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MASCARAS_A_J, usarRelojSimulado } from './ayudas';
+import { App } from '../src/App';
+import {
+  MASCARAS_A_J,
+  NOMBRE_BOTON_CONECTAR,
+  NOMBRE_BOTON_RECONECTAR,
+  simularSerial,
+  usarRelojSimulado,
+} from './ayudas';
 import { problema, type ApiFalsa } from './api-falsa';
 import {
   cambiarOpciones,
@@ -268,6 +276,52 @@ describe('RF-18, P62: qué módulo tiene el foco, con la voz del sitio', () => {
     falso.reiniciar();
     await pasar(1_000);
     await comprobar();
+  });
+
+  it('428: si la lista desaparece antes de que el nombre suene, no se dice', async () => {
+    const { falso, sintesis } = await escribiendoConVoz();
+    const { serial } = navigator as unknown as {
+      serial: { getPorts: () => Promise<{ close: () => Promise<void> }[]> };
+    };
+    const [puerto] = await serial.getPorts();
+    const cerrarPuerto = puerto!.close.bind(puerto);
+    puerto!.close = async () => {
+      await new Promise((r) => setTimeout(r, 500));
+      await cerrarPuerto();
+    };
+    falso.desconectarCable();
+    await pasar(100);
+    sintesis.empiezaSola = false; // el navegador todavía no hace sonar el nombre
+    act(() => boton(/^Módulo 2/).focus());
+    await pasar(100);
+    expect(sintesis.sonando).toBe('Módulo 2, cerrado');
+    sintesis.empiezaSola = true;
+    sintesis.dichas.length = 0;
+    await pasar(600);
+    expect(screen.queryByRole('button', { name: /^Módulo 2/ })).toBeNull();
+    expect(document.activeElement).toBe(boton(NOMBRE_BOTON_RECONECTAR));
+    sintesis.terminaSola = true;
+    sintesis.terminar();
+    await pasar(1_000);
+    expect(sintesis.dichas).toEqual([expect.stringMatching(/^Se desconectó el dispositivo\./)]);
+  });
+
+  it('428: espera al aviso de que no se abrió ningún puerto', async () => {
+    localStorage.setItem('braille.narracion', 'voz');
+    const sintesis = instalarSintesis(new SintesisFalsa());
+    simularSerial(() =>
+      Promise.reject(new DOMException('No port selected by the user.', 'NotFoundError')),
+    );
+    render(<App />); // con el simulador, la lista sigue en la página
+    await pasar(100);
+    await userEvent.setup().click(boton(NOMBRE_BOTON_CONECTAR));
+    await vi.waitFor(() => expect(sintesis.sonando).toMatch(/^No se abrió ningún puerto: /));
+    const aviso = sintesis.sonando;
+    await enfocar(/^Módulo 1/);
+    expect(sintesis.sonando).toBe(aviso);
+    sintesis.terminar();
+    await pasar(100);
+    expect(sintesis.sonando).toBe('Módulo 1, abierto');
   });
 
   it.each([
