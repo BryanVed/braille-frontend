@@ -2,12 +2,16 @@
 // queda después. Fijan lo que hacía `App.tsx` antes de dividirse en hooks: un efecto que se repite de más
 // volvería a conectar sin que nadie lo pida.
 import { StrictMode } from 'react';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DispositivoWebSerial, SimuladorDispositivo } from '@braille/device';
 import { App } from '../src/App';
 import { Narrador } from '../src/narracion/narrador';
+import { VozDelNavegador } from '../src/narracion/voz';
+import { ControlDePractica } from '../src/practica/ControlDePractica';
+import { Practica } from '../src/practica/Practica';
+import { Sonidos } from '../src/sonido/sonidos';
 import {
   CIERRE_MS,
   MASCARAS_A_J,
@@ -213,6 +217,45 @@ describe('al desmontar', () => {
 
     expect(sintesis.pedidas).toEqual([]);
     expect(narrar).not.toHaveBeenCalled();
+  });
+
+  // El narrador vive por encima de la práctica. Aquí se quita sin cerrarla: nadie calló lo que esperaba.
+  it('la instrucción del módulo 0 que no alcanzó a salir no se dice con la práctica ya fuera', async () => {
+    const usuario = userEvent.setup();
+    const { puerto } = puertoFalso();
+    simularSerial(() => Promise.resolve(puerto), [puerto]);
+    const region = document.body.appendChild(document.createElement('div'));
+    const escritos: string[] = [];
+    const narrador = new Narrador(
+      new VozDelNavegador(),
+      (escrito) => {
+        region.textContent = escrito.region;
+        escritos.push(escrito.region);
+      },
+      'lector',
+    );
+    const { unmount } = render(
+      <Practica
+        control={new ControlDePractica()}
+        permitirSimulador={false}
+        permitirModuloCero
+        narrador={narrador}
+        sonidos={new Sonidos()}
+        modoNarracion="lector"
+        onElegirNarracion={() => Promise.resolve()}
+      />,
+    );
+    await conectarDispositivo(usuario);
+    await adelantar(1_000);
+    escritos.length = 0;
+    fireEvent.click(boton(/^Módulo 0/));
+
+    unmount();
+    narrador.narrar('Otro mensaje.', { prioridad: 'resultado' });
+    await adelantar(2_000);
+
+    region.remove();
+    expect(escritos.filter((texto) => texto !== '')).toEqual(['Otro mensaje.']);
   });
 });
 
