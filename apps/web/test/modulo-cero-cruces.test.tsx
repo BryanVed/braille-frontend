@@ -1,11 +1,14 @@
 // RF-44: lo que pasa cuando se cruzan dos cosas en el módulo 0: algo que falta decir o que se mueve, y otra que
 // la persona hace entretanto. Los números son los de los casos aprobados, y los textos se copian de ellos.
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { App } from '../src/App';
 import { instalarAudio } from './audio-falso';
 import {
+  conElRelojQuieto,
   conectarDispositivo,
   registrarCadaAnuncio,
+  simularSerial,
   usarRelojSimulado,
   type Usuario,
 } from './ayudas';
@@ -52,6 +55,7 @@ async function terminarTodo(sintesis: SintesisFalsa, ms = 2_000) {
   if (sintesis.sonando) sintesis.terminar();
   await pasar(ms);
 }
+const salirDeLaPagina = () => act(() => void window.dispatchEvent(new Event('pagehide')));
 const salirPorMenu = (usuario: Usuario) => usar(usuario, 'Menú', 'Siguiente', 'Confirmar');
 
 /** Los ajustes y las elecciones que no mueven la celda ni sacan del paso. */
@@ -905,6 +909,23 @@ describe('RF-44, casos 317, 421 y 465: la instrucción se arma con el estado de 
     },
   );
 
+  it('465: al apagarlos y encenderlos entre el tono y su texto, el texto no sale sin su tono', async () => {
+    const { usuario, sintesis, audio } = await enElCajetinConVoz('prueba', {}, { audio: true });
+    await usuario.click(boton('Confirmar'));
+    await pasar(100);
+    expect(audio.sonidos).toEqual(['acierto']);
+    await usuario.click(casillaDeSonidos());
+    await pasar(100);
+    await usuario.click(casillaDeSonidos());
+    await pasar(100);
+    expect(audio.sonidos).toEqual(['acierto']); // todavía se confirma el ajuste
+    await terminarTodo(sintesis);
+    expect(audio.sonidos).toEqual(['acierto', 'acierto']);
+    expect(sintesis.dichas.at(-1)).toBe(t.T8);
+    expect(veces(sintesis.dichas, t.T8)).toBe(1);
+    expect(sintesis.dichas).not.toContain(PARA_SEGUIR);
+  });
+
   it('465: con el lector, apagarlos y encenderlos seguido', async () => {
     const { usuario, anuncios, audio } = await enElCajetin('primer sonido');
     fireEvent.click(casillaDeSonidos());
@@ -1097,6 +1118,47 @@ describe('RF-44, caso 404: volver a conectar sin que la placa se reinicie, con u
     expect(audio.sonidos).toEqual([]);
   });
 
+  it('395 y 411: si el dispositivo ya descartó ese grupo, el siguiente cuenta aunque se pierda su `press`', async () => {
+    const todo = await enElCajetin('prueba', { reiniciarAlAbrir: true }, { audio: true });
+    const { usuario, falso, anuncios } = todo;
+    await presionar(falso, 5);
+    await pasar(700);
+    falso.desconectarCable();
+    await pasar(1_200);
+    await usuario.click(boton('Reconectar'));
+    await pasar(1_800);
+    await soltar(falso, 5);
+    await pasar(1_000);
+    expect(anuncios.join(' ')).toMatch(/[Ss]uelte/);
+    anuncios.length = 0;
+    falso.emitir({ t: 'chord', m: 0b010000 });
+    await pasar(1_800);
+    expect(anuncios).toHaveLength(1);
+    falso.emitir({ t: 'chord', m: 0b010000 });
+    await pasar(1_800);
+    expect(anuncios).toHaveLength(2);
+    expect(new Set(anuncios).size).toBe(1);
+  });
+
+  it('si se reconecta con el módulo 1, sin haber abierto el 0, soltarlo ya en el 0 no se responde', async () => {
+    const { usuario, falso } = await montar({ reiniciarAlAbrir: false });
+    await presionar(falso, 5);
+    await pasar(500);
+    falso.desconectarCable();
+    await pasar(1_200);
+    await usuario.click(boton('Reconectar'));
+    await pasar(1_800);
+    await usuario.click(modulo(0));
+    await pasar(40_000);
+    const anuncios = registrarCadaAnuncio(screen.getByRole('status'), true);
+    await soltar(falso, 5);
+    await pasar(1_200);
+    expect(anuncios).toEqual([]);
+    await pulsar(falso, 5);
+    await pasar(1_200);
+    expect(anuncios).toEqual([t.t34('Para levantar los seis puntos, pulse Confirmar.')]);
+  });
+
   it('en la explicación tampoco se responde a ese roce; al siguiente sí', async () => {
     const todo = await enElCajetin('explicación', { reiniciarAlAbrir: false });
     const { usuario, falso, anuncios } = todo;
@@ -1152,15 +1214,13 @@ describe('RF-44, caso 405: lo marcado se descarta sin que haya un resultado', ()
     await pasar(6_000);
     expect(cuantos()).toBe(1);
     expect(anuncios.at(-1)).toContain(t.NO_BAJO);
-    expect(anuncios.findIndex((a) => a.includes(t.NO_BAJO))).toBeGreaterThan(
-      anuncios.findIndex((a) => /Escribió|Correcto|acert/i.test(a)),
-    );
+    const resultado = anuncios.findIndex((a) => /Escribió|Correcto|acert/i.test(a));
+    expect(resultado, anuncios.join(' | ')).toBeGreaterThanOrEqual(0);
+    expect(anuncios.findIndex((a) => a.includes(t.NO_BAJO))).toBeGreaterThan(resultado);
   });
 });
 
-describe('RF-44, caso 465 y P65: salir de la página calla todo, también lo que se iba a decir otra vez', () => {
-  const salirDeLaPagina = () => act(() => void window.dispatchEvent(new Event('pagehide')));
-
+describe('RF-44 y RF-18: salir de la página calla todo, también lo que se iba a decir otra vez', () => {
   it.each([
     ['la instrucción sin empezar', 'los seis, descritos', 'Siguiente', true],
     ['el `ack` que llega después', 'los seis, descritos', 'Siguiente', false],
@@ -1182,6 +1242,17 @@ describe('RF-44, caso 465 y P65: salir de la página calla todo, también lo que
     expect(sintesis.sonando).toBe('');
   });
 
+  it('si el audio falla justo antes, tampoco', async () => {
+    const { audio, sintesis } = await enElCajetinConVoz('prueba', {}, { audio: true });
+    audio.fallaAlSonar = true;
+    await conElRelojQuieto(async () => {
+      fireEvent.click(boton('Confirmar')); // el tono falla enseguida, y eso se atiende un instante después
+      salirDeLaPagina();
+    });
+    await pasar(3_000);
+    expect(sintesis.pedidas).toEqual([]);
+  });
+
   it('al volver a la página, Repetir dice qué hacer y se puede seguir', async () => {
     const { usuario, falso, sintesis } = await enElCajetinConVoz('los seis, descritos');
     cambiarOpciones(falso, SIN_CONFIRMAR);
@@ -1195,5 +1266,140 @@ describe('RF-44, caso 465 y P65: salir de la página calla todo, también lo que
     expect(sintesis.dichas.at(-1)).toMatch(/punto uno/);
     await usar(usuario, 'Siguiente');
     expect(sintesis.dichas.at(-1)).toBe(t.PUNTO_2);
+  });
+});
+
+describe('RF-44, casos 321, 408, 421 y 424: lo que se pide después de callar todo sí se dice', () => {
+  /** Siguiente pide el punto 1, y antes de que la celda confirme se sale de la página y se vuelve. */
+  const callarAntesDelAck = async (modo: 'voz' | 'lector') => {
+    let dichas: string[];
+    let todo: Awaited<ReturnType<typeof enElCajetin>>;
+    if (modo === 'voz') {
+      const conVoz = await enElCajetinConVoz('los seis, descritos');
+      conVoz.sintesis.terminaSola = true;
+      ({ dichas } = conVoz.sintesis);
+      todo = conVoz;
+    } else {
+      todo = await enElCajetin('los seis, descritos');
+      dichas = todo.anuncios;
+    }
+    cambiarOpciones(todo.falso, SIN_CONFIRMAR);
+    await todo.usuario.click(boton('Siguiente'));
+    await pasar(100);
+    salirDeLaPagina();
+    await pasar(100);
+    return { ...todo, dichas };
+  };
+  const PIDEN: [string, (usuario: Usuario) => Promise<unknown>][] = [
+    ['abrir Menú y seguir', (u) => usar(u, 'Menú', 'Confirmar')],
+    ['Repetir', (u) => usar(u, 'Repetir')],
+    ['Siguiente', (u) => usar(u, 'Siguiente')],
+    ['Confirmar', (u) => usar(u, 'Confirmar')],
+    ['elegir otra vez el módulo 0', (u) => u.click(modulo(0))],
+    ['cambiar la orientación', (u) => u.click(boton('Directa, sin espejo'))],
+  ];
+
+  for (const modo of ['voz', 'lector'] as const) {
+    it.each(PIDEN)(
+      `con ${modo} y %s, el \`ack\` dice el punto y se puede seguir`,
+      async (_que, pedir) => {
+        const { usuario, falso, dichas } = await callarAntesDelAck(modo);
+        await pedir(usuario);
+        await pasar(100); // antes de que el adaptador reenvíe la orden, que es la misma
+        expect(dichas).not.toContain(t.T2); // la celda todavía no confirma
+        await confirmar(falso);
+        await pasar(1_000);
+        expect(veces(dichas, t.T2)).toBe(1);
+        expect(dichas.at(-1)).toBe(t.T2);
+        cambiarOpciones(falso, { responderAck: true });
+        await usar(usuario, 'Siguiente');
+        await pasar(500);
+        expect(ordenes(falso)).toEqual([1, 2]);
+        expect(dichas.at(-1)).toBe(t.PUNTO_2);
+      },
+    );
+  }
+
+  it.each(PIDEN)('con %s, si la celda falla se dice, y Repetir la levanta', async (_que, pedir) => {
+    const { usuario, falso, dichas } = await callarAntesDelAck('voz');
+    await pedir(usuario);
+    await pasar(500);
+    await fallar(falso);
+    await pasar(1_000);
+    expect(dichas.at(-1)).toBe(t.NO_RESPONDIO);
+    cambiarOpciones(falso, { responderAck: true });
+    await usar(usuario, 'Repetir');
+    await pasar(500);
+    expect(dichas.at(-1)).toBe(t.T2);
+  });
+
+  it('si después de pedirlo se sale otra vez de la página, el `ack` no habla', async () => {
+    const { usuario, falso, dichas } = await callarAntesDelAck('voz');
+    await usar(usuario, 'Repetir');
+    salirDeLaPagina();
+    dichas.length = 0;
+    await confirmar(falso);
+    await pasar(3_000);
+    expect(dichas).toEqual([]);
+  });
+
+  /** Solo pasa en desarrollo: con la placa conectada, ese botón no está en la página. */
+  const conElSimulador = async (modo: 'voz' | 'lector') => {
+    localStorage.setItem('braille.narracion', modo);
+    const audio = instalarAudio();
+    const sintesis = instalarSintesis(new SintesisFalsa());
+    sintesis.terminaSola = true;
+    let cancelar: () => void = () => undefined;
+    simularSerial(
+      () => new Promise((_, falla) => (cancelar = () => falla(new Error('Cancelado')))),
+    );
+    render(<App permitirSimulador permitirModuloCero />);
+    await pasar(2_200);
+    fireEvent.click(modulo(0));
+    await pasar(500);
+    for (const accion of HASTA.prueba) {
+      fireEvent.click(boton(accion));
+      await pasar(500);
+    }
+    await pasar(1_000);
+    const anuncios = registrarCadaAnuncio(screen.getByRole('status'), true);
+    sintesis.dichas.length = 0;
+    const dichas = modo === 'voz' ? sintesis.dichas : anuncios;
+    return { audio, sintesis, dichas, cancelar: () => cancelar() };
+  };
+
+  it.each(['voz', 'lector'] as const)(
+    'con %s: si «Conectar dispositivo por USB» falla entre el tono y su texto, después salen los dos',
+    async (modo) => {
+      const { audio, sintesis, dichas, cancelar } = await conElSimulador(modo);
+      fireEvent.click(boton('Confirmar'));
+      await pasar(70);
+      expect(audio.sonidos).toEqual(['acierto']);
+      fireEvent.click(boton('Conectar dispositivo por USB'));
+      await pasar(3_000);
+      expect(dichas).toEqual([]); // mientras se elige el puerto no se habla
+      sintesis.terminaSola = false;
+      cancelar();
+      await pasar(20);
+      expect(audio.sonidos).toEqual(['acierto']); // el tono no suena sobre el aviso
+      await terminarTodo(sintesis);
+      expect(dichas).toEqual([expect.stringMatching(/^No se abrió ningún puerto/), t.T8]);
+      expect(audio.sonidos).toEqual(['acierto', 'acierto']);
+      fireEvent.click(boton('Siguiente'));
+      await pasar(1_000);
+      expect(dichas.at(-1)).toBe(t.T9);
+    },
+  );
+
+  it('si se sale de la página mientras se elige el puerto, la instrucción no sale', async () => {
+    const { dichas, cancelar } = await conElSimulador('voz');
+    fireEvent.click(boton('Confirmar'));
+    await pasar(70);
+    fireEvent.click(boton('Conectar dispositivo por USB'));
+    await pasar(100);
+    salirDeLaPagina();
+    cancelar();
+    await pasar(3_000);
+    expect(dichas).not.toContain(t.T8);
   });
 });

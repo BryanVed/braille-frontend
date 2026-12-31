@@ -79,12 +79,15 @@ export function useConexion({
   const { celdaRef, faltaAvisarRef, setCeldaLevantada } = celda;
   const { mostrarLaCorrecta } = respuesta;
   const {
+    decirPendiente: decirLoQueFaltaDelCajetin,
     devolverElFoco,
     esActual: esElCajetin,
     interrumpir: interrumpirCajetin,
     manejarAcorde,
     manejarPulsadores,
+    olvidarLoDeAntes,
     pedirQueSuelte,
+    renovarPendiente: renovarLoQueFaltaDelCajetin,
     volvioElDispositivo,
   } = cajetin;
 
@@ -237,7 +240,9 @@ export function useConexion({
   const manejarBotonesSinSoltar = useCallback(
     (sinSoltar: boolean) => {
       botonesSinSoltarRef.current = sinSoltar;
-      if (!sinSoltar || interrumpidoRef.current) return;
+      if (interrumpidoRef.current) return;
+      olvidarLoDeAntes();
+      if (!sinSoltar) return;
       if (pedirQueSuelte(interrupcionRef.current.seAviso)) return;
       const { progreso: avance, modulo: actual } = ejercicioRef.current;
       if (!escrituraHabilitada(avance, actual)) return;
@@ -249,6 +254,7 @@ export function useConexion({
       anunciar,
       anunciarListo,
       narrador,
+      olvidarLoDeAntes,
       pedirQueSuelte,
       botonesSinSoltarRef,
       comparacionRef,
@@ -372,6 +378,7 @@ export function useConexion({
   async function usarPuerto(obtenerPuerto: () => Promise<PuertoSerie>) {
     intentoDeConexionRef.current = true;
     narrador.callar(); // el aviso de conectar ya se atendió
+    const { silencios } = narrador;
     try {
       const puerto = await obtenerPuerto(); // primero: el navegador exige que siga al clic
       await control.cierre; // puede ser el mismo puerto, que la práctica anterior todavía cierra
@@ -381,7 +388,13 @@ export function useConexion({
       if (cerradaRef.current) return;
       reconectandoRef.current = false;
       enfocarPracticaRef.current = false;
-      avisarConexion(guion.noSeAbrioPuerto((error as Error).message), { elNombreLoEspera: true });
+      // Todo sigue como estaba: la instrucción del módulo 0 que se calló sale después de este aviso.
+      const falta = silencios === narrador.silencios && renovarLoQueFaltaDelCajetin();
+      avisarConexion(guion.noSeAbrioPuerto((error as Error).message), {
+        elNombreLoEspera: true,
+        ...(falta && { prioridad: 'resultado' }),
+      });
+      if (falta) decirLoQueFaltaDelCajetin();
     }
   }
 

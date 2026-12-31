@@ -1821,7 +1821,7 @@ describe('RF-44, casos 331 a 335: los números sueltos de la prueba libre', () =
     narrador.decirPuntos({ nuevos: 0, repetidos: m([5]) });
     terminar();
     terminar();
-    expect(dichas).toHaveLength(2);
+    expect(dichas).toEqual(['Escriba la e.', 'Uno. El cinco ya está marcado']);
   });
 
   it('al cambiar de modo, el que falta sale por el nuevo', () => {
