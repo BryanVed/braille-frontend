@@ -1515,6 +1515,117 @@ describe('RF-18, P62: el nombre del control que tiene el foco, con la voz del si
     expect(dichas).toHaveLength(2);
   });
 
+  it.each([
+    ['una instrucción', {}],
+    ['un resultado', RESULTADO],
+    ['un aviso de conexión', CONEXION],
+  ])(
+    '429: si todavía no se oía, %s que llega sale primero y el nombre después, una vez',
+    (_, opciones) => {
+      const { narrador, dichas, empezar, terminar } = montar('voz');
+      let estado = 'cerrado';
+      narrador.decirControl(() => `Módulo 2, ${estado}`);
+      narrador.narrar('Correcto: la jota.', opciones);
+      estado = 'abierto';
+      empezar();
+      terminar();
+      empezar();
+      terminar();
+      vi.advanceTimersByTime(1_000);
+      expect(dichas).toEqual(['Módulo 2, cerrado', 'Correcto: la jota.', 'Módulo 2, abierto']);
+    },
+  );
+
+  it.each([
+    ['si el foco sale', (n: Narrador) => n.olvidarControl()],
+    ['al callar', (n: Narrador) => n.callar()],
+    ['al cambiar de modo', (n: Narrador) => n.cambiarModo('voz')],
+  ])('429: desplazado antes de oírse, %s se olvida', (_, olvidar) => {
+    const { narrador, dichas, terminar } = montar('voz');
+    narrador.decirControl(() => 'Módulo 1, abierto');
+    narrador.narrar('Correcto: la a.', RESULTADO);
+    olvidar(narrador);
+    narrador.narrar('Escriba la be.', RESULTADO);
+    terminar();
+    vi.advanceTimersByTime(1_000);
+    expect(dichas).toEqual(['Módulo 1, abierto', 'Correcto: la a.', 'Escriba la be.']);
+  });
+
+  it.each([
+    ['al callar', (n: Narrador) => n.callar()],
+    ['al cambiar de modo', (n: Narrador) => n.cambiarModo('voz')],
+  ])('429: %s justo antes de que el nombre se oiga, no vuelve', (_, callar) => {
+    const { narrador, dichas, terminar } = montar('voz');
+    narrador.decirControl(() => 'Módulo 1, abierto');
+    callar(narrador);
+    narrador.narrar('Escriba la be.');
+    terminar();
+    vi.advanceTimersByTime(1_000);
+    expect(dichas).toEqual(['Módulo 1, abierto', 'Escriba la be.']);
+  });
+
+  it('429: desplazado antes de oírse, lo reemplaza el nombre del control siguiente', () => {
+    const { narrador, dichas, terminar } = montar('voz');
+    narrador.decirControl(() => 'Módulo 1, abierto');
+    narrador.narrar('Correcto: la a.', RESULTADO);
+    narrador.decirControl(() => 'Módulo 2, cerrado');
+    terminar();
+    terminar();
+    vi.advanceTimersByTime(1_000);
+    expect(dichas).toEqual(['Módulo 1, abierto', 'Correcto: la a.', 'Módulo 2, cerrado']);
+  });
+
+  it('428: un segundo aviso, justo al olvidar los números, tampoco se adelanta al nombre', () => {
+    const { narrador, dichas, empezar, terminar } = montar('voz');
+    marcar(narrador, [1]);
+    empezar();
+    narrador.narrar('Aviso 1.', { prioridad: 'aviso' });
+    narrador.decirControl(() => 'Módulo 1, abierto');
+    narrador.olvidarPuntos();
+    narrador.narrar('Aviso 2.', { prioridad: 'aviso' });
+    vi.advanceTimersByTime(0);
+    terminar();
+    expect(dichas).toEqual(['Uno', 'Módulo 1, abierto', 'Aviso 2.']);
+  });
+
+  it('428: dos avisos que llegan justo al retirar el que sonaba esperan al nombre', () => {
+    const { narrador, dichas, empezar, terminar } = montar('voz');
+    narrador.narrar('La celda no confirmó que bajó.', {
+      prioridad: 'aviso',
+      sobreLaCelda: true,
+      elNombreLoEspera: true,
+    });
+    empezar();
+    narrador.decirControl(() => 'Módulo 1, abierto');
+    narrador.retirarInvitacion();
+    narrador.narrar('Aviso 1.', { prioridad: 'aviso' });
+    narrador.narrar('Aviso 2.', { prioridad: 'aviso' });
+    vi.advanceTimersByTime(0);
+    terminar();
+    expect(dichas.slice(1)).toEqual(['Módulo 1, abierto', 'Aviso 2.']);
+  });
+
+  it.each([
+    ['olvidar los números', (n: Narrador) => marcar(n, [1]), (n: Narrador) => n.olvidarPuntos()],
+    [
+      'retirar lo que sonaba',
+      (n: Narrador) => n.narrar('Entrando…', RESULTADO),
+      (n: Narrador) => n.retirar('Entrando…'),
+    ],
+  ])('428: un número que llega justo al %s espera al nombre y no se pierde', (_, antes, quitar) => {
+    const { narrador, dichas, empezar, terminar } = montar('voz');
+    antes(narrador);
+    empezar();
+    narrador.decirControl(() => 'Módulo 1, abierto');
+    quitar(narrador);
+    marcar(narrador, [2]);
+    vi.advanceTimersByTime(0);
+    terminar();
+    terminar();
+    vi.advanceTimersByTime(1_000);
+    expect(dichas.slice(1)).toEqual(['Módulo 1, abierto', 'Dos']);
+  });
+
   it('428: un aviso y un número que llegan después esperan a que termine el nombre', () => {
     const { narrador, dichas, empezar, terminar } = montar('voz');
     narrador.decirControl(() => 'Módulo 1, abierto');
@@ -1581,6 +1692,17 @@ describe('RF-18, P62: el nombre del control que tiene el foco, con la voz del si
     vi.advanceTimersByTime(3_000);
     expect(dichas).toEqual(['Correcto: la a.']);
     expect(region).toEqual(['Escriba la be.']);
+  });
+
+  it('si la voz falla con el nombre y no hay nada más, no se vuelve a intentar', () => {
+    const { narrador, dichas, fallar } = montar('voz');
+    narrador.decirControl(() => 'Módulo 1, abierto');
+    fallar();
+    vi.advanceTimersByTime(3_000);
+    narrador.narrar('Escriba la a.');
+    fallar();
+    vi.advanceTimersByTime(3_000);
+    expect(dichas).toEqual(['Módulo 1, abierto', 'Escriba la a.']);
   });
 
   it('si la voz falla con el nombre, se avisa una vez por la región y sigue lo que esperaba', () => {

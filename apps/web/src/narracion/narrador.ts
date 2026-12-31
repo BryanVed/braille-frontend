@@ -71,16 +71,16 @@ interface Mensaje extends OpcionesMensaje {
   saleDesde: number;
   /** Solo si dice números. Con el lector, hasta que llegan a la región: después ya no se recuperan. */
   numeros?: Numeros | undefined;
-  /** Es el nombre del control que tiene el foco. */
-  esControl?: boolean;
+  /** Solo si dice el nombre del control que tiene el foco: para volver a pedirlo si no alcanzó a oírse. */
+  control?: () => string;
   /** Solo con la voz del sitio: ya empezó a sonar. */
   empezo?: boolean;
   /** Solo con la voz del sitio: da la respuesta y ya se eligió otra letra (RF-35). */
   esDeOtraLetra?: boolean;
 }
 
-function urgencia({ prioridad = 'consigna', numeros, esControl }: Mensaje): number {
-  if (esControl) return URGENCIA.control;
+function urgencia({ prioridad = 'consigna', numeros, control }: Mensaje): number {
+  if (control) return URGENCIA.control;
   return URGENCIA[numeros ? 'numero' : prioridad];
 }
 
@@ -137,7 +137,7 @@ export class Narrador {
   private numeros: Numeros | null = null;
   /**
    * Nombre del control enfocado, si espera su turno; se pide al decirlo, porque su estado puede cambiar. Va
-   * aparte de la cola: así no desplaza a otro mensaje.
+   * aparte de la cola: así no desplaza a otro mensaje. Vuelve aquí si otro lo descarta antes de que se oiga.
    */
   private control: (() => string) | null = null;
   /** Con el lector de pantalla, desde cuándo se puede escribir un número en la región. */
@@ -232,15 +232,15 @@ export class Narrador {
 
   /**
    * El foco llegó a este control: con la voz del sitio dice su nombre, porque nadie más lo dice (P62). Con el
-   * lector de pantalla no hace nada. Una instrucción que ya se oye se corta y no se retoma; si todavía no se
-   * oía, sale después del nombre. `nombre` se llama al decirlo.
+   * lector de pantalla no hace nada. Una instrucción, o un aviso sin `elNombreLoEspera`, se corta si ya se oye y
+   * no se retoma; si todavía no se oía, sale después del nombre. `nombre` se llama al decirlo.
    */
   decirControl(nombre: () => string): void {
     if (!this.usaVoz) return;
     this.control = nombre;
     const { actual } = this;
     if (actual && loEsperaElControl(actual)) return;
-    if (actual && !actual.esControl && !actual.empezo) this.enEspera.unshift(actual);
+    if (actual && !actual.control && !actual.empezo) this.enEspera.unshift(actual);
     window.clearTimeout(this.temporizador);
     this.voz.callar();
     this.seguir();
@@ -249,7 +249,7 @@ export class Narrador {
   /** El foco salió del control: su nombre ya no se dice, salvo que se esté oyendo. */
   olvidarControl(): void {
     this.control = null;
-    if (!this.actual?.esControl || this.actual.empezo) return;
+    if (!this.actual?.control || this.actual.empezo) return;
     this.actual = null;
     this.voz.callar();
     this.seguirEnseguida();
@@ -315,16 +315,16 @@ export class Narrador {
   /** Calla lo que suena y descarta lo pendiente. */
   callar(): void {
     this.numeros = null;
-    this.control = null;
     this.descartar();
+    this.control = null;
     this.borrarInvitacion();
     this.borrarSiNadaSigue(); // también se calló la instrucción que iba a reemplazarlo
   }
 
   cambiarModo(modo: ModoNarracion): void {
     this.numeros = null;
-    this.control = null;
     this.descartar();
+    this.control = null;
     window.clearTimeout(this.temporizadorDeAviso);
     this.modo = modo;
     this.avisoLaFalla = false;
@@ -347,11 +347,22 @@ export class Narrador {
     );
   }
 
+  /**
+   * Lo primero que saldrá de lo que espera, sin contar los números. El nombre de un control sale en su lugar:
+   * un aviso, aunque esté protegido, solo lo hace esperar mientras suena.
+   */
+  private elQueSigue(): Mensaje | 'control' | undefined {
+    const vaAntes = (mensaje: Mensaje) =>
+      urgencia(mensaje) < URGENCIA.control && loEsperaElControl(mensaje);
+    if (this.control !== null && !this.enEspera.some(vaAntes)) return 'control';
+    return this.enEspera[0];
+  }
+
   /** La del actual o, si se acaba de callar y lo que espera todavía no sale, la de lo primero que saldrá. */
   private urgenciaDeLoQueVaAntes(): number | null {
-    const primero = this.actual ?? this.enEspera[0];
-    if (primero) return urgencia(primero);
-    return this.control === null ? null : URGENCIA.control;
+    const primero = this.actual ?? this.elQueSigue();
+    if (primero === undefined) return null;
+    return primero === 'control' ? URGENCIA.control : urgencia(primero);
   }
 
   private emitir(mensaje: Mensaje): void {
@@ -384,7 +395,7 @@ export class Narrador {
 
   private decir(mensaje: Mensaje): void {
     // Un número o un nombre no reemplazan lo escrito: con baja visión, ahí se lee la consigna o el resultado.
-    if (!mensaje.numeros && !mensaje.esControl) {
+    if (!mensaje.numeros && !mensaje.control) {
       this.escribir({ texto: mensaje.texto });
       this.escritoSobreLaCelda = mensaje.sobreLaCelda ?? false;
       this.anotarRespuesta(mensaje.daLaRespuesta === true);
@@ -417,18 +428,13 @@ export class Narrador {
     this.avisarPorRegion(motivo === 'sin voz' ? SIN_VOZ_EN_ESPANOL : FALLO_LA_VOZ);
   }
 
-  /**
-   * Terminó el actual: sale el que esperaba y, si no hay, los números. El nombre de un control sale en su
-   * lugar: un aviso, aunque esté protegido, solo lo hace esperar mientras suena.
-   */
+  /** Terminó el actual: sale el que esperaba y, si no hay, los números. */
   private seguir(): void {
     this.actual = null;
     const { control } = this;
-    const vaAntes = (mensaje: Mensaje) =>
-      urgencia(mensaje) < URGENCIA.control && loEsperaElControl(mensaje);
-    if (control !== null && !this.enEspera.some(vaAntes)) {
+    if (control !== null && this.elQueSigue() === 'control') {
       this.control = null;
-      this.emitir({ texto: control(), esControl: true, saleDesde: performance.now() });
+      this.emitir({ texto: control(), control, saleDesde: performance.now() });
       return;
     }
     const siguiente = this.enEspera.shift();
@@ -447,7 +453,7 @@ export class Narrador {
 
   /** Dice los números que esperan si no hay nada antes. Con el lector, cuando la región esté libre. */
   private seguirConLosNumeros(): void {
-    if (!this.numeros || this.actual || this.enEspera.length > 0) return;
+    if (!this.numeros || this.actual || this.elQueSigue()) return;
     const espera = this.usaVoz ? 0 : this.regionLibreDesde - performance.now();
     window.clearTimeout(this.temporizador);
     if (espera <= 0) this.emitirNumeros();
@@ -490,6 +496,7 @@ export class Narrador {
 
   private descartar(): void {
     const descartados = [this.actual, ...this.enEspera];
+    if (this.actual?.control && !this.actual.empezo) this.control = this.actual.control;
     this.actual = null;
     this.enEspera = [];
     window.clearTimeout(this.temporizador);

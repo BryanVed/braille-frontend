@@ -144,12 +144,12 @@ describe('RF-18, P62: qué módulo tiene el foco, con la voz del sitio', () => {
 
   it('427: si se oprime el ratón sin que el módulo reciba el foco, el Tabulador dice el nombre', async () => {
     const { usuario, sintesis } = await escribiendoConVoz();
-    await enfocar(/^Módulo 1/);
+    await enfocar(PRESENTAR); // fuera de la lista: ningún módulo pierde el foco al volver
     fireEvent.mouseDown(boton(/^Módulo 2/), { button: 2 });
     await pasar(100);
-    await usuario.tab();
+    await usuario.tab({ shift: true });
     await pasar(100);
-    expect(sintesis.dichas).toEqual(['Módulo 1, abierto', 'Módulo 2, cerrado']);
+    expect(sintesis.dichas).toEqual(['Módulo 3, cerrado']);
   });
 
   it('428: si el estado cambia mientras el nombre espera, se dice el vigente', async () => {
@@ -171,6 +171,48 @@ describe('RF-18, P62: qué módulo tiene el foco, con la voz del sitio', () => {
       expect.stringMatching(/^Correcto: la jota\. Módulo 1 aprobado\. Se abrió el módulo 2/),
       'Módulo 2, abierto',
     ]);
+  });
+
+  it('429: si el resultado llega antes de que el nombre suene, se dice después con el estado vigente', async () => {
+    const { falso, sintesis } = await escribiendoConVoz();
+    sintesis.terminaSola = true;
+    await escribir(falso, MASCARAS_A_J.slice(0, -1));
+    await pasar(1_000);
+    sintesis.terminaSola = false;
+    await pulsar(falso, 2, 4, 5);
+    act(() => boton(/^Módulo 1/).focus());
+    await pasar(100);
+    sintesis.dichas.length = 0;
+    sintesis.empiezaSola = false; // el navegador todavía no hace sonar el nombre
+    act(() => boton(/^Módulo 2/).focus());
+    await pasar(100);
+    expect(sintesis.sonando).toBe('Módulo 2, cerrado');
+    sintesis.empiezaSola = true;
+    await cerrarLetra();
+    await pasar(500);
+    sintesis.terminar();
+    await pasar(100);
+    expect(sintesis.dichas).toEqual([
+      expect.stringMatching(/^Correcto: la jota\. Módulo 1 aprobado\. Se abrió el módulo 2/),
+      'Módulo 2, abierto',
+    ]);
+  });
+
+  it('429: si se pide repetir antes de que el nombre suene, se dice después', async () => {
+    const { usuario, falso, sintesis } = await escribiendoConVoz();
+    await usuario.click(boton(/^Módulo 1/));
+    await pasar(100);
+    sintesis.terminar();
+    sintesis.dichas.length = 0;
+    sintesis.empiezaSola = false;
+    await enfocar(/^Módulo 2/);
+    sintesis.empiezaSola = true;
+    act(() => falso.emitir({ t: 'key', k: 'repeat' }));
+    await pasar(100);
+    expect(sintesis.dichas).toEqual(['Escriba la a.']);
+    sintesis.terminar();
+    await pasar(100);
+    expect(sintesis.dichas).toEqual(['Escriba la a.', 'Módulo 2, cerrado']);
   });
 
   it('428: si el nombre ya se dijo, no se repite aunque cambie el estado', async () => {

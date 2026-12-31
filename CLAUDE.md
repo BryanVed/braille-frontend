@@ -169,7 +169,7 @@ cambio por terminado, correr esos cinco en ese orden.
   estado (RF-44). En el resto de la página, quien no ve y no usa lector de pantalla necesita ayuda para moverse.
 - **Nombre del control enfocado:** corta una instrucción o un aviso, salvo que lleven `elNombreLoEspera` (lo que no
   se puede perder), y espera a un resultado, a la conexión y a los números. `decirControl` recibe una función, que se
-  llama al decirlo: el estado puede cambiar mientras espera. Si ya no está el foco, `olvidarControl`.
+  llama al decirlo: el estado puede cambiar mientras espera. Si otro mensaje lo desplaza antes de oírse, sale después. Si ya no está el foco, `olvidarControl`.
 - Las teclas F D S J K L solo se capturan dentro del área con `role="application"`; fuera de ella
   pertenecen a la navegación rápida de NVDA y JAWS. El bloque `eslint-disable` de `jsx-a11y`
   alrededor de esa área es intencional: no quitarlo ni ampliarlo.
