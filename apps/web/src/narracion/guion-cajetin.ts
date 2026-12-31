@@ -14,6 +14,10 @@ import type {
 } from '@braille/core';
 import { NUMEROS, noConfirmoQueBajo, orientacionElegida } from './guion';
 
+/** Varias frases en un solo mensaje. Las vacías no cuentan. */
+export const unir = (...frases: readonly string[]) =>
+  frases.filter((frase) => frase !== '').join(' ');
+
 /** Los cuatro botones de la página, en el orden en que están (caso 418). */
 export const BOTONES_DEL_CAJETIN: readonly { accion: AccionDeControl; nombre: string }[] = [
   { accion: 'repetir', nombre: 'Repetir' },
