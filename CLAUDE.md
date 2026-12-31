@@ -167,8 +167,23 @@ Los paquetes exportan su `src/index.ts` directamente (sin paso de compilación).
 | `pio run` (en `firmware/`)             | Compila el firmware (requiere PlatformIO Core)                                               |
 
 No hay `test:watch` en la raíz: usar `pnpm --filter <paquete> exec vitest`. El CI corre
-`format:check`, `lint`, `typecheck`, `test` y `build`, y en otros dos trabajos `pio run` y el recorrido. Antes de dar un
-cambio por terminado, correr esos cinco en ese orden.
+`format:check`, `lint`, `typecheck`, `test` y `build`, y en otros dos trabajos `pio run` y el recorrido.
+
+**Qué pruebas correr:** mientras se trabaja, solo las afectadas; antes de avisar que se terminó, esos cinco, una vez, en
+ese orden y sobre el commit final, con las pruebas sin caché (`pnpm test --force`). Una sola suite a la vez.
+
+- Un archivo: `pnpm --filter @braille/web exec vitest run test/sonidos.test.tsx`.
+- Las que importan lo que cambió: `pnpm --filter @braille/web exec vitest run --changed` (con `origin/develop` al
+  final, toda la rama). Cambiar casi cualquier archivo de `apps/web/src` elige casi todas, porque importan `App`:
+  mientras se trabaja, elegir los archivos a mano.
+- Los paquetes que cambiaron y los que los usan: `pnpm exec turbo run test --filter='...[HEAD]'`. Solo ve lo que no
+  está en un commit: si todo lo está, corre 0 pruebas y sale en verde. Para toda la rama, `'...[origin/develop]'`.
+
+`--changed` sigue las importaciones y no dice qué comportamiento cambió. Corre todas si cambia un `package.json`, la
+configuración de Vite o de Vitest, o `test/preparacion.ts`; no ve el CSS ni `tsconfig.base.json`. Si cambia la
+configuración, el reloj de las pruebas o una ayuda que usan muchas, se corren todas. Mientras se trabaja, `pnpm test` no
+necesita `--force`: la huella de Turbo cuenta los paquetes que se usan y la configuración de la raíz (`turbo.json`). Sí
+hace falta al final, para repetir una corrida y si cambió la versión instalada de Node, que la huella no ve.
 
 ## Accesibilidad (requisito, no adorno)
 

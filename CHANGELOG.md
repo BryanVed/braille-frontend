@@ -42,6 +42,7 @@ Cada `release/*` mueve lo de "Sin publicar" a su versión.
 
 ### Cambiado
 
+- La tabla de cruces del módulo 0 tarda menos de la mitad (RF-44, RNF-07): sus 1157 pruebas pasan de 307 a 133 segundos en el equipo de desarrollo, con los mismos nombres y las mismas comprobaciones. React ya no guarda ahí una pila de llamadas por cada elemento, y el dispositivo se conecta sin esperas reales.
 - Al elegir otra letra en «Letra que se dicta» se borra el último mensaje escrito si da la respuesta (RF-35, RF-18): la letra que se mostró en la celda, el resultado de un error, la invitación a comparar, una letra presentada (con forma o sin ella) o el número de los puntos marcados. Antes se quedaba en la página, y al volver a esa letra se podía leer ahí cómo se escribe. Se borra sea cual sea la letra elegida, para que el borrado no dé una pista. Con el lector de pantalla espera a que el mensaje lleve 500 ms escrito, para que alcance a leerlo; un error que todavía no salía sale completo y se queda hasta el siguiente cambio de letra. Con la voz del sitio, lo que está sonando no se corta; si se interrumpe antes de que salga la instrucción nueva, por ejemplo porque la placa se reinicia, también se borra. Los aciertos, las instrucciones, las fallas de la celda y los avisos de conexión o de la sesión se quedan. Pruebas en `apps/web/test/borrar-aviso.test.tsx` y `narrador.test.tsx`; casos N-89 y N-90.
 - «Letra que se dicta» muestra solo la letra, sin sus puntos (RF-15, RF-35): «c» y no «c: puntos 1 y 4», que era la respuesta. La lista «Signo» de las herramientas de prueba los conserva. Caso N-88.
 - El visor de la celda se vacía al elegir otra letra en «Letra que se dicta» o al cambiar de módulo (RF-15, RF-35): dice «Sin puntos escritos para esta letra.» y no deja a la vista lo que se escribió antes, que podía ser la respuesta. Tras un error, mientras no se cambie de letra, sigue mostrando lo escrito. Ese texto reemplaza a «Todavía no ha presionado ningún punto.»
@@ -70,6 +71,7 @@ Cada `release/*` mueve lo de "Sin publicar" a su versión.
 
 ### Corregido
 
+- La caché de Turbo daba por buenas pruebas, tipos y `lint` de un paquete aunque hubiera cambiado otro que usa (RNF-07): tras cambiar `braille-core`, las pruebas de la web no volvían a correr. Ahora cuentan los paquetes que se usan, `tsconfig.base.json`, `package.json` y `.nvmrc` de la raíz, `eslint.config.js` para `lint` y la variable `CI` para las pruebas: con ella Vitest rechaza un `it.only` olvidado.
 - «Reconectar» recupera el foco si el intento falla, salvo que la persona ya lo haya llevado a otro control (RF-02, RF-44, caso 444). Antes se perdía: el botón se quita mientras se intenta.
 - Con la voz del sitio, un resultado de otra letra se borra antes de decir el nombre del control enfocado (RF-35). Antes seguía escrito mientras sonaba el nombre, y podía dar la respuesta.
 - Los clics y tonos quedan como su casilla al empezar otra práctica (RF-36, casos 340 y 342). Antes, si se apagaban, se cerraba la sesión y se entraba otra vez sin recargar, la casilla salía activada pero no sonaba nada.
