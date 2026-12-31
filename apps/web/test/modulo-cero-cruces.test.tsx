@@ -1112,32 +1112,10 @@ describe('RF-44, caso 404: volver a conectar sin que la placa se reinicie, con u
     const { falso, anuncios, audio } = await reconectarEnLaPrueba(5);
     await soltar(falso, 5);
     await pasar(500);
-    falso.emitir({ t: 'chord', m: 0b010000 });
+    falso.emitir({ t: 'chord', m: 0b010000 }); // el botón 5 es el punto 2 en pizarra
     await pasar(1_800);
-    expect(anuncios).toHaveLength(1);
+    expect(anuncios).toEqual(['Dos']);
     expect(audio.sonidos).toEqual([]);
-  });
-
-  it('395 y 411: si el dispositivo ya descartó ese grupo, el siguiente cuenta aunque se pierda su `press`', async () => {
-    const todo = await enElCajetin('prueba', { reiniciarAlAbrir: true }, { audio: true });
-    const { usuario, falso, anuncios } = todo;
-    await presionar(falso, 5);
-    await pasar(700);
-    falso.desconectarCable();
-    await pasar(1_200);
-    await usuario.click(boton('Reconectar'));
-    await pasar(1_800);
-    await soltar(falso, 5);
-    await pasar(1_000);
-    expect(anuncios.join(' ')).toMatch(/[Ss]uelte/);
-    anuncios.length = 0;
-    falso.emitir({ t: 'chord', m: 0b010000 });
-    await pasar(1_800);
-    expect(anuncios).toHaveLength(1);
-    falso.emitir({ t: 'chord', m: 0b010000 });
-    await pasar(1_800);
-    expect(anuncios).toHaveLength(2);
-    expect(new Set(anuncios).size).toBe(1);
   });
 
   it('si se reconecta con el módulo 1, sin haber abierto el 0, soltarlo ya en el 0 no se responde', async () => {
@@ -1176,6 +1154,29 @@ describe('RF-44, caso 404: volver a conectar sin que la placa se reinicie, con u
     await pasar(1_800);
     expect(anuncios).toHaveLength(1);
     expect(anuncios[0]).toMatch(/^Los botones de puntos se usan después/);
+  });
+});
+
+describe('RF-44, casos 395 y 411: volver a conectar con una placa que se reinicia al abrir el puerto', () => {
+  it('si el dispositivo ya descartó ese grupo, el siguiente cuenta aunque se pierda su `press`', async () => {
+    const todo = await enElCajetin('prueba', { reiniciarAlAbrir: true }, { audio: true });
+    const { usuario, falso, anuncios } = todo;
+    await presionar(falso, 5);
+    await pasar(700);
+    falso.desconectarCable();
+    await pasar(1_200);
+    await usuario.click(boton('Reconectar'));
+    await pasar(1_800);
+    await soltar(falso, 5);
+    await pasar(1_000);
+    expect(anuncios.join(' ')).toMatch(/[Ss]uelte/);
+    anuncios.length = 0;
+    falso.emitir({ t: 'chord', m: 0b010000 }); // el botón 5 es el punto 2 en pizarra
+    await pasar(1_800);
+    expect(anuncios).toEqual(['Dos']);
+    falso.emitir({ t: 'chord', m: 0b010000 });
+    await pasar(1_800);
+    expect(anuncios).toEqual(['Dos', 'Dos']);
   });
 });
 
@@ -1269,7 +1270,7 @@ describe('RF-44 y RF-18: salir de la página calla todo, también lo que se iba 
   });
 });
 
-describe('RF-44, casos 321, 408, 421 y 424: lo que se pide después de callar todo sí se dice', () => {
+describe('RF-44, casos 321, 340, 408, 421, 424 y 462: lo que se pide después de callar todo sí se dice', () => {
   /** Siguiente pide el punto 1, y antes de que la celda confirme se sale de la página y se vuelve. */
   const callarAntesDelAck = async (modo: 'voz' | 'lector') => {
     let dichas: string[];
@@ -1296,7 +1297,7 @@ describe('RF-44, casos 321, 408, 421 y 424: lo que se pide después de callar to
     ['Siguiente', (u) => usar(u, 'Siguiente')],
     ['Confirmar', (u) => usar(u, 'Confirmar')],
     ['elegir otra vez el módulo 0', (u) => u.click(modulo(0))],
-    ['cambiar la orientación', (u) => u.click(boton('Directa, sin espejo'))],
+    ['cambiar la orientación (462)', (u) => u.click(boton('Directa, sin espejo'))],
   ];
 
   for (const modo of ['voz', 'lector'] as const) {
@@ -1369,7 +1370,7 @@ describe('RF-44, casos 321, 408, 421 y 424: lo que se pide después de callar to
   };
 
   it.each(['voz', 'lector'] as const)(
-    'con %s: si «Conectar dispositivo por USB» falla entre el tono y su texto, después salen los dos',
+    '340 y RF-18, con %s: si «Conectar dispositivo por USB» falla entre el tono y su texto, después salen los dos',
     async (modo) => {
       const { audio, sintesis, dichas, cancelar } = await conElSimulador(modo);
       fireEvent.click(boton('Confirmar'));
@@ -1391,7 +1392,7 @@ describe('RF-44, casos 321, 408, 421 y 424: lo que se pide después de callar to
     },
   );
 
-  it('si se sale de la página mientras se elige el puerto, la instrucción no sale', async () => {
+  it('340 y RF-18: si se sale de la página mientras se elige el puerto, la instrucción no sale', async () => {
     const { dichas, cancelar } = await conElSimulador('voz');
     fireEvent.click(boton('Confirmar'));
     await pasar(70);

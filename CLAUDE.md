@@ -137,9 +137,9 @@ Los paquetes exportan su `src/index.ts` directamente (sin paso de compilación).
   defecto `import.meta.env.DEV`. Mientras se practica otro módulo sigue recibiendo los botones, sin decir ni mover nada.
   La instrucción que falta (`pendienteRef`) no guarda su texto: `instruccionDelPaso` lo arma al decirla, con el estado
   de ese momento, y si otro mensaje la quita se dice otra vez. Una confirmación nunca se repite y va aparte. En un
-  cambio de paso, Siguiente y Confirmar esperan mientras falte (caso 421). `narrador.callar()` cancela todo eso
-  (`silencios`) y nada vuelve a hablar solo; si después la persona pide algo con la celda en camino, o falla la conexión
-  por USB, `renovarPendiente` hace que falte otra vez. Si `tono()` devuelve false, no se habla del tono.
+  cambio de paso, Siguiente y Confirmar esperan mientras falte (caso 421). `narrador.callar()` cancela la
+  instrucción que falta (`silencios`), que no sale sola después; un aviso de conexión sí puede salir. Si luego la persona
+  pide algo con la celda en camino, o falla la conexión por USB, `renovarPendiente` hace que falte otra vez. Si `tono()` devuelve false, no se habla del tono.
   `test/tabla-modulo-cero.ts` cruza cada paso con cada evento: un paso o un evento nuevo se agrega ahí.
   `volverAlPrincipio` es provisional: se borra al construir los ejercicios de buscar.
 - **Sin red en el ciclo de práctica:** respuesta → evaluación → retroalimentación ocurre en el

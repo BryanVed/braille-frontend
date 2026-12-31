@@ -334,6 +334,16 @@ const EVENTOS: Record<string, Evento> = {
   },
 };
 
+/**
+ * El tono del paso ya sonó en ese momento (casos 317 y 340). No espera a que la celda baje: solo, con la voz, a que
+ * termine «Volvió al módulo 0…».
+ */
+function yaSono({ tono, alVolver }: Paso, modo: Modo, momento: Momento): boolean {
+  if (!tono) return false;
+  if (!alVolver || modo === 'lector') return true;
+  return momento === 'entre el tono y su texto' || momento === 'mientras se oye';
+}
+
 /** Los momentos que existen en cada paso. */
 function momentosDe({ mueve, tono, alVolver }: Paso, modo: Modo): Momento[] {
   return [
@@ -438,8 +448,17 @@ async function cruzar(modo: Modo, nombre: string, momento: Momento, evento: Even
     momento === 'mientras se oye' || (momento === 'antes del ack' && noEsperaAlAck),
   );
 
+  // De la instrucción solo se había oído el comienzo exacto, aunque el evento la corte después.
+  const oidoAntes = linea.join(' ');
+  if (yaSeOyo) {
+    const suComienzo = oidoAntes.slice(oidoAntes.indexOf(principioDe(paso.instruccion)));
+    expect(paso.instruccion.slice(0, suComienzo.length)).toBe(suComienzo);
+  }
+  // Y su tono había sonado una vez, o todavía no.
+  const tonosAntes = yaSono(paso, modo, momento) ? 1 : 0;
+  expect(audio.sonidos, oidoAntes).toEqual(Array(tonosAntes).fill(paso.tono));
+
   const frasesAntes = linea.length;
-  const sonidosAntes = audio.sonidos.length;
   await evento.hacer(cruce);
   await pasar(100);
   sintesis.empiezaSola = true;
@@ -500,9 +519,8 @@ async function cruzar(modo: Modo, nombre: string, momento: Momento, evento: Even
   }
 
   // 4. Suena el tono del paso y ningún otro: una vez y, si el paso se rehízo, otra vez después.
-  let tonos = 0;
-  if (paso.tono)
-    tonos = calladoAqui ? sonidosAntes : Math.max(sonidosAntes + (seRehace ? 1 : 0), 1);
+  const suenaDespues = paso.tono !== undefined && !calladoAqui && (seRehace || tonosAntes === 0);
+  const tonos = tonosAntes + (suenaDespues ? 1 : 0);
   expect(audio.sonidos, dicho).toEqual(Array(tonos).fill(paso.tono));
 
   // 5. No se invitó a tocar tras una falla.
