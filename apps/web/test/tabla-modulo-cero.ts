@@ -1,7 +1,8 @@
 // RF-44: tabla de cruces del módulo 0. Cada paso × lo que la persona o el sistema hace entretanto × el momento en
-// que ocurre, con la voz del sitio y con el lector de pantalla. Al final de cada cruce se comprueba lo mismo: la
-// última frase es la instrucción de ese paso, lo que pide funciona, nada salió dos veces y no se invitó a tocar
-// antes de que la celda confirmara. Los textos se copian de los casos aprobados.
+// que ocurre, con la voz del sitio y con el lector de pantalla. En cada cruce se comprueba lo mismo: lo que ocurrió
+// tiene su respuesta; la instrucción de ese paso sale después si faltaba o si había que repetirla, con el tono que
+// le toca; lo que pide funciona; nada salió dos veces, y no se invitó a tocar antes de que la celda confirmara. Los
+// textos se copian de los casos aprobados.
 import { fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { FirmwareFalso } from '@braille/device/pruebas';
@@ -174,6 +175,8 @@ const PASOS: Record<string, Paso> = {
 
 interface Evento {
   hacer: (cruce: Cruce) => Promise<unknown> | void;
+  /** Con qué empieza lo que se debe oír por haberlo hecho; null si no hay nada que decir. */
+  dice: (modo: Modo, paso: string, momento: Momento) => string | null;
   /** El paso se rehace, o se pidió repetirlo: la instrucción y el tono pueden salir otra vez. */
   rehace?: boolean;
   /** Se repite qué hacer sin rehacer el paso (caso 462), salvo en los sonidos y en la entrada. */
@@ -183,31 +186,60 @@ interface Evento {
   /** Lo que se prende y se apaga: cada vez que se activan, el sonido se presenta otra vez. */
   reactiva?: boolean;
   /** No aplica en estos pasos. */
-  no?: (paso: string, modo: Modo) => boolean;
+  no?: (paso: string, modo: Modo, momento: Momento) => boolean;
 }
 
 const OTRO_Y_VOLVER = 'ir a otro módulo y volver';
+const FALLA_LA_VOZ = 'que falle la voz';
+const MODULO_CERRADO = 'Módulo 2 cerrado. Se abre al aprobar el módulo 1.';
+/** De una casilla o una lista, el lector de pantalla ya dice cómo quedó: solo lo confirma la voz. */
+const soloLaVoz = (texto: string) => (modo: Modo) => (modo === 'voz' ? texto : null);
+const siempre = (texto: string) => () => texto;
+const SIN_SONIDOS = soloLaVoz('Listo. Los clics y los tonos están apagados.');
+const CON_SONIDOS = soloLaVoz('Listo. Sonarán los clics');
 const apagarLosSonidos = () => void fireEvent.click(casillaDeSonidos());
+
+/** Con la voz, hay una frase que suena o que ya se mandó a decir: solo entonces puede fallar. */
+function hayUnaFrase({ mueve, tono, alVolver }: Paso, momento: Momento): boolean {
+  switch (momento) {
+    case 'antes del ack':
+    case 'antes de que falle':
+      return alVolver === true || !mueve; // «Volvió al módulo 0» y la explicación no esperan a la celda
+    case 'antes de publicarse':
+      return alVolver === true || !tono; // entre el tono y su texto todavía no se manda a decir nada
+    case 'entre el tono y su texto':
+      return false;
+    case 'mientras se oye':
+      return true;
+  }
+}
 
 const EVENTOS: Record<string, Evento> = {
   'apagar los números': {
     hacer: () => void fireEvent.click(casilla('Decir el número de cada punto')),
+    dice: soloLaVoz('Listo. Ya no se dirá el número al escribir letras.'),
   },
   'cambiar el tiempo': {
     hacer: () => void fireEvent.change(listaDeTiempo(), { target: { value: '5' } }),
+    dice: soloLaVoz('Listo. La letra se cierra 5 segundos después'),
   },
   'cambiar la orientación': {
     hacer: () => clic('Directa, sin espejo'),
+    dice: siempre('Los botones van sin espejo'),
     directa: true,
     repite: true,
   },
-  'elegir la misma orientación': { hacer: () => clic('Pizarra, en espejo') },
-  'apagar los sonidos': { hacer: apagarLosSonidos, sinSonidos: true },
+  'elegir la misma orientación': {
+    hacer: () => clic('Pizarra, en espejo'),
+    dice: siempre('Los botones van en espejo'),
+  },
+  'apagar los sonidos': { hacer: apagarLosSonidos, dice: SIN_SONIDOS, sinSonidos: true },
   'apagar y encender enseguida los sonidos': {
     hacer: () => {
       apagarLosSonidos();
       apagarLosSonidos();
     },
+    dice: CON_SONIDOS,
     reactiva: true,
   },
   'apagar los sonidos y encenderlos después': {
@@ -216,27 +248,41 @@ const EVENTOS: Record<string, Evento> = {
       await pasar(700);
       apagarLosSonidos();
     },
+    dice: CON_SONIDOS,
     reactiva: true,
   },
   'cambiar de modo': {
     hacer: ({ modo }) =>
       clic(modo === 'voz' ? 'Usar mi lector de pantalla' : 'Usar la voz del sitio'),
+    dice: (modo) =>
+      modo === 'voz'
+        ? 'Listo. El sitio le hablará por su lector de pantalla'
+        : 'La voz del sitio está activa.',
   },
   'cambiar la orientación y elegir un módulo cerrado': {
     hacer: () => {
       clic('Directa, sin espejo');
       clic(/^Módulo 2/);
     },
+    dice: siempre(MODULO_CERRADO), // reemplaza la confirmación de la orientación, que ya se ve elegida
     directa: true,
     repite: true,
   },
-  'elegir un módulo cerrado': { hacer: () => clic(/^Módulo 2/) },
-  'elegir el módulo 0 otra vez': { hacer: () => clic(/^Módulo 0/), rehace: true },
+  'elegir un módulo cerrado': { hacer: () => clic(/^Módulo 2/), dice: siempre(MODULO_CERRADO) },
+  'elegir el módulo 0 otra vez': {
+    hacer: () => clic(/^Módulo 0/),
+    dice: () => null, // solo se repite la instrucción
+    rehace: true,
+  },
   [OTRO_Y_VOLVER]: {
     hacer: async () => {
       clic(/^Módulo 1/);
       await pasar(300);
       clic(/^Módulo 0/);
+    },
+    dice: (modo, paso) => {
+      if (modo === 'lector') return t.ENTRADA_AL_1;
+      return paso === 'la entrada' ? null : 'Volvió al módulo 0'; // T1 ya nombra el módulo (P68)
     },
     rehace: true,
   },
@@ -246,6 +292,9 @@ const EVENTOS: Record<string, Evento> = {
       await pasar(100);
       clic('Confirmar');
     },
+    // Con la voz, la pregunta puede estar esperando todavía cuando se elige seguir.
+    dice: (modo, _paso, momento) =>
+      modo === 'lector' || momento === 'mientras se oye' ? '¿Quiere salir del módulo 0?' : null,
     rehace: true,
     no: (paso) => paso === 'la entrada', // allí Menú sale sin preguntar (caso 426)
   },
@@ -254,6 +303,7 @@ const EVENTOS: Record<string, Evento> = {
       falso.reiniciar();
       await pasar(500);
     },
+    dice: siempre('Dispositivo listo.'),
     rehace: true,
   },
   'retirar el cable y reconectar': {
@@ -263,14 +313,24 @@ const EVENTOS: Record<string, Evento> = {
       clic('Reconectar');
       await pasar(1_000);
     },
+    dice: siempre('Dispositivo listo.'),
     rehace: true,
   },
-  'que venza la sesión': { hacer: ({ api }) => vencer(api) },
-  'que falle la voz': {
+  'que venza la sesión': {
+    hacer: ({ api }) => vencer(api),
+    dice: siempre('Su sesión ya no está abierta.'),
+  },
+  [FALLA_LA_VOZ]: {
     hacer: ({ sintesis }) => {
-      if (sintesis.sonando) sintesis.fallar();
+      expect(sintesis.sonando).not.toBe('');
+      sintesis.fallar();
     },
-    no: (_paso, modo) => modo === 'lector',
+    // Si lo que esperaba detrás sí suena, la voz sirve y no hay nada que avisar.
+    dice: (_modo, paso, momento) =>
+      PASOS[paso]!.alVolver && momento !== 'mientras se oye'
+        ? null
+        : 'La voz del sitio no funcionó.',
+    no: (paso, modo, momento) => modo === 'lector' || !hayUnaFrase(PASOS[paso]!, momento),
   },
 };
 
@@ -378,6 +438,8 @@ async function cruzar(modo: Modo, nombre: string, momento: Momento, evento: Even
     momento === 'mientras se oye' || (momento === 'antes del ack' && noEsperaAlAck),
   );
 
+  const frasesAntes = linea.length;
+  const sonidosAntes = audio.sonidos.length;
   await evento.hacer(cruce);
   await pasar(100);
   sintesis.empiezaSola = true;
@@ -394,28 +456,41 @@ async function cruzar(modo: Modo, nombre: string, momento: Momento, evento: Even
   // Si la voz falla, la instrucción queda escrita.
   const escrito = document.querySelector('p.anuncio')?.textContent ?? '';
   const oido = linea.join(' ').includes(escrito) ? linea : [...linea, escrito];
-  const alFinal = oido.filter((frase) => frase !== t.NO_BAJO && !SESION.test(frase));
+  const dicho = oido.join(' ');
+  const despues = oido.slice(frasesAntes);
 
-  // 1. La última frase es la instrucción del paso como quedó.
+  // 1. Lo que ocurrió tiene su respuesta.
+  const respuesta = evento.dice(modo, nombre, momento);
+  if (respuesta !== null) expect(cuantas(despues, respuesta), dicho).toBe(1);
+
+  // 2. Después sale la instrucción del paso como quedó, si faltaba o si había que repetirla, y es lo último.
   const fallo = como === 'falla' && paso.mueve;
   const calladoAqui = paso.tono !== undefined && evento.sinSonidos === true;
   let esperada = (evento.directa && paso.enDirecta) || paso.instruccion;
   if (calladoAqui) esperada = PARA_SEGUIR;
   if (fallo) esperada = t.NO_RESPONDIO;
-  const dicho = alFinal.join(' ');
   const empieza = principioDe(esperada);
-  expect(cuantas(alFinal, empieza), `«${esperada}» en ${dicho}`).toBeGreaterThan(0);
-  const desdeLaUltima = dicho.slice(dicho.lastIndexOf(empieza));
-  // Una confirmación pedida mientras se oye la instrucción la corta y queda al final: la instrucción ya llegó.
-  const cambiaElSonido = paso.tono && (evento.reactiva === true || evento.sinSonidos === true);
-  const laCorta = yaSeOyo && !evento.rehace && !cambiaElSonido;
-  if (!laCorta) expect(desdeLaUltima, dicho).toBe(esperada);
-  else expect(desdeLaUltima.replace(esperada, '')).not.toMatch(/pulse (Siguiente|Confirmar)/);
-  if (paso.tono && !calladoAqui) expect(alFinal.at(-1)).not.toContain(PARA_SEGUIR);
+  const seRehace = evento.rehace === true || (paso.tono !== undefined && evento.reactiva === true);
+  const seRepite =
+    seRehace ||
+    calladoAqui ||
+    (evento.repite === true && nombre !== 'la entrada' && paso.tono === undefined);
+  const frasesDelFinal = despues.filter((frase) => frase !== t.NO_BAJO && !SESION.test(frase));
+  if (!yaSeOyo || seRepite) {
+    const alFinal = frasesDelFinal.join(' ');
+    expect(cuantas([alFinal], empieza), `«${esperada}» en ${dicho}`).toBe(1);
+    expect(alFinal.slice(alFinal.indexOf(empieza)), dicho).toBe(esperada);
+  } else {
+    // Una confirmación pedida mientras se oye la instrucción la corta y queda al final: la instrucción ya llegó.
+    // De un texto largo pueden faltar las últimas frases.
+    const ajenas = frasesDelFinal.filter((frase) => !esperada.includes(frase));
+    expect(ajenas.join(' ')).not.toMatch(/pulse (Siguiente|Confirmar)/);
+  }
+  if (evento === EVENTOS[FALLA_LA_VOZ]) expect(escrito).toBe(esperada);
+  if (paso.tono && !calladoAqui) expect(oido.at(-1)).not.toContain(PARA_SEGUIR);
 
-  // 2. Nada salió dos veces sin que se pidiera o el paso se rehiciera.
-  const otraVez = evento.rehace === true || evento.repite === true || evento.reactiva === true;
-  expect(cuantas(linea, empieza), dicho).toBeLessThanOrEqual(yaSeOyo && otraVez ? 2 : 1);
+  // 3. Nada salió dos veces sin que se pidiera o el paso se rehiciera.
+  expect(cuantas(linea, empieza), dicho).toBeLessThanOrEqual(yaSeOyo && seRepite ? 2 : 1);
   // Al volver desde otro módulo ya se había ido y vuelto una vez: lo que se dice al hacerlo sale otra vez.
   const vaDosVeces = paso.alVolver === true && evento === EVENTOS[OTRO_Y_VOLVER];
   const sueltas = linea.filter((frase) => !esperada.includes(frase));
@@ -423,17 +498,17 @@ async function cruzar(modo: Modo, nombre: string, momento: Momento, evento: Even
     const suVez = vaDosVeces && /^(Módulo 1|Volvió)/.test(frase) ? 2 : 1;
     expect(sueltas.filter((otra) => otra === frase).length, dicho).toBeLessThanOrEqual(suVez);
   }
-  if (paso.tono) {
-    const suenaOtraVez = evento.rehace === true || evento.reactiva === true;
-    expect(audio.sonidos.length).toBeLessThanOrEqual(suenaOtraVez ? 2 : 1);
-    if (!calladoAqui) expect(audio.sonidos.length).toBeGreaterThan(0);
-    expect(new Set(audio.sonidos).size).toBeLessThanOrEqual(1);
-  } else expect(audio.sonidos).toEqual([]);
 
-  // 3. No se invitó a tocar tras una falla.
+  // 4. Suena el tono del paso y ningún otro: una vez y, si el paso se rehízo, otra vez después.
+  let tonos = 0;
+  if (paso.tono)
+    tonos = calladoAqui ? sonidosAntes : Math.max(sonidosAntes + (seRehace ? 1 : 0), 1);
+  expect(audio.sonidos, dicho).toEqual(Array(tonos).fill(paso.tono));
+
+  // 5. No se invitó a tocar tras una falla.
   if (fallo) expect(linea.filter((frase) => INVITA.test(frase))).toEqual([]);
 
-  // 4. Lo que pide funciona: el botón que nombra hace lo que dice.
+  // 6. Lo que pide funciona: el botón que nombra hace lo que dice.
   cambiarOpciones(falso, { responderAck: true });
   linea.length = 0;
   clic(fallo ? 'Repetir' : calladoAqui ? 'Confirmar' : paso.usa);
@@ -451,7 +526,7 @@ export function probarLaTabla(modo: Modo) {
   const cruces = Object.entries(PASOS).flatMap(([nombre, paso]) =>
     momentosDe(paso, modo).flatMap((momento) =>
       Object.entries(EVENTOS)
-        .filter(([, evento]) => !evento.no?.(nombre, modo))
+        .filter(([, evento]) => !evento.no?.(nombre, modo, momento))
         .map(([que, evento]) => [nombre, momento, que, evento] as const),
     ),
   );
