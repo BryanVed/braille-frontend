@@ -1,7 +1,7 @@
 {
   "$schema": "https://turborepo.com/schema.json",
   "agentGuidance": false,
-  "globalDependencies": ["tsconfig.base.json"],
+  "globalDependencies": ["tsconfig.base.json", "package.json", ".nvmrc"],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
@@ -11,7 +11,8 @@
       "dependsOn": ["^transit"]
     },
     "test": {
-      "dependsOn": ["transit"]
+      "dependsOn": ["transit"],
+      "env": ["CI"]
     },
     "lint": {
       "dependsOn": ["transit"],
