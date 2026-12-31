@@ -135,7 +135,7 @@ export function useConexion({
         }),
         // Cuenta como dicho cuando sale, no cuando se pide: otra interrupción puede callarlo antes. Si lo
         // calla la persona al pedir otra cosa, ya no hace falta.
-        { alResolver: () => (interrupcion.seAviso = true) },
+        { elNombreLoEspera: true, alResolver: () => (interrupcion.seAviso = true) },
       );
     },
     [
@@ -168,7 +168,8 @@ export function useConexion({
       actualizarLetra(LETRA_SIN_EMPEZAR);
       // Una tecla que se suelte con el área ya fuera de la pantalla quedaría como presionada.
       lectorRef.current?.reiniciar();
-      narrador.callar();
+      // Con un reinicio la práctica sigue en la página, y el foco, donde estaba.
+      narrador.callar({ conservaElControl: motivo === 'reinicio' });
       const comparacion = comparacionRef.current;
       if (comparacion?.restaurada || comparacion?.fase === 'bajando') comparacionRef.current = null;
       // La invitación que se calló ya no vale: al volver se levanta otra vez la letra.
@@ -265,6 +266,7 @@ export function useConexion({
             error instanceof ErrorIncompatible
               ? guion.ACTUALIZACION
               : guion.noSePudoConectar(error.message),
+            { elNombreLoEspera: true },
           );
           // Si falla, el dispositivo queda en error con "Reconectar" a mano. Solo en desarrollo, y
           // en la primera conexión, se vuelve al simulador.
@@ -332,7 +334,7 @@ export function useConexion({
       if (cerradaRef.current) return;
       reconectandoRef.current = false;
       enfocarPracticaRef.current = false;
-      anunciar(guion.noSeAbrioPuerto((error as Error).message));
+      anunciar(guion.noSeAbrioPuerto((error as Error).message), { elNombreLoEspera: true });
     }
   }
 

@@ -212,7 +212,8 @@ export function useRespuesta({
   const volverAIntentar = useCallback(
     (comparacion: Comparacion, yaEscribe = false) => {
       if (interrumpidoRef.current) return;
-      const pedir = (texto: string) => anunciar(texto, { sobreElObjetivo: true });
+      const pedir = (texto: string, elNombreLoEspera = false) =>
+        anunciar(texto, { sobreElObjetivo: true, elNombreLoEspera });
       /** `motivo`: por qué no confirmó que bajó; null si bajó. */
       const terminar = (motivo: string | null) => {
         if (comparacionRef.current !== comparacion) {
@@ -236,7 +237,8 @@ export function useRespuesta({
           if (motivo !== null) fallarEnSilencio();
         } else {
           const consigna = consignaDeEscritura();
-          pedir(motivo === null ? consigna : guion.noBajoAlReintentar(motivo, consigna));
+          if (motivo === null) pedir(consigna);
+          else pedir(guion.noBajoAlReintentar(motivo, consigna), true);
         }
       };
       narrador.retirarConsigna(); // ya no hace falta decir cómo volver a intentar

@@ -142,6 +142,7 @@ class AvisosDeSesion {
     pendiente.enCamino = true;
     this.narrador.narrar(pendiente.aviso.texto, {
       prioridad: 'aviso',
+      elNombreLoEspera: true,
       alResolver: (sono) => {
         if (this.pendiente !== pendiente) return; // ya se dice otro o dejó de ser cierto
         pendiente.enCamino = false;

@@ -269,6 +269,7 @@ export function Practica({
           disponibles={MODULOS_DISPONIBLES}
           progreso={progreso}
           actual={modulo}
+          narrador={narrador}
           onElegir={elegirModulo}
         />
       )}
