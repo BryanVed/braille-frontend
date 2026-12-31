@@ -51,7 +51,8 @@ apps/web/                 @braille/web: Vite + React; estilos.css, main.tsx, App
 ├── src/entrada/          Formulario, «Entrar otra vez», «Cerrar sesión» y usePantalla.ts (dirección, título y foco)
 ├── src/practica/         Practica.tsx (la pantalla), los hooks `use…` con su estado (un dueño por cada uno), sus
 │                         secciones, sin efectos ni estado (salvo el signo elegido en SeccionLectura), y
-│                         ejercicio.ts (qué letra sigue). useCajetin.ts: dueño del módulo 0 (RF-44)
+│                         ejercicio.ts (qué letra sigue). useCajetin.ts: dueño del módulo 0 (RF-44), con
+│                         useInstruccionPendiente.ts (lo que falta decir) y useBotonesDelCajetin.ts (`press` y `chord`)
 ├── src/sonido/           sonidos.ts: clics y tonos con Web Audio; único que usa el audio (RF-36)
 └── src/narracion/        guion.ts y guion-cajetin.ts (textos), narrador.ts (qué suena y qué espera), voz.ts (speechSynthesis),
                           preferencia.ts (modo guardado en el navegador)
@@ -124,6 +125,8 @@ Los paquetes exportan su `src/index.ts` directamente (sin paso de compilación).
   después.
   Qué se pulsó lo dice `puntosPulsados` (`braille-core`). El texto del resultado espera al tono con
   `esperaMs`, una opción del narrador: no usar otro temporizador. Sin audio no hay espera.
+- **Saber cuándo terminó de oírse un mensaje (RF-44):** con `alTerminarDeOirse`, una opción del narrador; no usar otro
+  temporizador. Dice `terminó` o `cortado`, y solo si el mensaje se publicó. Con el lector el final es calculado.
 - **Número de cada punto (RF-50):** lo dice `narrador.decirPuntos`, nunca `narrar`: va aparte de la cola, no corta
   nada y los que esperan se juntan en una frase. Qué quedó marcado lo dice `puntosRecienMarcados`
   (`braille-core`), que incluye lo recuperado de un mensaje perdido. `actualizarLetra` los descarta cuando no
@@ -135,7 +138,7 @@ Los paquetes exportan su `src/index.ts` directamente (sin paso de compilación).
   quien lo llama. Cada paso sale en este orden: foco, celda, aviso; nunca se invita a tocar antes del `ack` ni tras una
   falla. Las formas no se nombran como letras, tampoco en la pantalla. Solo se elige con `permitirModuloCero`, por
   defecto `import.meta.env.DEV`. Mientras se practica otro módulo sigue recibiendo los botones, sin decir ni mover nada.
-  La instrucción que falta (`pendienteRef`) no guarda su texto: `instruccionDelPaso` lo arma al decirla, con el estado
+  La instrucción que falta (`pendienteRef`, solo de `useInstruccionPendiente`) no guarda su texto: `instruccionDelPaso` lo arma al decirla, con el estado
   de ese momento, y si otro mensaje la quita se dice otra vez. Una confirmación nunca se repite y va aparte. En un
   cambio de paso, Siguiente y Confirmar esperan mientras falte (caso 421). `narrador.callar()` cancela la
   instrucción que falta (`silencios`), que no sale sola después; un aviso de conexión sí puede salir. Si luego la persona
