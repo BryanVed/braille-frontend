@@ -3,6 +3,7 @@
 // tiene su respuesta; la instrucción de ese paso sale después si faltaba o si había que repetirla, con el tono que
 // le toca; lo que pide funciona; nada salió dos veces, y no se invitó a tocar antes de que la celda confirmara. Los
 // textos se copian de los casos aprobados.
+import * as React from 'react';
 import { fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { FirmwareFalso } from '@braille/device/pruebas';
@@ -13,6 +14,24 @@ import { HASTA, type AccionDeLaPagina } from './ayudas-cajetin';
 import { cambiarOpciones, listaDeTiempo, pasar } from './ayudas-escritura';
 import { conDispositivo, vencer } from './ayudas-sesion';
 import { SintesisFalsa, instalarSintesis } from './sintesis-falsa';
+
+/**
+ * En desarrollo, React guarda una pila de llamadas por cada elemento que crea, para detallar sus advertencias:
+ * aquí era el 40 % del tiempo. Deja de hacerlo después de 10 000 por segundo, pero con el reloj simulado ese segundo
+ * pasa enseguida y vuelve a empezar. Esto le dice que ya llegó a ese tope; lo que dibuja es igual. Es una variable
+ * interna: si otra versión de React la quita, la tabla prueba lo mismo y solo tarda más.
+ */
+function noGuardarPilasDeReact() {
+  const interno: unknown = Reflect.get(
+    React,
+    '__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE',
+  );
+  if (typeof interno !== 'object' || interno === null) return;
+  Object.defineProperty(interno, 'recentlyCreatedOwnerStacks', {
+    get: () => Infinity,
+    set: () => undefined, // React lo reinicia en cada segundo
+  });
+}
 
 type Modo = 'voz' | 'lector';
 type Momento =
@@ -541,6 +560,7 @@ async function cruzar(modo: Modo, nombre: string, momento: Momento, evento: Even
 
 /** Va en un archivo por modo para que corran a la vez. */
 export function probarLaTabla(modo: Modo) {
+  noGuardarPilasDeReact();
   const cruces = Object.entries(PASOS).flatMap(([nombre, paso]) =>
     momentosDe(paso, modo).flatMap((momento) =>
       Object.entries(EVENTOS)
