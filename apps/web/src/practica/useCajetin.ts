@@ -10,22 +10,16 @@ import {
   ordenDeBuscar,
   ordenDeDictado,
   pausarCajetin,
-  presionarPuntos,
-  puntosDeBotones,
   reconectar,
   resolverCelda,
-  siRozaLosBotones,
-  soltarPuntos,
   volverAlCajetin,
   type AccionDeControl,
   type EstadoCajetin,
-  type Mascara,
   type MensajeCajetin,
   type Orientacion,
   type OrdenesDelCajetin,
   type PasoCajetin,
 } from '@braille/core';
-import { SIN_ACORDE, type AcordeEnCurso } from '@braille/device';
 import { SUELTE_LOS_BOTONES, soloListo } from '../narracion/guion';
 import {
   TERMINO_LA_PRUEBA,
@@ -38,6 +32,7 @@ import type { Narrador } from '../narracion/narrador';
 import type { Sonidos } from '../sonido/sonidos';
 import type { Ajustes } from './useAjustes';
 import type { Botones } from './useBotones';
+import { sigueEnLaPrueba, useBotonesDelCajetin } from './useBotonesDelCajetin';
 import type { Celda } from './useCelda';
 import type { EstadoDelDispositivo } from './useDispositivo';
 import type { Entradas } from './useEntradas';
@@ -114,10 +109,6 @@ function pasoDe({ momento, menu, enPausa }: EstadoCajetin): string {
   return `${enPausa} ${menu} ${momento.tipo} ${detalle}`;
 }
 
-/** Los números de la prueba libre valen mientras se siga en ella (casos 331 a 335). */
-const sigueEnLaPrueba = ({ momento, menu, enPausa }: EstadoCajetin) =>
-  momento.tipo === 'prueba' && menu === null && !enPausa;
-
 /**
  * Módulo 0, «Conocer el cajetín» (RF-44): dueño de su avance. Las reglas están en `cajetin.ts`, de
  * `@braille/core`; aquí se cumple lo que ese archivo pide a quien lo llama: se publica lo que dice, se manda
@@ -148,7 +139,6 @@ export function useCajetin({
     setUltimoAcorde,
   } = entradas;
   const { celdaRef, fallarEnSilencio, ordenarCelda, setCeldaLevantada, sinEscrituraRef } = celda;
-  const { manejarPulsadores: pulsadoresDeLasLetras, manejarAcorde: acordeDeLasLetras } = botones;
 
   const [cajetin, setCajetin] = useState<CajetinEnCurso | null>(null);
   /** El avance al día para lo que llega antes del siguiente render. */
@@ -174,13 +164,6 @@ export function useCajetin({
   const alPresentar = useCallback(() => void (presentadoRef.current = true), []);
   /** Cuántas órdenes ha dado este módulo: solo el resultado de la última cuenta. */
   const ordenesRef = useRef(0);
-  /** Lo último que llegó de los botones, según su cableado: para saber cuál es nuevo. */
-  const vistosRef = useRef<AcordeEnCurso>(SIN_ACORDE);
-  /**
-   * Volvió el dispositivo sin reiniciarse y todavía no llega nada de los botones. Un `chord` sin `press` puede ser
-   * de lo que se tenía presionado antes: se descarta (caso 404).
-   */
-  const puedeSerDeAntesRef = useRef(false);
 
   /** El avance, con los sonidos como están ahora: el audio pudo fallar solo un momento (caso 465). */
   const conLosSonidosAlDia = useCallback(
@@ -328,72 +311,17 @@ export function useCajetin({
     [aplicar, conLosSonidosAlDia, interrumpidoRef, narrador, pedirConLaCeldaEnCamino, porPublicar],
   );
 
-  /**
-   * Llegó algo de los botones de puntos. En la prueba suena el clic y se dice el número, aunque el ajuste de
-   * los números esté apagado (caso 335). Donde no se usan, un roce no corta nada (casos 326 y 439). Un grupo
-   * ignorado se ignora entero, también lo que solo se sabe al soltarlo (caso 389). `pulsados`: los que llegaron
-   * por `press`; los demás ya se soltaron y no hacen clic (docs/PROTOCOLO.md).
-   */
-  const atenderBotones = useCallback(
-    (antes: EstadoCajetin, paso: PasoCajetin, nuevosBotones: Mascara, pulsados: Mascara) => {
-      const { grupos, orientacion } = paso.estado;
-      const enPuntos = (botones: Mascara) => ({
-        nuevos: puntosDeBotones(botones, orientacion),
-        repetidos: 0,
-      });
-      const ignorado = [antes.grupos, grupos].some(({ botones: grupo }) => grupo === 'ignorado');
-      const empieza = antes.grupos.botones === 'suelto';
-      const seOyoTodo = narrador.yaNoSeOye && porPublicar() === null;
-      // Sin botones nuevos es un `chord` de antes de volver a conectar: se descarta (caso 404).
-      const roce = empieza && seOyoTodo && nuevosBotones !== 0 ? siRozaLosBotones(antes) : null;
-      if (sigueEnLaPrueba(paso.estado) && !ignorado) {
-        sonidos.clic(enPuntos(pulsados));
-        narrador.decirPuntos(enPuntos(nuevosBotones), { sueltos: true });
-      }
-      aplicar(paso);
-      if (roce) narrador.narrar(decirDelCajetin(roce));
-    },
-    [aplicar, narrador, porPublicar, sonidos],
-  );
-
-  const manejarPulsadores = useCallback(
-    (nuevo: AcordeEnCurso) => {
-      const actual = cajetinRef.current;
-      // Al terminar el acorde o al interrumpirse llega vacío: lo atienden los otros avisos.
-      if (nuevo.acorde !== 0) puedeSerDeAntesRef.current = false;
-      if (actual !== null && nuevo.acorde !== 0) {
-        const { presionados, acorde } = vistosRef.current;
-        vistosRef.current = nuevo;
-        const paso = presionarPuntos(actual.estado, 'botones', nuevo);
-        if (actual.esActual) {
-          const pulsados = nuevo.presionados & ~presionados;
-          atenderBotones(actual.estado, paso, pulsados | (nuevo.acorde & ~acorde), pulsados);
-        } else guardar(paso.estado, false);
-      }
-      if (!actual?.esActual) pulsadoresDeLasLetras(nuevo);
-    },
-    [atenderBotones, guardar, pulsadoresDeLasLetras],
-  );
-
-  const manejarAcorde = useCallback(
-    (acorde: Mascara) => {
-      const actual = cajetinRef.current;
-      const esDeAntes = puedeSerDeAntesRef.current;
-      puedeSerDeAntesRef.current = false;
-      if (actual !== null) {
-        const recientes = esDeAntes ? 0 : acorde & ~vistosRef.current.acorde; // si se perdió el `press`
-        vistosRef.current = SIN_ACORDE;
-        const paso = soltarPuntos(actual.estado, 'botones', acorde);
-        if (actual.esActual) atenderBotones(actual.estado, paso, recientes, 0);
-        else guardar(paso.estado, false);
-      }
-      if (!actual?.esActual) acordeDeLasLetras(acorde);
-    },
-    [atenderBotones, guardar, acordeDeLasLetras],
-  );
-
-  /** El dispositivo dice si hay botones apoyados desde antes, y no entrega lo que se haga con ellos. */
-  const olvidarLoDeAntes = useCallback(() => void (puedeSerDeAntesRef.current = false), []);
+  const { manejarPulsadores, manejarAcorde, olvidarLoDeAntes, interrumpirBotones, volverABotones } =
+    useBotonesDelCajetin({
+      narrador,
+      sonidos,
+      botonesSinSoltarRef,
+      botones,
+      cajetinRef,
+      guardar,
+      aplicar,
+      porPublicar,
+    });
 
   /** Eligió el módulo 0 en la lista (casos 316 y 317). */
   const elegir = useCallback(() => {
@@ -496,12 +424,8 @@ export function useCajetin({
       esSimulador: boolean;
       alResolver: () => void;
     }): boolean => {
-      vistosRef.current = SIN_ACORDE;
+      volverABotones(trasReinicio);
       const actual = cajetinRef.current;
-      // También antes de abrir el módulo 0: se puede entrar con el botón todavía apoyado.
-      const pudoQuedarApoyado = actual !== null || puedeSerDeAntesRef.current;
-      puedeSerDeAntesRef.current =
-        pudoQuedarApoyado && !trasReinicio && !botonesSinSoltarRef.current;
       if (actual === null) return false;
       const paso = reconectar(actual.estado, trasReinicio ? 'reinicio' : 'desconexion');
       if (!actual.esActual) {
@@ -517,7 +441,7 @@ export function useCajetin({
       aplicar(paso, { seRehace: true });
       return true;
     },
-    [aplicar, botonesSinSoltarRef, guardar, narrador],
+    [aplicar, botonesSinSoltarRef, guardar, narrador, volverABotones],
   );
 
   /**
@@ -545,9 +469,9 @@ export function useCajetin({
   /** Se interrumpió el dispositivo: lo que se decía ya no vale. Recuerda el foco, para devolverlo. */
   const interrumpir = useCallback(() => {
     olvidarPendiente();
-    puedeSerDeAntesRef.current = true; // si no era la primera conexión, algún botón pudo quedar apoyado
+    interrumpirBotones();
     focoAnteriorRef.current = esActual() ? (document.activeElement as HTMLElement | null) : null;
-  }, [esActual, olvidarPendiente]);
+  }, [esActual, interrumpirBotones, olvidarPendiente]);
 
   /**
    * Lleva el foco al módulo: a su encabezado o, en pausa, al de la lista. Devuelve false si no está en la
