@@ -135,8 +135,11 @@ export class Narrador {
   /** Los que siguen, del más al menos urgente. */
   private enEspera: Mensaje[] = [];
   private numeros: Numeros | null = null;
-  /** Nombre del control enfocado, si espera su turno. Va aparte de la cola: así no desplaza a otro mensaje. */
-  private control: string | null = null;
+  /**
+   * Nombre del control enfocado, si espera su turno; se pide al decirlo, porque su estado puede cambiar. Va
+   * aparte de la cola: así no desplaza a otro mensaje.
+   */
+  private control: (() => string) | null = null;
   /** Con el lector de pantalla, desde cuándo se puede escribir un número en la región. */
   private regionLibreDesde = 0;
   private temporizador: number | undefined;
@@ -178,7 +181,8 @@ export class Narrador {
     const mensaje: Mensaje = { ...opciones, texto, saleDesde };
     // Se cerró la letra o se interrumpió el dispositivo: sus números ya no importan.
     if (urgencia(mensaje) <= URGENCIA.resultado) this.numeros = null;
-    if (this.actual && urgencia(mensaje) > urgencia(this.actual)) {
+    const antes = this.urgenciaDeLoQueVaAntes();
+    if (antes !== null && urgencia(mensaje) > antes) {
       this.quitarDeEspera((otro) => urgencia(otro) >= urgencia(mensaje));
       this.enEspera.push(mensaje);
       return;
@@ -229,9 +233,9 @@ export class Narrador {
   /**
    * El foco llegó a este control: con la voz del sitio dice su nombre, porque nadie más lo dice (P62). Con el
    * lector de pantalla no hace nada. Una instrucción que ya se oye se corta y no se retoma; si todavía no se
-   * oía, sale después del nombre.
+   * oía, sale después del nombre. `nombre` se llama al decirlo.
    */
-  decirControl(nombre: string): void {
+  decirControl(nombre: () => string): void {
     if (!this.usaVoz) return;
     this.control = nombre;
     const { actual } = this;
@@ -343,6 +347,13 @@ export class Narrador {
     );
   }
 
+  /** La del actual o, si se acaba de callar y lo que espera todavía no sale, la de lo primero que saldrá. */
+  private urgenciaDeLoQueVaAntes(): number | null {
+    const primero = this.actual ?? this.enEspera[0];
+    if (primero) return urgencia(primero);
+    return this.control === null ? null : URGENCIA.control;
+  }
+
   private emitir(mensaje: Mensaje): void {
     this.actual = mensaje;
     const espera = mensaje.saleDesde - performance.now();
@@ -417,7 +428,7 @@ export class Narrador {
       urgencia(mensaje) < URGENCIA.control && loEsperaElControl(mensaje);
     if (control !== null && !this.enEspera.some(vaAntes)) {
       this.control = null;
-      this.emitir({ texto: control, esControl: true, saleDesde: performance.now() });
+      this.emitir({ texto: control(), esControl: true, saleDesde: performance.now() });
       return;
     }
     const siguiente = this.enEspera.shift();

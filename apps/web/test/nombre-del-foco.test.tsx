@@ -1,8 +1,9 @@
 // RF-18, P62: la voz del sitio dice qué módulo de la lista tiene el foco, con su estado. Los números son los
 // de los casos del sitio de RF-44. El orden con los demás mensajes está en `narrador.test.tsx`.
-import { act, cleanup, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MASCARAS_A_J, usarRelojSimulado } from './ayudas';
+import { problema, type ApiFalsa } from './api-falsa';
 import {
   cambiarOpciones,
   confirmar,
@@ -10,9 +11,11 @@ import {
   escribiendoConVoz,
   fallar,
   pasar,
+  pulsar,
   tecla,
 } from './ayudas-escritura';
-import { boton, escribir, montar, PRESENTAR, SIGUIENTE } from './ayudas-modulo';
+import { boton, cerrarLetra, escribir, montar, PRESENTAR, SIGUIENTE } from './ayudas-modulo';
+import { escribiendoAna, vencer } from './ayudas-sesion';
 import { instalarSintesis, SintesisFalsa } from './sintesis-falsa';
 
 usarRelojSimulado();
@@ -114,6 +117,74 @@ describe('RF-18, P62: qué módulo tiene el foco, con la voz del sitio', () => {
     expect(sintesis.dichas).toEqual(['Correcto: la a. Ahora escriba la be.', CERRADO_EL_2]);
   });
 
+  it('427: con el foco en un módulo, hacer clic en otro solo dice lo de hoy', async () => {
+    const { usuario, sintesis } = await escribiendoConVoz();
+    /** El foco llega al oprimir; el clic, al soltar. */
+    const clicLento = async (nombre: RegExp) => {
+      await usuario.pointer({ keys: '[MouseLeft>]', target: boton(nombre) });
+      await pasar(100);
+      await usuario.pointer('[/MouseLeft]');
+      await pasar(100);
+    };
+    await enfocar(/^Módulo 0/);
+    await usuario.tab();
+    await pasar(100);
+    await clicLento(/^Módulo 2/); // el foco había llegado con el Tabulador
+    await clicLento(/^Módulo 1/); // y ahora, con el ratón
+    expect(sintesis.pedidas).toEqual([
+      'Módulo 0, todavía no disponible',
+      'Módulo 1, abierto',
+      CERRADO_EL_2,
+      ENTRADA_AL_1,
+    ]);
+    await usuario.tab();
+    await pasar(100);
+    expect(sintesis.dichas.at(-1)).toBe('Módulo 2, cerrado');
+  });
+
+  it('427: si se oprime el ratón sin que el módulo reciba el foco, el Tabulador dice el nombre', async () => {
+    const { usuario, sintesis } = await escribiendoConVoz();
+    await enfocar(/^Módulo 1/);
+    fireEvent.mouseDown(boton(/^Módulo 2/), { button: 2 });
+    await pasar(100);
+    await usuario.tab();
+    await pasar(100);
+    expect(sintesis.dichas).toEqual(['Módulo 1, abierto', 'Módulo 2, cerrado']);
+  });
+
+  it('428: si el estado cambia mientras el nombre espera, se dice el vigente', async () => {
+    const { falso, sintesis } = await escribiendoConVoz();
+    sintesis.terminaSola = true;
+    await escribir(falso, MASCARAS_A_J.slice(0, -1));
+    await pasar(1_000);
+    sintesis.terminaSola = false;
+    sintesis.numerosAparte = false; // el número de la jota sigue sonando
+    sintesis.dichas.length = 0;
+    await pulsar(falso, 2, 4, 5);
+    await enfocar(/^Módulo 2/);
+    expect(sintesis.dichas).toHaveLength(1);
+    await cerrarLetra();
+    await pasar(500);
+    sintesis.terminar();
+    await pasar(100);
+    expect(sintesis.dichas.slice(1)).toEqual([
+      expect.stringMatching(/^Correcto: la jota\. Módulo 1 aprobado\. Se abrió el módulo 2/),
+      'Módulo 2, abierto',
+    ]);
+  });
+
+  it('428: si el nombre ya se dijo, no se repite aunque cambie el estado', async () => {
+    const { falso, sintesis } = await escribiendoConVoz();
+    sintesis.terminaSola = true;
+    await escribir(falso, MASCARAS_A_J.slice(0, -1));
+    await pasar(1_000);
+    sintesis.dichas.length = 0;
+    await enfocar(/^Módulo 2/);
+    await escribir(falso, MASCARAS_A_J.slice(-1));
+    await pasar(1_000);
+    expect(sintesis.dichas.filter((d) => d.startsWith('Módulo 2'))).toEqual(['Módulo 2, cerrado']);
+  });
+
   it('428: espera al resultado; si el foco ya salió de la lista, no se dice', async () => {
     const { falso, sintesis } = await escribiendoConVoz();
     await escribir(falso, [1]);
@@ -178,6 +249,75 @@ describe('RF-18, P62: qué módulo tiene el foco, con la voz del sitio', () => {
     sintesis.terminar();
     await pasar(500);
     expect(sintesis.sonando).toBe(despues);
+  });
+
+  /** Tras un error, un botón baja la celda para volver a intentar. */
+  async function volviendoAIntentar() {
+    const todo = await escribiendoConVoz();
+    const { falso, sintesis } = todo;
+    sintesis.terminaSola = true;
+    cambiarOpciones(falso, { responderAck: false });
+    await pulsar(falso, 1, 2);
+    await cerrarLetra();
+    await confirmar(falso);
+    await pasar(700);
+    sintesis.terminaSola = false;
+    await pulsar(falso, 1);
+    sintesis.dichas.length = 0;
+    return todo;
+  }
+
+  it('428: espera a que se diga que la celda no bajó y qué letra escribir', async () => {
+    const { falso, sintesis } = await volviendoAIntentar();
+    await fallar(falso);
+    await pasar(100);
+    const noBajo =
+      'La celda no confirmó que bajó: Los servos no llegaron a su posición a tiempo. Puede escribir igual. Escriba la a.';
+    expect(sintesis.sonando).toBe(noBajo);
+    await enfocar(/^Módulo 1/);
+    expect(sintesis.sonando).toBe(noBajo);
+    sintesis.terminar();
+    await pasar(100);
+    expect(sintesis.dichas).toEqual([noBajo, 'Módulo 1, abierto']);
+  });
+
+  it('429: si la celda bajó, la instrucción de escribir se corta', async () => {
+    const { falso, sintesis } = await volviendoAIntentar();
+    await confirmar(falso);
+    await pasar(100);
+    expect(sintesis.sonando).toBe('Escriba la a.');
+    await enfocar(/^Módulo 1/);
+    expect(sintesis.sonando).toBe('Módulo 1, abierto');
+  });
+
+  it.each([
+    ['se cerró', vencer, /^Su sesión ya no está abierta\./],
+    [
+      'no se pudo comprobar',
+      async (api: ApiFalsa) => {
+        api.responde.GET = () => problema(500);
+        fireEvent(window, new PageTransitionEvent('pagehide', { persisted: true }));
+        fireEvent(window, new PageTransitionEvent('pageshow', { persisted: true }));
+        await pasar(200);
+      },
+      /^No se pudo comprobar su sesión\./,
+    ],
+  ])('428: espera al aviso de que la sesión %s', async (_, provocar, texto) => {
+    const sintesis = instalarSintesis(new SintesisFalsa());
+    sintesis.terminaSola = true;
+    const { api } = await escribiendoAna({ modo: 'voz' });
+    await pasar(1_000);
+    sintesis.terminaSola = false;
+    sintesis.dichas.length = 0;
+    await provocar(api);
+    await pasar(500);
+    expect(sintesis.sonando).toMatch(texto);
+    const aviso = sintesis.sonando;
+    await enfocar(/^Módulo 1/);
+    expect(sintesis.sonando).toBe(aviso);
+    sintesis.terminar();
+    await pasar(3_000);
+    expect(sintesis.dichas).toEqual([aviso, 'Módulo 1, abierto']);
   });
 
   it('429: corta la presentación que ya se oye, y la letra cuenta como presentada', async () => {

@@ -167,8 +167,9 @@ cambio por terminado, correr esos cinco en ese orden.
   región solo sale entonces el aviso de que la voz no sirve.
 - **Límite de la voz del sitio:** del control que tiene el foco, solo dice los módulos de la lista, con su
   estado (RF-44). En el resto de la página, quien no ve y no usa lector de pantalla necesita ayuda para moverse.
-- **Nombre del control enfocado:** corta una instrucción y espera a lo demás. Un mensaje que no se puede perder y
-  no es un resultado ni un aviso de conexión lleva `elNombreLoEspera`. Si ya no está el foco, `olvidarControl`.
+- **Nombre del control enfocado:** corta una instrucción o un aviso, salvo que lleven `elNombreLoEspera` (lo que no
+  se puede perder), y espera a un resultado, a la conexión y a los números. `decirControl` recibe una función, que se
+  llama al decirlo: el estado puede cambiar mientras espera. Si ya no está el foco, `olvidarControl`.
 - Las teclas F D S J K L solo se capturan dentro del área con `role="application"`; fuera de ella
   pertenecen a la navegación rápida de NVDA y JAWS. El bloque `eslint-disable` de `jsx-a11y`
   alrededor de esa área es intencional: no quitarlo ni ampliarlo.

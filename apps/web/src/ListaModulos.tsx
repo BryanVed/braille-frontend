@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { moduloAbierto, moduloAprobado, type Modulo, type Progreso } from '@braille/core';
 import { moduloEnfocado } from './narracion/guion';
 import type { Narrador } from './narracion/narrador';
@@ -26,14 +26,27 @@ export function ListaModulos({
   narrador,
   onElegir,
 }: PropsListaModulos) {
-  /** El ratón enfoca y activa a la vez: el nombre solo estorbaría a lo que se dice al activar. */
+  /**
+   * El ratón enfoca y activa a la vez: el nombre solo estorbaría a lo que se dice al activar. Solo vale
+   * mientras se atiende el `mousedown`, que es cuando el navegador mueve el foco.
+   */
   const conRatonRef = useRef(false);
+
+  function alOprimirElRaton() {
+    conRatonRef.current = true;
+    window.setTimeout(() => (conRatonRef.current = false), 0);
+  }
 
   function estadoDe(modulo: Modulo): string {
     if (!disponibles.includes(modulo)) return 'todavía no disponible';
     if (moduloAprobado(progreso, modulo)) return 'aprobado';
     return moduloAbierto(progreso, modulo, disponibles) ? 'abierto' : 'cerrado';
   }
+  /** El nombre puede esperar su turno, y entretanto el módulo pudo abrirse o aprobarse. */
+  const estadoVigenteRef = useRef(estadoDe);
+  useLayoutEffect(() => {
+    estadoVigenteRef.current = estadoDe;
+  });
 
   return (
     <section aria-labelledby="t-modulos" className="modulos">
@@ -45,15 +58,14 @@ export function ListaModulos({
               type="button"
               aria-current={modulo === actual ? 'true' : undefined}
               aria-disabled={moduloAbierto(progreso, modulo, disponibles) ? undefined : 'true'}
-              onMouseDown={() => (conRatonRef.current = true)}
+              onMouseDown={alOprimirElRaton}
               onFocus={() => {
-                if (!conRatonRef.current)
-                  narrador.decirControl(moduloEnfocado(modulo, estadoDe(modulo)));
+                if (conRatonRef.current) return;
+                narrador.decirControl(() =>
+                  moduloEnfocado(modulo, estadoVigenteRef.current(modulo)),
+                );
               }}
-              onBlur={() => {
-                conRatonRef.current = false;
-                narrador.olvidarControl();
-              }}
+              onBlur={() => narrador.olvidarControl()}
               onClick={() => {
                 narrador.olvidarControl(); // si todavía esperaba, saldría antes que la respuesta
                 onElegir(modulo);
