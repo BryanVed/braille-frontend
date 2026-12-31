@@ -1,6 +1,6 @@
 /**
  * Entrar, recargar, salir y volver atrás con el build del sitio, la API y PostgreSQL reales (RF-56). Los
- * números son los casos de E3. Es una sola prueba: cada paso necesita el anterior.
+ * números son los casos de E3; el 416, de F8 (RF-44), está aquí porque solo se cumple en el build. Es una sola prueba: cada paso necesita el anterior.
  *
  * Playwright desactiva la página que el navegador guarda al salir de ella: ocultar el nombre (`pagehide`) y el
  * caso 230 se siguen probando a mano.
@@ -67,6 +67,44 @@ const respuestaDeSesion = (page: Page, metodo: 'GET' | 'POST' | 'DELETE') =>
       timeout: ESPERA_MS,
     })
     .catch(() => null);
+
+/**
+ * Pone en la página una placa mínima: contesta el saludo, el latido y las órdenes de la celda (docs/PROTOCOLO.md).
+ * Sin un dispositivo listo no se ve la lista de módulos (ADR-0012), y el build no ofrece el simulador. Se
+ * pierde al recargar.
+ */
+const ponerPlacaFalsa = (page: Page) =>
+  page.evaluate(() => {
+    let salida: ReadableStreamDefaultController<Uint8Array>;
+    let pendiente = '';
+    const contestar = (linea: string) => {
+      const { t, id } = JSON.parse(linea) as { t: string; id: number };
+      const respuesta = {
+        hello: { t: 'info', id, proto: 1, fw: '0.0.0-falso', keys: ['repeat'] },
+        ping: { t: 'pong', id },
+        cell: { t: 'ack', id, ms: 5 },
+        clear: { t: 'ack', id, ms: 5 },
+      }[t];
+      salida.enqueue(new TextEncoder().encode(`${JSON.stringify(respuesta)}\n`));
+    };
+    const puerto = {
+      readable: new ReadableStream<Uint8Array>({ start: (control) => void (salida = control) }),
+      writable: new WritableStream<Uint8Array>({
+        write(bytes) {
+          const lineas = (pendiente + new TextDecoder().decode(bytes)).split('\n');
+          pendiente = lineas.pop() ?? '';
+          lineas.filter(Boolean).forEach(contestar);
+        },
+      }),
+      open: () => Promise.resolve(),
+      close: () => Promise.resolve(),
+    };
+    const serial = {
+      requestPort: () => Promise.resolve(puerto),
+      getPorts: () => Promise.resolve([puerto]),
+    };
+    Object.defineProperty(navigator, 'serial', { value: serial });
+  });
 
 test('entrar, recargar, salir y volver atrás', async ({ page, context, browser }) => {
   console.log(`Chrome ${browser.version()}`);
@@ -150,6 +188,21 @@ test('entrar, recargar, salir y volver atrás', async ({ page, context, browser 
       },
     ]);
     expect(await page.evaluate(() => document.cookie)).toBe('');
+  });
+
+  await test.step('416: en el build, el módulo 0 no se puede elegir y se empieza en el 1', async () => {
+    await ponerPlacaFalsa(page);
+    await page.getByRole('button', { name: 'Conectar dispositivo por USB' }).click();
+    const cero = page.getByRole('button', { name: /^Módulo 0/ });
+    const uno = page.getByRole('button', { name: /^Módulo 1/ });
+    await expect(cero).toHaveAccessibleName('Módulo 0, Conocer el cajetín, todavía no disponible');
+    await expect(uno).toHaveAttribute('aria-current', 'true');
+    await cero.press('Enter');
+    await expect(page.getByRole('status')).toHaveText(
+      'Módulo 0, Conocer el cajetín: todavía no está disponible.',
+    );
+    await expect(uno).toHaveAttribute('aria-current', 'true');
+    await expect(page.getByRole('button', { name: 'Menú', exact: true })).toHaveCount(0);
   });
 
   await test.step('271: al recargar, la sesión sigue', async () => {
