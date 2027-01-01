@@ -10,6 +10,7 @@ import {
   presionarPuntos,
   reconectar,
   resolverCelda,
+  seOyoLaInvitacion,
   soltarPuntos,
   terminarEspera,
   volverAlCajetin,
@@ -49,10 +50,27 @@ export class PracticaCajetin {
     return this.paso.dice.map(({ tipo }) => tipo);
   }
 
+  /** Cada invitación a buscar se oye apenas se dice, salvo que se llame a `sinOir`. */
+  private seOye = true;
+
   private dar(paso: PasoCajetin): this {
     this.paso = paso;
     if (paso.celda !== null) this.ordenes.push(paso.celda);
+    return this.seOye && this.dicho.includes('buscar') ? this.anotarQueSeOyo() : this;
+  }
+  private anotarQueSeOyo(): this {
+    this.paso = { ...this.paso, estado: seOyoLaInvitacion(this.estado) };
     return this;
+  }
+  /** Desde aquí, lo que se dice no se alcanza a oír. */
+  sinOir(): this {
+    this.seOye = false;
+    return this;
+  }
+  /** Se oyó lo último que se dijo, y también lo que siga. */
+  oir(): this {
+    this.seOye = true;
+    return this.anotarQueSeOyo();
   }
 
   accion(accion: AccionDeControl): this {

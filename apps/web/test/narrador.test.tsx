@@ -2416,7 +2416,10 @@ describe('RF-44: cómo terminó de oírse un mensaje', () => {
         retirar(narrador);
         expect(alTerminarDeOirse).toHaveBeenCalledExactlyOnceWith('cortado');
         if (modo === 'voz') expect(callada()).toBe(false);
-        if (!yaSeDice) salir();
+        if (!yaSeDice) {
+          expect(alResolver).not.toHaveBeenCalled();
+          salir();
+        }
         expect(alResolver).toHaveBeenCalledExactlyOnceWith(true);
         if (modo === 'voz') partes.terminar();
         else vi.advanceTimersByTime(700);

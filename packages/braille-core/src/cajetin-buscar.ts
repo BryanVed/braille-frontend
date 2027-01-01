@@ -123,9 +123,15 @@ const levantar = (
 ): PasoCajetin =>
   ordenar(con(estado, momento, { fase: 'levantar', ...cambios }), celdaPedida(momento));
 
+/** Durante un aviso solo importa la orden de bajar: el punto que no se levantó ya no se pide (338). */
+const noConfirmoQueBajo = ({ celda }: EstadoCajetin): MensajeCajetin[] =>
+  celda.estado === 'fallida' && celda.puntos === CELDA_VACIA
+    ? [{ tipo: 'noBajo', puedeResponder: false }]
+    : [];
+
 /** La celda confirmó, o no, la última orden. `estado` ya lo trae anotado. */
 export function resolverAlBuscar(estado: EstadoCajetin, momento: MomentoBuscar): PasoCajetin {
-  if (momento.fase === 'aviso') return paso(estado);
+  if (momento.fase === 'aviso') return paso(estado, noConfirmoQueBajo(estado));
   // Aunque no confirme que bajó, se intenta levantar (caso 363).
   if (momento.fase === 'bajar') return levantarNuevo(estado, momento);
   if (estado.celda.estado === 'fallida') {
@@ -142,8 +148,16 @@ export function resolverAlBuscar(estado: EstadoCajetin, momento: MomentoBuscar):
 
 function invitarAResponder(estado: EstadoCajetin, momento: MomentoBuscar): PasoCajetin {
   const seguido = momento.siguiendo ? { errores: 0, oferta: null, siguiendo: false } : {};
-  const listo = con(estado, momento, { fase: 'responder', invitacion: 'repetir', ...seguido });
+  const listo = con(estado, momento, { fase: 'responder', ...seguido });
   return paso(listo, [invitar(momento)]);
+}
+
+/** La invitación se alcanzó a oír: desde ahí, Repetir y lo que vuelva a decirla usan la frase corta (P75). */
+export function seOyoLaInvitacion(estado: EstadoCajetin): EstadoCajetin {
+  const { momento } = estado;
+  // En un aviso, la invitación guardada es la del punto que sigue: esa todavía no se dice.
+  if (momento.tipo !== 'buscar' || momento.fase !== 'responder') return estado;
+  return con(estado, momento, { invitacion: 'repetir' });
 }
 
 /** Una oferta puesta no se pierde: sale otra vez, con la opción 1 (caso 461). */

@@ -108,6 +108,26 @@ describe('qué punto sigue', () => {
     p.pulsar('2').espera().espero([DESCANSO], '');
   });
 
+  it('424 y P75: si no se alcanzó a oír que empezó la vuelta final, se dice al volver', () => {
+    const p = enParte.buscar();
+    p.pulsar('1');
+    acertar(p, 5);
+    p.pulsar('1');
+    acertar(p, 2, 6, 1, 4);
+    p.pulsar('3').espera().sinOir().ack();
+    p.espero([vueltaFinal(2)]);
+    p.menu().confirmar().espero([], '5').ack();
+    p.espero([vueltaFinal(2)]);
+    p.oir().repetir().ack();
+    p.espero([invitar('repetir')]);
+  });
+
+  it('P75: oír la invitación solo cuenta cuando se está respondiendo', () => {
+    const p = enParte.buscar().pulsar('5');
+    p.oir().espera().oir().ack();
+    p.espero([invitar('otro')]);
+  });
+
   it('364: fallar o dejar otra vez en la vuelta final no lo vuelve a pedir', () => {
     const p = enParte.buscar().pulsar('1');
     acertar(p, 5, 2, 6, 1, 4, 3);
@@ -480,6 +500,22 @@ describe('la respuesta', () => {
     const p = enParte.buscar().pulsar('5');
     expect(p.paso.acierto).toBeNull();
     expect(enParte.descanso().estado.acertados).toEqual([]);
+  });
+});
+
+describe('338: la prueba terminó y la celda no confirma que bajó', () => {
+  it('durante el aviso de buscar se dice, y la espera sigue igual', () => {
+    const p = enParte.punto6().confirmar().confirmar().conSonidos(false).confirmar();
+    p.espero([{ tipo: 'avisoDeBuscar', trasLaPrueba: true }], null, true);
+    expect(p.estado.celda.estado).toBe('pendiente');
+    p.falla().espero([{ tipo: 'noBajo', puedeResponder: false }]);
+    p.espera().espero([], '5');
+  });
+
+  it('si la que falló fue una orden de levantar, el aviso del acierto no dice nada', () => {
+    const p = enParte.buscar().presionar('5').repetir().soltar('5');
+    expect(p.dicho).toEqual(['aciertoAlBuscar']);
+    p.falla().nada();
   });
 });
 
