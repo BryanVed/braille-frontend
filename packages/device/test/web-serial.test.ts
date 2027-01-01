@@ -244,9 +244,16 @@ describe('lectura: mostrar una celda', () => {
     // primer `id` sigue pendiente y su ack confirma la orden (ADR-0019, sección 2).
     const { falso, dispositivo } = montar({ retardoAckMs: 120 }, { timeoutAckMs: 80 });
     await conectarConRelojSimulado(dispositivo);
+    let resuelta = false;
 
-    const orden = dispositivo.mostrarCelda(9);
-    await vi.advanceTimersByTimeAsync(120);
+    const orden = dispositivo.mostrarCelda(9).then(() => {
+      resuelta = true;
+    });
+    await vi.advanceTimersByTimeAsync(119);
+    expect(resuelta).toBe(false); // el BUSY de los 80 ms no confirma
+    expect(dispositivo.estado).toBe('moviendo');
+
+    await vi.advanceTimersByTimeAsync(1);
     await orden;
 
     expect(falso.solapamientos).toBe(1);
@@ -274,13 +281,19 @@ describe('lectura: mostrar una celda', () => {
   it('envía un comando a la vez aunque se pidan varios seguidos', async () => {
     const { falso, dispositivo } = montar({ retardoAckMs: 20 });
     await conectarConRelojSimulado(dispositivo);
+    let resueltas = false;
 
     const ordenes = Promise.all([
       dispositivo.mostrarCelda(1),
       dispositivo.mostrarCelda(3),
       dispositivo.limpiar(),
-    ]);
-    await vi.advanceTimersByTimeAsync(3 * 20);
+    ]).then(() => {
+      resueltas = true;
+    });
+    await vi.advanceTimersByTimeAsync(3 * 20 - 1);
+    expect(resueltas).toBe(false); // la última también espera su ack
+
+    await vi.advanceTimersByTimeAsync(1);
     await ordenes;
 
     expect(falso.solapamientos).toBe(0);
