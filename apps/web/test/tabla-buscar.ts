@@ -1,0 +1,528 @@
+// RF-44: la tabla de cruces, al buscar el punto y en el descanso. Usa los eventos de `tabla-modulo-cero.ts`. Es otra
+// tabla porque aquí un paso puede seguir solo: después de T10a, T11 y T17 la celda se mueve sin que la persona pida
+// nada. Por eso cada fila dice todo lo que debe oírse después del evento, hasta la última instrucción. Los textos se
+// copian de los casos aprobados. Van aparte los grupos de botones, la protección y las parejas: dependen de tiempos
+// exactos (`modulo-cero-responder`, `modulo-cero-oferta` y `modulo-cero-parejas`).
+import { screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { adelantar } from './ayudas';
+import * as t from './ayudas-cajetin';
+import { HASTA, type AccionDeLaPagina } from './ayudas-cajetin';
+import { cambiarOpciones, ordenes, pasar, pulsar } from './ayudas-escritura';
+import {
+  EVENTOS,
+  FALLA_LA_VOZ,
+  INVITA,
+  OTRO_Y_VOLVER,
+  SESION,
+  clic,
+  crearCelda,
+  cuantas,
+  noGuardarPilasDeReact,
+  preparar,
+  principioDe,
+  type Cruce,
+  type Evento,
+  type Modo,
+  type Momento,
+} from './tabla-modulo-cero';
+
+/** Qué le hace el evento a lo que se está diciendo. */
+type Clase =
+  | 'ajeno' // se responde aparte, y el paso sigue igual
+  | 'explica' // cambió la orientación: se dice otra vez qué hacer, sin mover la celda (caso 462)
+  | 'repite'
+  | 'menu'
+  | 'vuelve' // desde otro módulo
+  | 'reconecta'
+  | 'botones'; // Siguiente y Confirmar, que todavía no pueden hacer nada (caso 421)
+
+interface PasoAlBuscar {
+  hasta: readonly AccionDeLaPagina[];
+  /** Lo que se hace antes, con la celda confirmando y la voz terminando sola. */
+  antes?: (cruce: Cruce) => Promise<unknown>;
+  /** El aviso que se queda oyendo antes de este paso: al terminar de oírse, empieza. */
+  tras?: { hacer: (cruce: Cruce) => unknown; aviso: string };
+  /** Lo que lleva a este paso, si no es terminar de oír un aviso. */
+  ir?: (cruce: Cruce) => unknown;
+  instruccion: string;
+  /** Trae una orden a la celda. La instrucción espera a que la confirme, salvo que `enseguida`. */
+  mueve: number | null;
+  enseguida?: boolean;
+  tono?: 'acierto' | 'otra vez';
+  /** Es un aviso: cuando se termina de oír, la celda se mueve sola. */
+  sigue?: { ordenes: readonly number[]; dice: string };
+  /** Lo que debe oírse después del evento, además de su respuesta. Sin la clase: la instrucción otra vez. */
+  dice?: Partial<Record<Clase, readonly string[] | ((oida: boolean) => readonly string[])>>;
+  /** El punto que se busca al final, para responder; null en el descanso. */
+  busca: number | null;
+  momentos: readonly Momento[];
+  /** Solo los eventos de los que depende su texto: los demás se prueban en los otros pasos. */
+  pocos?: boolean;
+}
+
+const mascara = (punto: number) => 1 << (punto - 1);
+const LO_DICE = 'Marcó el punto cinco. El que está levantado es el dos.';
+
+const AL_AVISO: readonly Momento[] = ['antes de publicarse', 'mientras se oye'];
+const AL_RESPONDER: readonly Momento[] = ['entre el tono y su texto', 'mientras se oye'];
+const AL_INVITAR: readonly Momento[] = ['antes del ack', 'antes de publicarse', 'mientras se oye'];
+
+const errar = async ({ falso }: Cruce, veces: number) => {
+  for (let i = 0; i < veces; i += 1) {
+    await pulsar(falso, 5);
+    await adelantar(900); // el resultado salió, y pasó la protección
+  }
+};
+/** Responde bien y deja pasar la espera de lectura, con cualquiera de los dos modos. */
+const acertar = async ({ falso }: Cruce, ...puntos: number[]) => {
+  for (const punto of puntos) {
+    await pulsar(falso, punto);
+    await adelantar(700);
+    await adelantar(t.loQueTardaEnLeerse(t.t11(punto)) + 300);
+  }
+};
+const dejarlo = async () => {
+  clic('Siguiente');
+  await adelantar(900);
+  clic('Confirmar');
+};
+const A_BUSCAR = HASTA['segundo sonido'];
+/** Ya se oyó T10a y T10b: el primer punto, el 2, está levantado. */
+const enElPrimero = () => adelantar(t.loQueTardaEnLeerse(t.T10A) + 300);
+
+const repetidas = (...frases: string[]) => ({
+  repite: frases,
+  menu: frases,
+  vuelve: frases,
+  reconecta: frases,
+});
+/** Después de oír la consigna, al repetir sale la corta (P71). */
+const deLaConsigna = (completa: string) => {
+  const dice = (oida: boolean) => [oida ? t.T10B_CORTO : completa];
+  return { explica: dice, repite: dice, menu: dice, vuelve: dice, reconecta: dice };
+};
+
+const PASOS_AL_BUSCAR: Record<string, PasoAlBuscar> = {
+  'el aviso de buscar': {
+    hasta: A_BUSCAR,
+    ir: () => clic('Confirmar'),
+    instruccion: t.T10A,
+    mueve: null,
+    sigue: { ordenes: [mascara(2)], dice: t.T10B },
+    busca: 2,
+    momentos: AL_AVISO,
+  },
+  'el primer punto': {
+    hasta: A_BUSCAR,
+    tras: { hacer: () => clic('Confirmar'), aviso: t.T10A },
+    instruccion: t.T10B,
+    mueve: mascara(2),
+    dice: deLaConsigna(t.T10B),
+    busca: 2,
+    momentos: ['antes del ack', 'antes de que falle', 'antes de publicarse', 'mientras se oye'],
+  },
+  'el acierto': {
+    hasta: HASTA['aviso de buscar'],
+    antes: enElPrimero,
+    ir: ({ falso }) => pulsar(falso, 2),
+    instruccion: t.t11(2),
+    mueve: null,
+    tono: 'acierto',
+    sigue: { ordenes: [mascara(3)], dice: t.T12 },
+    dice: { vuelve: [t.T12], reconecta: [t.T12] }, // ya lo acertó: no se repite (caso 399)
+    busca: 3,
+    momentos: AL_RESPONDER,
+  },
+  'otro punto': {
+    hasta: HASTA['aviso de buscar'],
+    antes: enElPrimero,
+    tras: { hacer: ({ falso }) => pulsar(falso, 2), aviso: t.t11(2) },
+    instruccion: t.T12,
+    mueve: mascara(3),
+    dice: deLaConsigna(t.T12),
+    busca: 3,
+    momentos: AL_INVITAR,
+    pocos: true,
+  },
+  'el primer error': {
+    hasta: HASTA['aviso de buscar'],
+    antes: enElPrimero,
+    ir: ({ falso }) => pulsar(falso, 5),
+    instruccion: t.t42(5),
+    mueve: null,
+    tono: 'otra vez',
+    dice: {
+      explica: (oida) => [oida ? t.T10B_CORTO : t.t42(5)],
+      repite: (oida) => [oida ? t.T10B_CORTO : t.t42(5)], // a diferencia del botón Repetir, no mueve la celda
+      menu: [t.T10B_CORTO], // antes de publicarse, sale delante de la pregunta
+      vuelve: [t.T10B_CORTO],
+      reconecta: [t.T10B_CORTO],
+      botones: [t.t42(5), t.T33],
+    },
+    busca: 2,
+    momentos: AL_RESPONDER,
+  },
+  'el segundo error': {
+    hasta: HASTA['aviso de buscar'],
+    antes: async (cruce) => {
+      await enElPrimero();
+      await errar(cruce, 1);
+    },
+    ir: ({ falso }) => pulsar(falso, 5),
+    instruccion: t.t13(5, 2),
+    mueve: null,
+    tono: 'otra vez',
+    dice: {
+      explica: (oida) => [oida ? t.seDijo(2) : t.t13(5, 2)],
+      repite: (oida) => [oida ? t.seDijo(2) : t.t13(5, 2)],
+      menu: [t.seDijo(2)],
+      vuelve: [t.seDijo(2)],
+      reconecta: [t.seDijo(2)],
+      botones: [t.t13(5, 2), t.T33],
+    },
+    busca: 2,
+    momentos: AL_RESPONDER,
+    pocos: true,
+  },
+  'el tercer error, con las opciones': {
+    hasta: HASTA['aviso de buscar'],
+    antes: async (cruce) => {
+      await enElPrimero();
+      await errar(cruce, 2);
+    },
+    ir: ({ falso }) => pulsar(falso, 5),
+    instruccion: `${LO_DICE} ${t.T16}`,
+    mueve: null,
+    tono: 'otra vez',
+    dice: {
+      explica: (oida) => [oida ? t.T16 : `${LO_DICE} ${t.T16}`],
+      repite: (oida) => [oida ? t.T16 : `${LO_DICE} ${t.T16}`], // relee: no mueve la celda (caso 434)
+      menu: [t.T16],
+      vuelve: [t.T16],
+      reconecta: [t.T16],
+    },
+    busca: 2,
+    momentos: AL_RESPONDER,
+  },
+  'la opción de dejarlo': {
+    hasta: HASTA['aviso de buscar'],
+    antes: async (cruce) => {
+      await enElPrimero();
+      await errar(cruce, 3);
+    },
+    ir: () => clic('Siguiente'),
+    instruccion: t.T16_DEJAR,
+    mueve: null,
+    dice: { menu: [t.T16], vuelve: [t.T16], reconecta: [t.T16] },
+    busca: 2,
+    momentos: AL_AVISO,
+    pocos: true,
+  },
+  'las opciones, al seguir desde Menú': {
+    hasta: HASTA['aviso de buscar'],
+    antes: async (cruce) => {
+      await enElPrimero();
+      await errar(cruce, 3);
+      clic('Menú');
+      await adelantar(900);
+    },
+    ir: () => clic('Confirmar'),
+    instruccion: t.T16,
+    mueve: mascara(2),
+    dice: { botones: [t.T16] },
+    busca: 2,
+    momentos: ['antes del ack', 'antes de que falle'],
+    pocos: true,
+  },
+  'el punto dejado': {
+    hasta: HASTA['aviso de buscar'],
+    antes: async (cruce) => {
+      await enElPrimero();
+      await errar(cruce, 3);
+      clic('Siguiente');
+      await adelantar(900);
+    },
+    ir: () => clic('Confirmar'),
+    instruccion: t.t17(2),
+    mueve: null,
+    sigue: { ordenes: [mascara(3)], dice: t.T12 },
+    dice: { vuelve: [t.T12], reconecta: [t.T12] },
+    busca: 3,
+    momentos: AL_AVISO,
+    pocos: true,
+  },
+  // Es el mismo punto: la celda baja y vuelve a subir, con una sola consigna al final (caso 363).
+  'el mismo punto, en la vuelta final': {
+    hasta: HASTA['aviso de buscar'],
+    antes: async (cruce) => {
+      await enElPrimero();
+      await acertar(cruce, 2, 3, 4, 5, 6);
+      await errar(cruce, 3);
+    },
+    tras: { hacer: dejarlo, aviso: t.t17(1) },
+    instruccion: t.T15_UNO,
+    mueve: 0,
+    dice: deLaConsigna(t.T15_UNO),
+    busca: 1,
+    momentos: ['antes del ack', 'mientras se oye'],
+    pocos: true,
+  },
+  'el descanso': {
+    hasta: HASTA['aviso de buscar'],
+    antes: async (cruce) => {
+      await enElPrimero();
+      await acertar(cruce, 2, 3, 4, 5, 6);
+    },
+    tras: { hacer: ({ falso }) => pulsar(falso, 1), aviso: t.t11(1) },
+    instruccion: t.T41,
+    mueve: 0,
+    enseguida: true,
+    dice: repetidas(t.T41),
+    busca: null,
+    momentos: ['antes del ack', 'antes de que falle', 'antes de publicarse', 'mientras se oye'],
+  },
+};
+
+const DE_LA_TABLA: Record<string, Clase> = {
+  'apagar los números': 'ajeno',
+  'apagar los sonidos': 'ajeno',
+  'cambiar de modo': 'ajeno',
+  'elegir un módulo cerrado': 'ajeno',
+  'que venza la sesión': 'ajeno',
+  [FALLA_LA_VOZ]: 'ajeno',
+  'cambiar la orientación': 'explica',
+  'elegir el módulo 0 otra vez': 'repite',
+  'abrir Menú y seguir': 'menu',
+  [OTRO_Y_VOLVER]: 'vuelve',
+  'que la placa se reinicie': 'reconecta',
+  'retirar el cable y reconectar': 'reconecta',
+};
+const BOTONES = 'pulsar Siguiente y Confirmar';
+/** Los que cambian qué se dice. */
+const POCOS = ['cambiar de modo', 'cambiar la orientación', 'elegir el módulo 0 otra vez'].concat([
+  'abrir Menú y seguir',
+  OTRO_Y_VOLVER,
+  'retirar el cable y reconectar',
+  BOTONES,
+]);
+
+/** Siguiente y Confirmar, mientras falte oír qué hay que hacer o mientras dura la espera de lectura. */
+const PULSAR_LOS_DOS: Evento = {
+  hacer: async () => {
+    clic('Siguiente');
+    await adelantar(20);
+    clic('Confirmar');
+  },
+  dice: () => null,
+};
+
+function eventosDe(paso: PasoAlBuscar, momento: Momento, modo: Modo) {
+  const eventos = Object.entries(DE_LA_TABLA).map(
+    ([que, clase]) => [que, clase, EVENTOS[que]!] as const,
+  );
+  return [...eventos, [BOTONES, 'botones', PULSAR_LOS_DOS] as const].filter(([que, clase]) => {
+    if (paso.pocos && !POCOS.includes(que)) return false;
+    // Cuando ya se oyó, sí hacen algo, salvo en la espera de lectura.
+    if (clase === 'botones') {
+      const yaSeOyo = paso.enseguida
+        ? momento !== 'antes de publicarse'
+        : momento === 'mientras se oye';
+      return paso.sigue !== undefined || !yaSeOyo;
+    }
+    // Solo puede fallar si hay algo sonando o por sonar.
+    if (que === FALLA_LA_VOZ) {
+      const calla = paso.mueve !== null && !paso.enseguida && /^antes de(l ack| que)/.test(momento);
+      return modo === 'voz' && !calla && momento !== 'entre el tono y su texto';
+    }
+    return true;
+  });
+}
+
+/** Termina de oírse el aviso anterior, y se detiene en cuanto llega la orden a la celda. */
+async function terminarDeOir(cruce: Cruce, aviso: string) {
+  const { modo, falso, sintesis } = cruce;
+  const habia = ordenes(falso).length;
+  if (modo === 'voz') {
+    // Parte por parte: lo que empiece después tiene que quedar sonando.
+    while (sintesis.sonando && ordenes(falso).length === habia) {
+      sintesis.terminar();
+      await adelantar(0);
+    }
+  } else await adelantar(t.loQueTardaEnLeerse(aviso) - 800);
+  for (let i = 0; i < 200 && ordenes(falso).length === habia; i += 1) await adelantar(10);
+  expect(ordenes(falso).length).toBe(habia + 1);
+}
+
+async function cruzarAlBuscar(
+  modo: Modo,
+  nombre: string,
+  momento: Momento,
+  clase: Clase,
+  evento: Evento,
+) {
+  const paso = PASOS_AL_BUSCAR[nombre]!;
+  const cruce = await preparar(modo, paso, false);
+  const { falso, audio, sintesis, linea } = cruce;
+  const conVoz = modo === 'voz';
+  const como = momento === 'antes de que falle' ? 'falla' : 'confirma';
+  const aMano = como === 'falla' || momento === 'antes del ack';
+  const celda = crearCelda(cruce, aMano);
+
+  await paso.antes?.(cruce);
+  sintesis.terminaSola = false;
+  if (paso.tras) {
+    await paso.tras.hacer(cruce);
+    await adelantar(700);
+  }
+  falso.recibidos.length = 0;
+  audio.notas.length = 0;
+  linea.length = 0;
+  if (aMano) cambiarOpciones(falso, { responderAck: false });
+  if (momento === 'antes de publicarse') sintesis.empiezaSola = false;
+  if (paso.tras) await terminarDeOir(cruce, paso.tras.aviso);
+  else await paso.ir!(cruce);
+  if (momento === 'antes de publicarse') await adelantar(conVoz ? 100 : 10);
+  else await pasar(momento === 'mientras se oye' ? 500 : 100);
+
+  const oida = cuantas(linea, principioDe(paso.instruccion)) > 0;
+  const enseguida = paso.enseguida === true && aMano;
+  expect(oida, linea.join(' ')).toBe(momento === 'mientras se oye' || enseguida);
+  const sonidosAntes = paso.tono ? ['clic', paso.tono] : [];
+  expect(audio.sonidos).toEqual(sonidosAntes);
+  const ordenesAntes = ordenes(falso).length;
+  const frasesAntes = linea.length;
+
+  await evento.hacer(cruce);
+  await pasar(100);
+  sintesis.empiezaSola = true;
+  if (sintesis.sonando && !linea.at(-1)?.endsWith(sintesis.sonando)) sintesis.empezar();
+  for (let vuelta = 0; vuelta < 4 && (await celda.atender(como)); vuelta += 1) await pasar(100);
+
+  // Lo que debe oírse después, en orden.
+  const fallaLaVoz = evento === EVENTOS[FALLA_LA_VOZ];
+  const cambiaDeModo = evento === EVENTOS['cambiar de modo'];
+  const final = paso.sigue ? [paso.sigue.dice] : [];
+  const seLevanto = como === 'confirma' || paso.mueve === 0;
+  const loSuyo = paso.dice?.[clase];
+  let cola: readonly string[];
+  if (!seLevanto) {
+    const opciones = nombre.startsWith('las opciones');
+    cola = [opciones ? `La celda no respondió. ${t.T16}` : t.NO_RESPONDIO];
+  } else if (loSuyo) cola = typeof loSuyo === 'function' ? loSuyo(oida) : loSuyo;
+  else if (clase === 'ajeno' || clase === 'botones') {
+    // Una confirmación corta con la voz el aviso que se oye: se dice otra vez, y la espera empieza de nuevo.
+    // Al cambiar de modo, el aviso sale en el nuevo, también del lector a la voz (caso 393).
+    const laCorta =
+      (conVoz || cambiaDeModo) && paso.sigue !== undefined && clase === 'ajeno' && !fallaLaVoz;
+    const llego = (oida && !(laCorta && evento !== EVENTOS['que venza la sesión'])) || fallaLaVoz;
+    cola = llego ? final : [paso.instruccion, ...final];
+  } else cola = [paso.instruccion, ...final];
+  const esperado = cola.join(' ');
+
+  // Con la voz recién puesta, la celda espera a que termine el aviso, no el tiempo que tardaría el lector.
+  if (cambiaDeModo && !conVoz && paso.sigue) {
+    const loUltimo = () => paso.instruccion.endsWith(sintesis.sonando) && sintesis.sonando !== '';
+    for (let parte = 0; parte < 10 && !loUltimo(); parte += 1) {
+      if (sintesis.sonando) sintesis.terminar();
+      await pasar(100);
+    }
+    expect(loUltimo(), linea.join(' ')).toBe(true);
+    await pasar(t.loQueTardaEnLeerse(paso.instruccion) + 1_000);
+    expect(ordenes(falso).slice(ordenesAntes), linea.join(' ')).toEqual([]);
+  }
+
+  sintesis.terminaSola = true;
+  if (sintesis.sonando) sintesis.terminar();
+  const ajena = (frase: string) => frase === t.NO_BAJO || SESION.test(frase);
+  const despues = () => linea.slice(frasesAntes).filter((frase) => !ajena(frase));
+  for (let vuelta = 0; vuelta < 40; vuelta += 1) {
+    await pasar(500);
+    await celda.atender(como);
+    if (esperado !== '' && despues().join(' ').endsWith(esperado)) break;
+    if (esperado === '' && vuelta === 3) break;
+  }
+  await pasar(1_500);
+  const dicho = linea.join(' ');
+
+  // 1. Lo que ocurrió tiene su respuesta, una vez.
+  const respuesta = fallaLaVoz ? null : evento.dice(modo, nombre, momento);
+  const nuevas = linea.slice(frasesAntes);
+  if (respuesta !== null) expect(cuantas(nuevas, respuesta), dicho).toBe(1);
+
+  // 2. Después sale todo lo que sigue, en orden y una vez, y es lo último.
+  if (esperado !== '') {
+    expect(despues().join(' ').slice(-esperado.length), dicho).toBe(esperado);
+    expect(cuantas(despues(), esperado), dicho).toBe(1);
+  }
+  if (clase === 'botones') expect(despues().join(' '), dicho).toBe(esperado);
+  if (fallaLaVoz && !paso.sigue) {
+    expect(document.querySelector('p.anuncio')?.textContent).toBe(paso.instruccion);
+  }
+
+  // 3. Nada salió de más.
+  const veces = (frase: string) => cola.join(' ').split(frase).length - 1;
+  for (const frase of new Set(linea)) {
+    const debidas = veces(frase) + (linea.slice(0, frasesAntes).includes(frase) ? 1 : 0);
+    const otras = linea.filter((otra) => otra === frase).length;
+    expect(otras, `«${frase}» en ${dicho}`).toBeLessThanOrEqual(Math.max(1, debidas));
+  }
+
+  // 4. Nunca se repite el tono de una respuesta (caso 412).
+  expect(audio.sonidos, dicho).toEqual(sonidosAntes);
+
+  // 5. La celda queda donde debe. Tras un aviso se mueve una sola vez.
+  const pedidas = ordenes(falso).slice(ordenesAntes);
+  const levantada = paso.busca === null ? 0 : mascara(paso.busca);
+  const todas = ordenes(falso);
+  if (todas.length > 0 || paso.sigue) expect(todas.at(-1), dicho).toBe(levantada);
+  if (paso.sigue) {
+    const enElPaso = !['vuelve', 'reconecta'].includes(clase);
+    if (enElPaso) expect(pedidas, dicho).toEqual(paso.sigue.ordenes);
+    else
+      expect(
+        pedidas.filter((orden) => orden === levantada),
+        dicho,
+      ).toHaveLength(1);
+  }
+  if (clase === 'botones' && paso.mueve === null && !paso.sigue) expect(pedidas).toEqual([]);
+
+  // 6. No se invitó a tocar tras una falla.
+  if (!seLevanto) expect(linea.filter((frase) => INVITA.test(frase))).toEqual([]);
+
+  // 7. Lo que pide funciona.
+  cambiarOpciones(falso, { responderAck: true });
+  linea.length = 0;
+  if (!seLevanto) {
+    clic(nombre.startsWith('las opciones') ? 'Confirmar' : 'Repetir');
+    await pasar(1_500);
+  }
+  const boton = paso.busca ?? 2;
+  const directa = evento.directa === true;
+  if (directa) {
+    falso.presionarPunto(boton);
+    falso.soltarPunto(boton);
+  } else await pulsar(falso, boton);
+  await pasar(1_500);
+  const tras = [...linea, document.querySelector('p.anuncio')?.textContent ?? ''].join(' ');
+  expect(tras, dicho).toContain(paso.busca === null ? t.T1 : t.t11(paso.busca));
+  expect(tras, dicho).not.toContain(t.T33);
+  expect(screen.queryByText(t.T33)).toBeNull();
+}
+
+/** Va en un archivo por modo para que corran a la vez. */
+export function probarLaTablaAlBuscar(modo: Modo) {
+  noGuardarPilasDeReact();
+  const cruces = Object.entries(PASOS_AL_BUSCAR).flatMap(([nombre, paso]) =>
+    paso.momentos.flatMap((momento) =>
+      eventosDe(paso, momento, modo).map(
+        ([que, clase, evento]) => [nombre, momento, que, clase, evento] as const,
+      ),
+    ),
+  );
+  describe(`RF-44: tabla de cruces al buscar el punto, con ${modo}`, () => {
+    it.each(cruces)('en %s, %s: %s', async (nombre, momento, _que, clase, evento) => {
+      await cruzarAlBuscar(modo, nombre, momento, clase, evento);
+    });
+  });
+}

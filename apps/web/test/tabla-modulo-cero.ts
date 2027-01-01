@@ -21,7 +21,7 @@ import { SintesisFalsa, instalarSintesis } from './sintesis-falsa';
  * Esto le dice que ya llegó a ese tope; lo que dibuja es igual. Es una variable interna: si otra versión de React la
  * quita o no deja cambiarla, la tabla prueba lo mismo y solo tarda más.
  */
-function noGuardarPilasDeReact() {
+export function noGuardarPilasDeReact() {
   const interno: unknown = Reflect.get(
     React,
     '__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE',
@@ -42,15 +42,15 @@ function noGuardarPilasDeReact() {
   });
 }
 
-type Modo = 'voz' | 'lector';
-type Momento =
+export type Modo = 'voz' | 'lector';
+export type Momento =
   | 'antes del ack'
   | 'antes de que falle'
   | 'antes de publicarse'
   | 'entre el tono y su texto'
   | 'mientras se oye';
 
-interface Cruce {
+export interface Cruce {
   modo: Modo;
   api: Awaited<ReturnType<typeof conAna>>['api'];
   falso: FirmwareFalso;
@@ -61,14 +61,14 @@ interface Cruce {
 }
 
 const PARA_SEGUIR = 'Para continuar, pulse Confirmar.';
-/** Mientras los ejercicios no existan, después de los sonidos se vuelve a la entrada. */
-const AL_PRINCIPIO = t.T1;
-const INVITA = /Toque la celda|tóquela/;
-const SESION = /[Ss]esión/;
+/** Lo que sigue a los sonidos: el aviso de buscar, que sin ellos empieza diciendo que terminó la prueba. */
+const A_BUSCAR = t.T10A;
+export const INVITA = /Toque la celda|tóquela/;
+export const SESION = /[Ss]esión/;
 
 const casilla = (name: string) => screen.getByRole<HTMLInputElement>('checkbox', { name });
 /** Por su texto y no por su rol: son miles de clics, y así la tabla tarda la mitad. Los roles se prueban aparte. */
-function clic(nombre: string | RegExp) {
+export function clic(nombre: string | RegExp) {
   const elegidos = [...document.querySelectorAll('button')].filter(({ textContent }) =>
     typeof nombre === 'string' ? textContent === nombre : nombre.test(textContent),
   );
@@ -166,7 +166,7 @@ const PASOS: Record<string, Paso> = {
     ir: pulsar('Siguiente'),
     instruccion: t.T9,
     usa: 'Confirmar',
-    da: AL_PRINCIPIO,
+    da: A_BUSCAR,
     mueve: null,
     tono: 'otra vez',
   },
@@ -201,7 +201,7 @@ const PASOS: Record<string, Paso> = {
   },
 };
 
-interface Evento {
+export interface Evento {
   hacer: (cruce: Cruce) => Promise<unknown> | void;
   /** Con qué empieza lo que se debe oír por haberlo hecho; null si no hay nada que decir. */
   dice: (modo: Modo, paso: string, momento: Momento) => string | null;
@@ -217,8 +217,8 @@ interface Evento {
   no?: (paso: string, modo: Modo, momento: Momento) => boolean;
 }
 
-const OTRO_Y_VOLVER = 'ir a otro módulo y volver';
-const FALLA_LA_VOZ = 'que falle la voz';
+export const OTRO_Y_VOLVER = 'ir a otro módulo y volver';
+export const FALLA_LA_VOZ = 'que falle la voz';
 const MODULO_CERRADO = 'Módulo 2 cerrado. Se abre al aprobar el módulo 1.';
 /** De una casilla o una lista, el lector de pantalla ya dice cómo quedó: solo lo confirma la voz. */
 const soloLaVoz = (texto: string) => (modo: Modo) => (modo === 'voz' ? texto : null);
@@ -232,7 +232,7 @@ function hayUnaFrase({ mueve, tono, alVolver }: Paso, momento: Momento): boolean
   switch (momento) {
     case 'antes del ack':
     case 'antes de que falle':
-      return alVolver === true || !mueve; // «Volvió al módulo 0» y la explicación no esperan a la celda
+      return alVolver === true || mueve === 0; // «Volvió al módulo 0» y la explicación no esperan a la celda
     case 'antes de publicarse':
       return alVolver === true || !tono; // entre el tono y su texto todavía no se manda a decir nada
     case 'entre el tono y su texto':
@@ -242,7 +242,7 @@ function hayUnaFrase({ mueve, tono, alVolver }: Paso, momento: Momento): boolean
   }
 }
 
-const EVENTOS: Record<string, Evento> = {
+export const EVENTOS: Record<string, Evento> = {
   'apagar los números': {
     hacer: () => void fireEvent.click(casilla('Decir el número de cada punto')),
     dice: soloLaVoz('Listo. Ya no se dirá el número al escribir letras.'),
@@ -376,7 +376,7 @@ function yaSono({ tono, alVolver }: Paso, modo: Modo, momento: Momento): boolean
 function momentosDe({ mueve, tono, alVolver }: Paso, modo: Modo): Momento[] {
   return [
     ...(mueve !== null ? (['antes del ack'] as const) : []),
-    ...(mueve ? (['antes de que falle'] as const) : []),
+    ...(mueve !== null ? (['antes de que falle'] as const) : []),
     'antes de publicarse',
     ...(tono && !alVolver ? (['entre el tono y su texto'] as const) : []),
     ...(tono && alVolver && modo === 'voz' ? (['entre el tono y su texto'] as const) : []),
@@ -384,7 +384,11 @@ function momentosDe({ mueve, tono, alVolver }: Paso, modo: Modo): Momento[] {
   ];
 }
 
-async function preparar(modo: Modo, { hasta }: Paso, esLaEntrada: boolean): Promise<Cruce> {
+export async function preparar(
+  modo: Modo,
+  { hasta }: Pick<Paso, 'hasta'>,
+  esLaEntrada: boolean,
+): Promise<Cruce> {
   const audio = instalarAudio();
   const sintesis = instalarSintesis(new SintesisFalsa());
   sintesis.terminaSola = true;
@@ -415,7 +419,7 @@ async function preparar(modo: Modo, { hasta }: Paso, esLaEntrada: boolean): Prom
 }
 
 /** Responde a la orden que falte, una por una, y comprueba que antes no se invitó a tocar. */
-function crearCelda({ falso, linea }: Cruce, aMano: boolean) {
+export function crearCelda({ falso, linea }: Cruce, aMano: boolean) {
   const respondidas = new Set<number>();
   const ultima = () => falso.recibidos.filter((m) => m.t === 'cell' || m.t === 'clear').at(-1);
   let desde = 0;
@@ -435,8 +439,8 @@ function crearCelda({ falso, linea }: Cruce, aMano: boolean) {
 }
 
 /** La voz dice los textos largos por partes, y otro mensaje puede cortarlos: basta con que haya empezado. */
-const principioDe = (texto: string) => texto.slice(0, 60);
-const cuantas = (linea: readonly string[], texto: string) =>
+export const principioDe = (texto: string) => texto.slice(0, 60);
+export const cuantas = (linea: readonly string[], texto: string) =>
   linea.join(' ').split(texto).length - 1;
 
 async function cruzar(modo: Modo, nombre: string, momento: Momento, evento: Evento) {
@@ -480,7 +484,8 @@ async function cruzar(modo: Modo, nombre: string, momento: Momento, evento: Even
   // La explicación no invita a tocar: no espera a que la celda baje. Con la voz, al volver espera a la frase.
   const noEsperaAlAck = paso.mueve === 0 && !paso.tono && !(conVoz && paso.alVolver);
   expect(yaSeOyo).toBe(
-    momento === 'mientras se oye' || (momento === 'antes del ack' && noEsperaAlAck),
+    momento === 'mientras se oye' ||
+      (['antes del ack', 'antes de que falle'].includes(momento) && noEsperaAlAck),
   );
 
   // De la instrucción solo se había oído el comienzo exacto, aunque el evento la corte después.
@@ -540,7 +545,10 @@ async function cruzar(modo: Modo, nombre: string, momento: Momento, evento: Even
     const ajenas = frasesDelFinal.filter((frase) => !esperada.includes(frase));
     expect(ajenas.join(' ')).not.toMatch(/pulse (Siguiente|Confirmar)/);
   }
-  if (evento === EVENTOS[FALLA_LA_VOZ]) expect(escrito).toBe(esperada);
+  // Si lo que falló fue bajarla, se avisa, y ese aviso es el último que queda escrito.
+  const noBajo = como === 'falla' && paso.mueve === 0;
+  if (noBajo) expect(dicho).toContain(t.NO_BAJO);
+  if (evento === EVENTOS[FALLA_LA_VOZ]) expect(escrito).toBe(noBajo ? t.NO_BAJO : esperada);
   if (paso.tono && !calladoAqui) expect(oido.at(-1)).not.toContain(PARA_SEGUIR);
 
   // 3. Nada salió dos veces sin que se pidiera o el paso se rehiciera.
@@ -549,7 +557,8 @@ async function cruzar(modo: Modo, nombre: string, momento: Momento, evento: Even
   const vaDosVeces = paso.alVolver === true && evento === EVENTOS[OTRO_Y_VOLVER];
   const sueltas = linea.filter((frase) => !esperada.includes(frase));
   for (const frase of new Set(sueltas)) {
-    const suVez = vaDosVeces && /^(Módulo 1|Volvió)/.test(frase) ? 2 : 1;
+    const sale2 = vaDosVeces && /^(Módulo 1|Volvió)/.test(frase);
+    const suVez = sale2 || (noBajo && seRehace && frase === t.NO_BAJO) ? 2 : 1;
     expect(sueltas.filter((otra) => otra === frase).length, dicho).toBeLessThanOrEqual(suVez);
   }
 
@@ -568,7 +577,7 @@ async function cruzar(modo: Modo, nombre: string, momento: Momento, evento: Even
   await pasar(1_500);
   const tras = [...linea, document.querySelector('p.anuncio')?.textContent ?? ''].join(' ');
   const sinOtroSonido = evento.sinSonidos === true && [t.T8, t.T9].includes(paso.da);
-  let da = calladoAqui || sinOtroSonido ? AL_PRINCIPIO : paso.da;
+  let da = calladoAqui || sinOtroSonido ? A_BUSCAR : paso.da;
   if (fallo) da = paso.instruccion;
   expect(tras).toContain(da);
   expect(tras).not.toContain(t.T33);

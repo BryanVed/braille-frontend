@@ -204,7 +204,9 @@ export function useConexion({
       interrumpidoRef.current = true;
       actualizarLetra(LETRA_SIN_EMPEZAR);
       // Una tecla que se suelte con el área ya fuera de la pantalla quedaría como presionada.
-      lectorRef.current?.reiniciar();
+      // En el módulo 0, si se reinicia, el área sigue en la página: lo sostenido se ignora hasta soltarlo todo (411).
+      if (motivo === 'reinicio' && esElCajetin()) lectorRef.current?.descartar();
+      else lectorRef.current?.reiniciar();
       // Con un reinicio la práctica sigue en la página, y el foco, donde estaba.
       narrador.callar({ conservaElControl: motivo === 'reinicio' });
       interrumpirCajetin();
@@ -220,6 +222,7 @@ export function useConexion({
     },
     [
       actualizarLetra,
+      esElCajetin,
       interrumpirCajetin,
       narrador,
       comparacionRef,

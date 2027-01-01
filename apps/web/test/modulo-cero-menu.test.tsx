@@ -18,6 +18,7 @@ import {
   soltar,
 } from './ayudas-escritura';
 import { boton } from './ayudas-modulo';
+import { instalarAudio } from './audio-falso';
 import { conDispositivo, llenarYEnviar, vencer } from './ayudas-sesion';
 import { instalarSintesis, SintesisFalsa } from './sintesis-falsa';
 
@@ -351,6 +352,30 @@ describe('RF-44 y RF-56: cerrar la sesión con el módulo 0', () => {
     await usuario.click(boton('Cerrar sesión'));
     await pasar(200);
     expect(pregunta()).toBeNull();
+  });
+
+  it.each([
+    ['acertar', 2],
+    ['equivocarse', 5],
+  ])('406: sin ningún punto presentado, %s al buscar ya es avance', async (_que, punto) => {
+    t.conElOrdenFijo();
+    instalarAudio();
+    const { usuario, falso } = await enElPaso('los seis, descritos');
+    cambiarOpciones(falso, SIN_CONFIRMAR);
+    for (let cual = 1; cual <= 6; cual += 1) {
+      await usuario.click(boton('Siguiente'));
+      await pasar(100);
+      await fallar(falso);
+      await pasar(300);
+    }
+    cambiarOpciones(falso, { responderAck: true });
+    await usar(usuario, 'Confirmar', 'Confirmar', 'Confirmar', 'Siguiente', 'Confirmar');
+    await pasar(t.loQueTardaEnLeerse(t.T10A) + 600);
+    expect(t.region()).toBe(t.T10B);
+    await pulsar(falso, punto);
+    await usuario.click(boton('Cerrar sesión'));
+    await pasar(200);
+    expect(pregunta()).not.toBeNull();
   });
 
   it('406: un punto que está arriba pero todavía no se oye no es avance', async () => {

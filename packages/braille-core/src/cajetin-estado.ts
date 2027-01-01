@@ -110,7 +110,7 @@ export interface MomentoBuscar {
   /** Ya se dijo cuál es, en esta aparición del punto. */
   readonly revelado: boolean;
   readonly oferta: OpcionDeOferta | null;
-  /** Se conserva hasta que se dice; después es `repetir`. */
+  /** Se conserva hasta que se oye (`seOyoLaInvitacion`); después es `repetir`. */
   readonly invitacion: InvitacionABuscar;
   /** Se está levantando el punto porque la persona eligió seguir: si confirma, la oferta se cierra. */
   readonly siguiendo: boolean;

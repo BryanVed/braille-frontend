@@ -10,6 +10,7 @@ export * from './presentacion';
 export * from './respuesta-por-grupo';
 export * from './orden-de-puntos';
 export * from './cajetin';
+export { seOyoLaInvitacion } from './cajetin-buscar';
 export type {
   AccionDeControl,
   EstadoCajetin,

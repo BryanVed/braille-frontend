@@ -26,7 +26,7 @@ archivo en el mismo PR. Lo personal va en CLAUDE.local.md (no versionado). -->
 
 - Lo que hay hoy es una **versión de prueba**: la entrada con una cuenta (RF-56: entrar, consultar la sesión y salir) y la práctica (`apps/web/src/practica/`), con
   lectura (levantar un signo en la celda) y presentación de letras por su forma, organizadas en zonas (Aprender, Practicar y, solo en desarrollo, Herramientas de prueba), módulos por series en los que la lectura abre la escritura y el módulo se aprueba con un acierto por letra (RF-48, progreso solo en memoria), escritura con los botones punto por punto, en pizarra o directa (RF-13), que cierra la letra sola tras unos segundos (RF-10, RF-11), la letra correcta en la celda tras un error (RF-16), clics al marcar y un tono por resultado (RF-36), el número de cada punto que se marca con los botones (RF-50),
-  la primera parte del módulo 0 (RF-44, solo con `pnpm dev`: conocer los puntos, prueba libre y sonidos), visor de la celda y conexión al ESP32 (el simulador solo existe con `pnpm dev` y en las pruebas). No hay
+  el módulo 0 hasta el descanso (RF-44, solo con `pnpm dev`: conocer los puntos, prueba libre, sonidos y buscar el punto), visor de la celda y conexión al ESP32 (el simulador solo existe con `pnpm dev` y en las pruebas). No hay
   registro de progreso, ni renovación de la sesión, ni PWA todavía.
 - Los PR de esta etapa llevan la etiqueta **`prototipo`** (también en `braille-backend`); las ramas
   siguen el flujo normal (ver Convenciones). La interfaz muestra "Versión de prueba" junto al título.
@@ -146,8 +146,18 @@ Los paquetes exportan su `src/index.ts` directamente (sin paso de compilación).
   cambio de paso, Siguiente y Confirmar esperan mientras falte (caso 421). `narrador.callar()` cancela la
   instrucción que falta (`silencios`), que no sale sola después; un aviso de conexión sí puede salir. Si luego la persona
   pide algo con la celda en camino, o falla la conexión por USB, `renovarPendiente` hace que falte otra vez. Si `tono()` devuelve false, no se habla del tono.
-  `test/tabla-modulo-cero.ts` cruza cada paso con cada evento: un paso o un evento nuevo se agrega ahí.
-  `volverAlPrincipio` es provisional: se borra al construir los ejercicios de buscar.
+  `test/tabla-modulo-cero.ts` cruza cada paso con cada evento, y `test/tabla-buscar.ts` hace lo mismo al buscar y en
+  el descanso: un paso o un evento nuevo se agrega ahí. `volverAlPrincipio` es provisional: se borra al construir el
+  dictado.
+- **Buscar el punto (RF-44):** tras un aviso de que la celda se va a mover, la orden sale cuando se termina de oír
+  (`espera`): si lo cortan, se dice otra vez, sin tono, y la espera empieza de nuevo. Solo `useInstruccionPendiente`
+  lleva esa cuenta. Tras un error los botones no cuentan hasta que pasen 400 ms **y** el resultado se publique
+  (`protege`); Siguiente y Confirmar miran `retiene`. El resultado que falta pasa al registro que lo reemplaza. Si
+  sale solo, lo que lo sigue lleva `dejaTomarLoEscrito`: con el lector no lo borra de la región antes de 500 ms. Con la
+  celda en movimiento no se habla de «el que está levantado». Antes del segundo error, ni la voz ni la pantalla dicen
+  cuál es el punto. Subir la celda lleva `sigueVigente`: lo que no se alcanzó a enviar se descarta si después se
+  ordenó otra cosa. El lector de teclas se crea una sola vez: lo que llama va en una referencia. Al reiniciarse
+  la placa, y al volver, lo que tuviera presionado se ignora hasta soltarlo todo.
 - **Sin red en el ciclo de práctica:** respuesta → evaluación → retroalimentación ocurre en el
   navegador. El backend solo recibirá el progreso ya registrado.
 - **Sin dispositivo no hay práctica (ADR-0012, RF-34):** Lectura y Escritura solo existen con el

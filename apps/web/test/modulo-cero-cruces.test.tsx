@@ -265,10 +265,10 @@ describe('RF-44, casos 340, 342 y 465: no se habla de un tono que no sonó', () 
     audio.reactiva = false;
     await usar(usuario, 'Confirmar');
     await pasar(500);
-    await usar(usuario, 'Confirmar'); // al principio del módulo
+    await usar(usuario, 'Menú', 'Siguiente', 'Confirmar'); // sale del módulo
     audio.reactiva = true;
-    await usar(usuario, ...HASTA['primer sonido']);
-    await pasar(500);
+    await usuario.click(boton(/^Módulo 0/));
+    await pasar(1_000);
     expect(audio.sonidos).toEqual(['acierto']);
     expect(anuncios.at(-1)).toBe(t.T8);
   });

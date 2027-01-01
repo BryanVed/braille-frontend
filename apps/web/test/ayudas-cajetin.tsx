@@ -1,9 +1,11 @@
 // Ayudas de las pruebas del módulo 0, «Conocer el cajetín» (RF-44). Los textos están copiados de los casos
 // aprobados, no del guion: así una prueba no se comprueba con lo mismo que revisa.
-import { screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
+import { vi } from 'vitest';
+import type { FirmwareFalso } from '@braille/device/pruebas';
 import { AudioFalso, instalarAudio } from './audio-falso';
 import { registrarCadaAnuncio, type Usuario } from './ayudas';
-import { pasar } from './ayudas-escritura';
+import { pasar, pulsar } from './ayudas-escritura';
 import { boton, montar } from './ayudas-modulo';
 import { SintesisFalsa, instalarSintesis } from './sintesis-falsa';
 
@@ -58,8 +60,44 @@ export const T33 = 'Aquí no hay más opciones. Pulse Repetir para oír la instr
 export const t34 = (queHacer: string) => `Los botones de puntos se usan después. ${queHacer}`;
 export const NO_RESPONDIO = 'La celda no respondió. Pulse Repetir para intentarlo otra vez.';
 export const NO_BAJO = 'La celda no confirmó que bajó.';
-/** Mientras buscar no exista, el último Confirmar vuelve al principio del módulo. */
-export const VUELVE_AL_PRINCIPIO = `Terminó la prueba. ${T1}`;
+export const T10A = 'Ahora, buscar el punto. Se le dirá si acertó. La celda se va a mover.';
+/** T10a, si se omitieron los sonidos. */
+export const T10A_TRAS_LA_PRUEBA = `Terminó la prueba. ${T10A}`;
+export const T10B =
+  'Toque la celda y pulse el botón de ese punto. Para oírlo otra vez, pulse Repetir.';
+/** P71: T10b cuando ya se alcanzó a oír. */
+export const T10B_CORTO = 'Toque la celda y pulse el botón de ese punto.';
+/** P72: el nombre del área de práctica, que también se ve. */
+export const AREA =
+  'Área de práctica. F, D y S: puntos 1, 2 y 3. J, K y L: puntos 4, 5 y 6. Espacio repite.';
+export const T12 = 'Otro punto. Toque la celda y pulse el botón de ese punto.';
+const PUNTO_ES = ['', 'uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis'];
+/** T11, tras acertar. */
+export const t11 = (punto: number) =>
+  `Correcto, es el punto ${PUNTO_ES[punto]}. La celda se va a mover.`;
+/** T42: el primer error, con un botón. */
+export const t42 = (marcado: number) =>
+  `Marcó el punto ${PUNTO_ES[marcado]}. No es ese. Toque otra vez la celda y vuelva a intentarlo.`;
+/** T13: desde el segundo error seguido, con un botón. */
+export const t13 = (marcado: number, levantado: number) =>
+  `Marcó el punto ${PUNTO_ES[marcado]}. El que está levantado es el ${PUNTO_ES[levantado]}. Tóquelo y pulse su botón.`;
+/** Cuando ya se dijo cuál es, lo que se dice al repetir o al elegir seguir. */
+export const seDijo = (punto: number) =>
+  `El punto levantado es el ${PUNTO_ES[punto]}. Tóquelo y pulse su botón.`;
+const COMO_SE_ELIGE = 'Siguiente cambia de opción y Confirmar elige.';
+/** T16: las dos opciones tras tres errores seguidos. */
+export const T16 = `Opción 1 de 2: seguir intentando. También puede pulsar un botón de puntos. ${COMO_SE_ELIGE}`;
+/** P73: con la celda en camino, un botón de puntos todavía no cuenta. */
+export const T16_EN_CAMINO = `Opción 1 de 2: seguir intentando. ${COMO_SE_ELIGE}`;
+export const T16_DEJAR = 'Opción 2 de 2: dejar este punto para después.';
+/** T17, tras dejar un punto. */
+export const t17 = (punto: number) =>
+  `El punto ${PUNTO_ES[punto]} queda para después. La celda se va a mover.`;
+/** T15, con un solo punto fallado o dejado. */
+export const T15_UNO =
+  'Ahora, otra vez el punto que costó. Toque la celda y pulse el botón de ese punto.';
+export const T41 =
+  'Terminó de buscar. Si quiere, descanse las manos. Para seguir, pulse cualquier botón de puntos o Confirmar.';
 export const ENTRADA_AL_1 = 'Módulo 1, Serie 1: de la a a la jota. Faltan 10 letras por presentar.';
 
 export type AccionDeLaPagina = 'Repetir' | 'Siguiente' | 'Confirmar' | 'Menú';
@@ -105,11 +143,31 @@ export const HASTA = {
     ...Array<AccionDeLaPagina>(3).fill('Confirmar'),
     'Siguiente',
   ],
+  /** T10a: al usar los botones empieza la espera de lectura, que sigue corriendo. */
+  'aviso de buscar': [
+    'Confirmar',
+    ...Array<AccionDeLaPagina>(7).fill('Siguiente'),
+    ...Array<AccionDeLaPagina>(3).fill('Confirmar'),
+    'Siguiente',
+    'Confirmar',
+  ],
 } satisfies Record<string, readonly AccionDeLaPagina[]>;
 export type PasoDelCajetin = keyof typeof HASTA;
 
-/** Los pasos de los sonidos necesitan un navegador con audio. */
-const conAudio = (paso: PasoDelCajetin) => paso.includes('sonido');
+/** Los pasos de los sonidos, y los que siguen, necesitan un navegador con audio. */
+const conAudio = (paso: PasoDelCajetin) => /sonido|buscar/.test(paso);
+
+/**
+ * Lo que dura la espera de lectura con el lector: 70 ms por letra y mínimo 700. Va escrito aquí, no tomado del
+ * narrador.
+ */
+export const loQueTardaEnLeerse = (texto: string) => Math.max(700, 70 * texto.length);
+
+/** Los seis puntos salen en el orden 2, 3, 4, 5, 6 y 1: con el azar fijo, el 1 al 6 se corrige (caso 346). */
+export const conElOrdenFijo = () => vi.spyOn(Math, 'random').mockReturnValue(0.5);
+
+type Montar = Parameters<typeof montar>[0];
+type Extra = { audio?: boolean; conHerramientas?: boolean };
 
 /**
  * Con el lector de pantalla, en ese paso del módulo 0. Los avisos, también los números, y las órdenes a la
@@ -148,4 +206,53 @@ export async function enElCajetinConVoz(...argumentos: Parameters<typeof enElCaj
   return { ...todo, sintesis };
 }
 
+/** Usa un botón sin que pase el tiempo: para llegar antes de que salga un mensaje, aunque el equipo esté cargado. */
+export function usarEnseguida(control: HTMLElement) {
+  act(() => control.focus());
+  fireEvent.click(control);
+}
+
+/** Con el lector de pantalla, esperando la respuesta del primer punto, que es el 2: ver `conElOrdenFijo`. */
+export async function enElPrimerPunto(...[opciones, extra]: [Montar?, Extra?]) {
+  const todo = await enElCajetin('aviso de buscar', opciones, extra);
+  await pasar(loQueTardaEnLeerse(T10A));
+  return empezarAContar(todo);
+}
+
+/** Lo mismo con la voz del sitio. */
+export async function enElPrimerPuntoConVoz(...[opciones, extra]: [Montar?, Extra?]) {
+  const todo = await enElCajetinConVoz('aviso de buscar', opciones, extra);
+  todo.sintesis.dichas.length = 0;
+  return empezarAContar(todo);
+}
+
+function empezarAContar<T extends Awaited<ReturnType<typeof enElCajetin>>>(todo: T): T {
+  todo.falso.recibidos.length = 0;
+  todo.anuncios.length = 0;
+  todo.audio.notas.length = 0;
+  return todo;
+}
+
+/** Pulsa el 5, que no es el que está levantado, hasta que se ofrece dejar el punto. */
+export async function fallarHastaLaOferta(falso: FirmwareFalso) {
+  for (let i = 0; i < 3; i += 1) {
+    await pulsar(falso, 5);
+    await pasar(450);
+  }
+}
+
+/** Acierta y espera a que la celda levante el siguiente. */
+export async function acertar(falso: FirmwareFalso, punto: number) {
+  await pulsar(falso, punto);
+  await pasar(300 + loQueTardaEnLeerse(t11(punto)) + 300);
+}
+
+/** Con el lector, en el descanso: acertó los seis, en el orden de `conElOrdenFijo`. */
+export async function enElDescanso(...[opciones, extra]: [Montar?, Extra?]) {
+  const todo = await enElPrimerPunto(opciones, extra);
+  for (const punto of [2, 3, 4, 5, 6, 1]) await acertar(todo.falso, punto);
+  return empezarAContar(todo);
+}
+
+export const area = () => screen.getByRole('application');
 export const region = () => screen.getByRole('status').textContent;

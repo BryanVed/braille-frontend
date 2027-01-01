@@ -69,6 +69,7 @@ import {
  * Quien llama:
  * - publica lo que se dice y, si el paso trae `espera`, llama a `terminarEspera` al cumplirse. Un mensaje
  *   nuevo reemplaza la espera anterior;
+ * - al publicar una invitación a buscar llama a `seOyoLaInvitacion`, y guarda el estado que devuelve;
  * - manda cada orden cuando termina la anterior y llama a `resolverCelda` solo con el resultado de la
  *   última;
  * - dice si los botones de puntos están protegidos: el resultado o la consigna no se han publicado, o no

@@ -2416,7 +2416,10 @@ describe('RF-44: cómo terminó de oírse un mensaje', () => {
         retirar(narrador);
         expect(alTerminarDeOirse).toHaveBeenCalledExactlyOnceWith('cortado');
         if (modo === 'voz') expect(callada()).toBe(false);
-        if (!yaSeDice) salir();
+        if (!yaSeDice) {
+          expect(alResolver).not.toHaveBeenCalled();
+          salir();
+        }
         expect(alResolver).toHaveBeenCalledExactlyOnceWith(true);
         if (modo === 'voz') partes.terminar();
         else vi.advanceTimersByTime(700);
@@ -2499,5 +2502,49 @@ describe('RF-44: cómo terminó de oírse un mensaje', () => {
     narrador.callar();
     vi.advanceTimersByTime(5_000);
     expect(avisos).toEqual(['Uno. cortado', 'Dos. cortado']);
+  });
+});
+
+describe('RF-44, P73: con el lector, lo escrito dura 500 ms antes de lo que lo sigue', () => {
+  const SIGUE = { dejaTomarLoEscrito: true };
+
+  it('lo que sigue a un mensaje recién escrito no lo borra antes', () => {
+    const { narrador, region, escrito } = montar('lector');
+    narrador.narrar('Marcó el punto cinco.', RESULTADO);
+    vi.advanceTimersByTime(61);
+    narrador.narrar('Toque la celda.', SIGUE);
+    vi.advanceTimersByTime(490);
+    expect(escrito().region).toBe('Marcó el punto cinco.');
+    vi.advanceTimersByTime(80);
+    expect(region).toEqual(['Marcó el punto cinco.', 'Toque la celda.']);
+  });
+
+  it('si ya pasó ese tiempo, sale enseguida', () => {
+    const { narrador, region } = montar('lector');
+    narrador.narrar('Marcó el punto cinco.');
+    vi.advanceTimersByTime(600);
+    narrador.narrar('Toque la celda.', SIGUE);
+    vi.advanceTimersByTime(60);
+    expect(region.at(-1)).toBe('Toque la celda.');
+  });
+
+  it('mientras espera lo reemplaza otro mensaje, y avisa que no salió', () => {
+    const { narrador, region } = montar('lector');
+    const alResolver = vi.fn();
+    narrador.narrar('Marcó el punto cinco.');
+    vi.advanceTimersByTime(61);
+    narrador.narrar('Toque la celda.', { ...SIGUE, alResolver });
+    vi.advanceTimersByTime(100);
+    narrador.narrar('Dispositivo desconectado.', CONEXION);
+    expect(alResolver).toHaveBeenCalledExactlyOnceWith(false);
+    vi.advanceTimersByTime(2_000);
+    expect(region).toEqual(['Marcó el punto cinco.', 'Dispositivo desconectado.']);
+  });
+
+  it('con la voz no espera: ahí se sabe cuándo termina', () => {
+    const { narrador, dichas } = montar('voz');
+    narrador.narrar('Marcó el punto cinco.');
+    narrador.narrar('Toque la celda.', SIGUE);
+    expect(dichas.at(-1)).toBe('Toque la celda.');
   });
 });

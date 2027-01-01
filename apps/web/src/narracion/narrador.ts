@@ -43,6 +43,11 @@ export interface OpcionesMensaje {
    */
   esperaMs?: number;
   /**
+   * Sale solo, detrás de un mensaje que se puede acabar de escribir y que no se puede perder: con el lector de
+   * pantalla no lo borra hasta que cumpla 500 ms. Con la voz no hace nada: ahí se sabe cuándo termina.
+   */
+  dejaTomarLoEscrito?: boolean;
+  /**
    * Se llama una vez, cuando ya no hay nada más urgente por decir, y devuelve los milisegundos que debe
    * esperar el texto desde entonces. Es para un tono que presenta su texto: así no suena sobre otra frase.
    * Desde aquí no se narra: ver `alResolver`.
@@ -221,7 +226,7 @@ export class Narrador {
    * aparte de la cola: así no desplaza a otro mensaje. Vuelve aquí si otro lo descarta antes de que se oiga.
    */
   private control: (() => string) | null = null;
-  /** Con el lector de pantalla, desde cuándo se puede escribir un número en la región. */
+  /** Con el lector de pantalla, desde cuándo se puede escribir un número, o lo que deja tomar lo escrito. */
   private regionLibreDesde = 0;
   /** Con el lector de pantalla, hasta cuándo se supone que lee lo último que se escribió. */
   private leeHasta = 0;
@@ -514,9 +519,17 @@ export class Narrador {
       mensaje.saleDesde = performance.now() + alLlegarSuTurno();
     }
     const espera = mensaje.saleDesde - performance.now();
-    if (this.modo !== 'voz') this.anunciar(mensaje, Math.max(espera, RETARDO_REGION_MS));
+    if (this.modo !== 'voz') this.anunciarCuandoSePueda(mensaje, espera);
     else if (espera <= 0) this.decir(mensaje);
     else this.temporizador = window.setTimeout(() => this.decir(mensaje), espera);
+  }
+
+  private anunciarCuandoSePueda(mensaje: Mensaje, espera: number): void {
+    const ocupada = mensaje.dejaTomarLoEscrito ? this.regionLibreDesde - performance.now() : 0;
+    const anunciar = () =>
+      this.anunciar(mensaje, Math.max(espera - Math.max(ocupada, 0), RETARDO_REGION_MS));
+    if (ocupada <= 0) anunciar();
+    else this.temporizador = window.setTimeout(anunciar, ocupada);
   }
 
   private anunciar(mensaje: Mensaje, espera: number): void {
