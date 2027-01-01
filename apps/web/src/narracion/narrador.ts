@@ -550,7 +550,8 @@ export class Narrador {
         publicar(mensaje);
         resolver(mensaje, false);
         this.avisarFalla(motivo);
-        this.seguir();
+        // Si uno de esos avisos ya narró otro mensaje, ese ocupa su lugar y es el que sigue.
+        if (this.actual === mensaje) this.seguir();
       },
     });
   }

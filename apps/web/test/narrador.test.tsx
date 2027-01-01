@@ -418,6 +418,35 @@ describe('RF-18: la voz falla', () => {
     expect(dichas).toEqual(['Correcto.', 'Escriba la be.']);
   });
 
+  it.each(['alPublicar', 'alResolver'] as const)(
+    'lo que se narra desde `%s` al fallar la voz ocupa su lugar: una consigna lo espera',
+    (aviso) => {
+      const { narrador, dichas, fallar, empezar, terminar } = montar('voz');
+      narrador.narrar('Una.', { [aviso]: () => narrador.narrar('Correcto.', RESULTADO) });
+      narrador.narrar('La sesión va a vencer.', { prioridad: 'aviso' });
+      fallar();
+      empezar();
+      narrador.narrar('Escriba la be.');
+      expect(dichas).toEqual(['Una.', 'Correcto.']);
+      terminar();
+      expect(dichas).toEqual(['Una.', 'Correcto.', 'Escriba la be.']);
+    },
+  );
+
+  it('lo menos urgente que se narra al fallar la voz sale una vez, después de lo que esperaba', () => {
+    const { narrador, dichas, fallar, terminar } = montar('voz');
+    const aviso = { prioridad: 'aviso' } as const;
+    narrador.narrar('Correcto.', {
+      ...RESULTADO,
+      alPublicar: () => narrador.narrar('La sesión va a vencer.', aviso),
+    });
+    narrador.narrar('Escriba la be.');
+    fallar();
+    terminar();
+    terminar();
+    expect(dichas).toEqual(['Correcto.', 'Escriba la be.', 'La sesión va a vencer.']);
+  });
+
   it('si vuelve a sonar, el aviso se quita; una falla posterior se avisa de nuevo', () => {
     const { narrador, region, escrito, fallar, empezar } = montar('voz');
     narrador.narrar('Una.');
