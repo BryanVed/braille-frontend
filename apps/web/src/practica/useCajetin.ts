@@ -25,7 +25,6 @@ import {
   TERMINO_LA_PRUEBA,
   decirDelCajetin,
   parteDe,
-  unir,
   volvioAlCajetin,
 } from '../narracion/guion-cajetin';
 import type { Narrador } from '../narracion/narrador';
@@ -250,9 +249,10 @@ export function useCajetin({
         }
         if (frase !== '') narrador.narrar(frase, { prioridad: 'resultado' });
         if (dice.some(({ tipo }) => tipo === 'noBajo')) fallarEnSilencio({ insiste: true });
-        const cambio = unir(
-          ...dice.filter(({ tipo }) => tipo === 'orientacion').map(decirDelCajetin),
-        );
+        const cambio = decirDelCajetin(
+          dice.filter(({ tipo }) => tipo === 'orientacion'),
+          paso.estado.celda.estado,
+        ).texto;
         if (instruye && anunciado === null) decirPendiente(cambio);
         else {
           // Si falta la instrucción, sale después y aparte: no corta la explicación (caso 462), y que esta empiece
@@ -268,7 +268,7 @@ export function useCajetin({
 
       /** Responde a algo que no hace nada aquí. Se dice una vez; si falta la instrucción, sale después. */
       const responder = (respuesta: MensajeCajetin) =>
-        narrador.narrar(decirDelCajetin(respuesta), {
+        narrador.narrar(decirDelCajetin([respuesta], 'confirmada').texto, {
           prioridad: porPublicar() ? 'resultado' : 'consigna',
         });
 

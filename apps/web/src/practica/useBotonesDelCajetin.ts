@@ -81,7 +81,7 @@ export function useBotonesDelCajetin({
         narrador.decirPuntos(enPuntos(nuevosBotones), { sueltos: true });
       }
       aplicar(paso);
-      if (roce) narrador.narrar(decirDelCajetin(roce));
+      if (roce) narrador.narrar(decirDelCajetin([roce], antes.celda.estado).texto);
     },
     [aplicar, narrador, porPublicar, sonidos],
   );

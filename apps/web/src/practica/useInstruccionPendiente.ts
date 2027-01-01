@@ -69,10 +69,10 @@ export function useInstruccionPendiente({
       if (pendiente === null || !actual?.esActual || interrumpidoRef.current) return;
       const dice = instruccionDelPaso(actual.estado);
       if (dice.length === 0) return; // sale cuando la celda se resuelva
-      const texto = unir(primero, pendiente.antes, ...dice.map(decirDelCajetin));
+      const armado = decirDelCajetin(dice, actual.estado.celda.estado);
+      const { daLaRespuesta, sobreLaCelda } = armado;
+      const texto = unir(primero, pendiente.antes, armado.texto);
       const presenta = dice.some(({ tipo }) => tipo === 'presentar');
-      const invita =
-        presenta || dice.some(({ tipo }) => tipo === 'preguntar' || tipo === 'describir');
       const sonido = dice.find((mensaje) => mensaje.tipo === 'sonido');
       const intento = (pendiente.intento += 1);
       const esEsta = () => pendienteRef.current === pendiente && pendiente.intento === intento;
@@ -84,7 +84,8 @@ export function useInstruccionPendiente({
           decirPendiente();
         }, 0);
       narrador.narrar(texto, {
-        sobreLaCelda: invita,
+        sobreLaCelda,
+        daLaRespuesta,
         ...(sonido &&
           !pendiente.tonoSono && {
             // El tono suena justo antes de su texto. La espera da tiempo a reemplazarlo si no sonó: no se habla
