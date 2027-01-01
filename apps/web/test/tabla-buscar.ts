@@ -392,8 +392,6 @@ async function cruzarAlBuscar(
   expect(audio.sonidos).toEqual(sonidosAntes);
   const ordenesAntes = ordenes(falso).length;
   const frasesAntes = linea.length;
-  /** Lo que la voz ya tenía por decir: puede empezar antes de irse, y después se dice entero. */
-  const porEmpezar = conVoz && !oida ? sintesis.sonando : '';
 
   await evento.hacer(cruce);
   await pasar(100);
@@ -466,9 +464,8 @@ async function cruzarAlBuscar(
   const veces = (frase: string) => cola.join(' ').split(frase).length - 1;
   for (const frase of new Set(linea)) {
     const debidas = veces(frase) + (linea.slice(0, frasesAntes).includes(frase) ? 1 : 0);
-    const deSobra = frase === porEmpezar ? 1 : 0;
     const otras = linea.filter((otra) => otra === frase).length;
-    expect(otras, `«${frase}» en ${dicho}`).toBeLessThanOrEqual(Math.max(1, debidas + deSobra));
+    expect(otras, `«${frase}» en ${dicho}`).toBeLessThanOrEqual(Math.max(1, debidas));
   }
 
   // 4. Nunca se repite el tono de una respuesta (caso 412).
