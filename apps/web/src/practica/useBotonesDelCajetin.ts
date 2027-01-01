@@ -33,6 +33,9 @@ interface PartesDeLosBotones {
    * puntos no cuentan.
    */
   porPublicar: () => { protege: boolean } | null;
+  /** Se calló todo con algo por oír: los botones de puntos tampoco cuentan, y lo primero que se pulse lo pide. */
+  faltaLoCallado: () => boolean;
+  retomarLoCallado: () => boolean;
 }
 
 /** Tras un error, lo mínimo que tarda en valer el siguiente botón, aunque el texto ya haya salido (caso 356). */
@@ -63,6 +66,8 @@ export function useBotonesDelCajetin({
   guardar,
   aplicar,
   porPublicar,
+  faltaLoCallado,
+  retomarLoCallado,
 }: PartesDeLosBotones) {
   const { manejarPulsadores: pulsadoresDeLasLetras, manejarAcorde: acordeDeLasLetras } = botones;
 
@@ -80,8 +85,20 @@ export function useBotonesDelCajetin({
   const estaProtegido = useCallback(
     (estado: EstadoCajetin) =>
       parteDe(estado) === 'buscar' &&
-      (performance.now() < protegidoHastaRef.current || porPublicar()?.protege === true),
-    [porPublicar],
+      (performance.now() < protegidoHastaRef.current ||
+        porPublicar()?.protege === true ||
+        faltaLoCallado()),
+    [faltaLoCallado, porPublicar],
+  );
+
+  /** Empezó a pulsar, sin que cuente, con algo que se calló: se dice ahora, y lo siguiente ya cuenta (caso 421). */
+  const pedirLoCallado = useCallback(
+    (antes: EstadoCajetin, entrada: EntradaDePuntos) => {
+      const { grupos, menu, enPausa } = antes;
+      if (parteDe(antes) !== 'buscar' || menu !== null || enPausa) return;
+      if (grupos[entrada] === 'suelto') retomarLoCallado();
+    },
+    [retomarLoCallado],
   );
 
   /**
@@ -126,8 +143,9 @@ export function useBotonesDelCajetin({
       }
       responder(antes, paso, 'botones', enPuntos(pulsados).nuevos);
       if (roce) narrador.narrar(decirDelCajetin([roce], antes.celda.estado).texto);
+      if (nuevosBotones !== 0) pedirLoCallado(antes, 'botones');
     },
-    [narrador, porPublicar, responder, sonidos],
+    [narrador, pedirLoCallado, porPublicar, responder, sonidos],
   );
 
   const manejarPulsadores = useCallback(
@@ -175,10 +193,14 @@ export function useBotonesDelCajetin({
       const { estado } = cajetinRef.current!;
       const protegido = interrumpidoRef.current || estaProtegido(estado);
       const paso = presionarPuntos(estado, 'teclado', enCurso, protegido);
-      if (enCurso.acorde === 0) guardar(paso.estado, true);
-      else responder(estado, paso, 'teclado', nuevas);
+      if (enCurso.acorde === 0) {
+        guardar(paso.estado, true);
+        return;
+      }
+      responder(estado, paso, 'teclado', nuevas);
+      pedirLoCallado(estado, 'teclado');
     },
-    [cajetinRef, estaProtegido, guardar, interrumpidoRef, responder],
+    [cajetinRef, estaProtegido, guardar, interrumpidoRef, pedirLoCallado, responder],
   );
 
   /** Soltó todas las teclas. Si no se vio empezar, se presionaron antes de que volviera el dispositivo. */

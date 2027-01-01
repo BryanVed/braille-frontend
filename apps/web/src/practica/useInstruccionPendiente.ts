@@ -267,13 +267,30 @@ export function useInstruccionPendiente({
       pendiente.seOyeElResultado = false;
       pendiente.tonoSono = false;
       pendiente.publicado = false;
+      pendiente.texto = null;
     }
     return true;
   }, [cajetinRef, enCurso, interrumpidoRef, narrador]);
 
   /**
+   * Se calló todo con algo por oír, y nadie lo va a decir si no se pide. Nada de lo que se haga entonces cuenta
+   * ni elige: lo que pide es oírlo (caso 421).
+   */
+  const faltaLoCallado = useCallback(
+    () => pendienteRef.current !== null && enCurso() === null,
+    [enCurso],
+  );
+
+  /** Dice lo que se calló. Devuelve false si no había nada. */
+  const retomarLoCallado = useCallback((): boolean => {
+    if (!faltaLoCallado() || !renovarPendiente()) return false;
+    decirPendiente();
+    return true;
+  }, [decirPendiente, faltaLoCallado, renovarPendiente]);
+
+  /**
    * Pidió algo que repite el paso o que sigue en él. Si la celda todavía se mueve, no hay nada que decir, y sin
-   * esto el `ack` llegaría callado y el paso se podría saltar (caso 421).
+   * esto el `ack` llegaría callado y el paso se podría saltar (caso 421). Después va `decirLoRenovado`.
    */
   const pedirConLaCeldaEnCamino = useCallback(
     (estado: EstadoCajetin) => {
@@ -281,6 +298,11 @@ export function useInstruccionPendiente({
     },
     [renovarPendiente],
   );
+
+  /** Lo que se renovó y el paso no dijo sale ahora: el resultado de un error no espera a la celda. */
+  const decirLoRenovado = useCallback(() => {
+    if (enCurso()?.texto === null) decirPendiente();
+  }, [decirPendiente, enCurso]);
 
   /**
    * Falta decir la instrucción del paso, ya guardado. Reemplaza a la anterior: conserva lo que le faltaba, y su
@@ -321,11 +343,8 @@ export function useInstruccionPendiente({
         seOyeElResultado: false,
         trasElResultado: anunciado?.trasElResultado === true,
         prioridad: 'consigna',
-        // Con el resultado que se hereda va también si traía una oferta: no se elige antes de oírla (caso 421).
-        retiene:
-          cambiaElPaso ||
-          anunciado?.retiene === true ||
-          (resultado === null && porDecir !== null && anterior?.retiene === true),
+        // Se hereda aunque se callara todo: no se elige una opción antes de oírla (caso 421).
+        retiene: cambiaElPaso || anterior?.retiene === true,
         tonoSono: false,
         silencios: narrador.silencios,
         intento: 0,
@@ -396,7 +415,10 @@ export function useInstruccionPendiente({
     enCurso,
     porPublicar,
     renovarPendiente,
+    faltaLoCallado,
+    retomarLoCallado,
     pedirConLaCeldaEnCamino,
+    decirLoRenovado,
     pedirInstruccion,
     anotarQueNoBajo,
     saldraTrasElResultado,

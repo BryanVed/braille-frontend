@@ -208,7 +208,10 @@ export function useCajetin({
     enCurso,
     porPublicar,
     renovarPendiente,
+    faltaLoCallado,
+    retomarLoCallado,
     pedirConLaCeldaEnCamino,
+    decirLoRenovado,
     pedirInstruccion,
     anotarQueNoBajo,
     saldraTrasElResultado,
@@ -402,10 +405,11 @@ export function useCajetin({
       const actual = cajetinRef.current;
       if (!actual?.esActual || interrumpidoRef.current) return; // lo explica el aviso de conexión
       const { momento, menu, enPausa } = actual.estado;
+      const deja = (accion === 'siguiente' || accion === 'confirmar') && menu === null && !enPausa;
+      if (deja && retomarLoCallado()) return;
       pedirConLaCeldaEnCamino(actual.estado);
-      const deja = accion === 'siguiente' || accion === 'confirmar';
       // Todavía no se sabe qué hay que hacer: no se salta ni se dice que no hay más (caso 421).
-      if (deja && porPublicar()?.retiene === true && menu === null && !enPausa) return;
+      if (deja && porPublicar()?.retiene === true) return;
       // Si el tono no sonó, Confirmar sigue desde ahí y Repetir lo intenta otra vez.
       const alDia = momento.tipo !== 'sonido' || accion === 'repetir';
       const paso = accionarEnElCajetin(
@@ -415,8 +419,18 @@ export function useCajetin({
       if (!sigueEnLaPrueba(paso.estado)) narrador.olvidarPuntos();
       const eligio = accion === 'confirmar' && abreUnaRespuesta(actual.estado);
       aplicar(paso, { loPidio: true, eligio });
+      decirLoRenovado();
     },
-    [aplicar, conLosSonidosAlDia, interrumpidoRef, narrador, pedirConLaCeldaEnCamino, porPublicar],
+    [
+      aplicar,
+      conLosSonidosAlDia,
+      decirLoRenovado,
+      interrumpidoRef,
+      narrador,
+      pedirConLaCeldaEnCamino,
+      porPublicar,
+      retomarLoCallado,
+    ],
   );
 
   const {
@@ -437,6 +451,8 @@ export function useCajetin({
     guardar,
     aplicar,
     porPublicar,
+    faltaLoCallado,
+    retomarLoCallado,
   });
 
   /** Eligió el módulo 0 en la lista (casos 316 y 317). */
@@ -447,6 +463,7 @@ export function useCajetin({
     if (estadoAlDia && actual.esActual && !estadoAlDia.enPausa) {
       pedirConLaCeldaEnCamino(estadoAlDia);
       aplicar(volverAlCajetin(estadoAlDia), { loPidio: true });
+      decirLoRenovado();
       return;
     }
     // Nada de lo que se hacía con las letras sigue: ni un pedido, ni la comparación, ni lo marcado.
@@ -486,6 +503,7 @@ export function useCajetin({
     comparacionRef,
     conLosSonidosAlDia,
     conSonidosRef,
+    decirLoRenovado,
     descartarMarcados,
     interrumpidoRef,
     lectorRef,
@@ -637,9 +655,10 @@ export function useCajetin({
       }
       pedirConLaCeldaEnCamino(paso.estado);
       aplicar(paso);
+      decirLoRenovado();
       return true;
     },
-    [aplicar, guardar, interrumpidoRef, pedirConLaCeldaEnCamino],
+    [aplicar, decirLoRenovado, guardar, interrumpidoRef, pedirConLaCeldaEnCamino],
   );
   /**
    * Cambió si se pueden oír los sonidos. Si se presentaba uno, la instrucción ya no es la misma y se dice otra
