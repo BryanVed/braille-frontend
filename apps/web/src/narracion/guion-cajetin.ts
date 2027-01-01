@@ -69,7 +69,7 @@ const PRUEBA =
   'Pulse un botón de puntos y oirá su número. Es solo una prueba. Para terminar, pulse Confirmar.';
 const PAUSA =
   'Módulo 0 en pausa. Elija un módulo de la lista: se recorre con Tabulador y se elige con Enter.';
-export const TERMINO_LA_PRUEBA = 'Terminó la prueba.';
+const TERMINO_LA_PRUEBA = 'Terminó la prueba.';
 
 const PASAR_A_LOS_BOTONES = 'Para probar los botones, pulse Confirmar.';
 

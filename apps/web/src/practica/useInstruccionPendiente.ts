@@ -50,6 +50,8 @@ interface Pendiente {
   protege: boolean;
   /** La voz dice el resultado, y la instrucción que falta no lo debe cortar: espera a que termine. */
   seOyeElResultado: boolean;
+  /** El resultado salió solo, sin decir qué hacer: con el lector, lo que sigue no lo borra antes de que lo tome. */
+  trasElResultado: boolean;
   /** La de lo que se narró la última vez: qué espera a qué. */
   prioridad: OpcionesMensaje['prioridad'];
   /** El paso cambió: hasta que se publique, Siguiente y Confirmar no lo dejan atrás (caso 421). */
@@ -162,6 +164,7 @@ export function useInstruccionPendiente({
         prioridad: pendiente.prioridad,
         // El nombre del control no corta un aviso, porque lo que sigue espera a que se oiga (P62), ni un resultado.
         elNombreLoEspera: pendiente.espera || resultado !== null,
+        dejaTomarLoEscrito: pendiente.trasElResultado,
         ...(sonido &&
           !pendiente.tonoSono && {
             // El tono suena justo antes de su texto. La espera da tiempo a reemplazarlo si no sonó: no se habla
@@ -188,6 +191,7 @@ export function useInstruccionPendiente({
           pendiente.resultado = null;
           if (faltaraLaInstruccion) {
             pendiente.texto = null;
+            pendiente.trasElResultado = true;
             // Como `resultado`, el narrador ya lo deja terminar. Si no, la instrucción lo cortaría con la voz.
             pendiente.seOyeElResultado = narrador.usaVoz && pendiente.prioridad !== 'resultado';
             pendiente.prioridad = 'consigna';
@@ -305,6 +309,7 @@ export function useInstruccionPendiente({
         reciente,
         protege: resultado !== null || mueve || loDiraLaCelda || anunciado?.protege === true,
         seOyeElResultado: false,
+        trasElResultado: anunciado?.trasElResultado === true,
         prioridad: 'consigna',
         retiene: cambiaElPaso || anunciado?.retiene === true,
         tonoSono: false,

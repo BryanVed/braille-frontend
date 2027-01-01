@@ -364,6 +364,40 @@ describe('RF-44, casos 356, 389 y 462: un error que todavía no se publica', () 
     expect(audio.sonidos).toEqual(['clic', 'otra vez', 'clic', 'acierto']);
   });
 
+  it.each(['Repetir', 'Siguiente', 'Confirmar'])(
+    '356: %s, y cuando ya se dijo todo los botones cuentan otra vez',
+    async (nombre) => {
+      const { falso, anuncios, audio } = await enElPrimerPunto();
+      await pulsar(falso, 5);
+      usarEnseguida(boton(nombre));
+      await pasar(1_500);
+      expect(anuncios.join(' ')).toContain('Marcó el punto cinco. No es ese.');
+      await pulsar(falso, 2);
+      await pasar(500);
+      expect(anuncios.at(-1)).toBe(t11(2));
+      expect(audio.sonidos).toEqual(['clic', 'otra vez', 'clic', 'acierto']);
+    },
+  );
+
+  it.each([
+    ['baja', confirmar, t.T10B_CORTO],
+    ['falla', fallar, t.NO_RESPONDIO],
+  ] as const)(
+    '356 y 408: la celda %s apenas se publica el resultado: no lo borra antes de que el lector lo tome',
+    async (_, resolverla, sigue) => {
+      const { falso, anuncios } = await enElPrimerPunto();
+      cambiarOpciones(falso, SIN_CONFIRMAR);
+      await pulsar(falso, 5);
+      usarEnseguida(boton('Repetir'));
+      await vi.waitFor(() => expect(anuncios).toEqual([SIN_INVITAR]), { ...ESPERA, interval: 5 });
+      await resolverla(falso);
+      await pasar(350);
+      expect(t.region()).toBe(SIN_INVITAR);
+      await pasar(400);
+      expect(anuncios).toEqual([SIN_INVITAR, sigue]);
+    },
+  );
+
   it('365: Repetir y falla la celda: el resultado, y que no respondió', async () => {
     const { falso, anuncios } = await enElPrimerPunto();
     cambiarOpciones(falso, SIN_CONFIRMAR);
