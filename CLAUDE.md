@@ -155,7 +155,9 @@ Los paquetes exportan su `src/index.ts` directamente (sin paso de compilación).
   (`protege`); Siguiente y Confirmar miran `retiene`. El resultado que falta pasa al registro que lo reemplaza. Si
   sale solo, lo que lo sigue lleva `dejaTomarLoEscrito`: con el lector no lo borra de la región antes de 500 ms. Con la
   celda en movimiento no se habla de «el que está levantado». Antes del segundo error, ni la voz ni la pantalla dicen
-  cuál es el punto.
+  cuál es el punto. Subir la celda lleva `sigueVigente`: lo que no se alcanzó a enviar se descarta si después se
+  ordenó otra cosa. El lector de teclas se crea una sola vez: lo que llama va en una referencia. Al volver el
+  dispositivo se descarta lo que tuviera presionado.
 - **Sin red en el ciclo de práctica:** respuesta → evaluación → retroalimentación ocurre en el
   navegador. El backend solo recibirá el progreso ya registrado.
 - **Sin dispositivo no hay práctica (ADR-0012, RF-34):** Lectura y Escritura solo existen con el
