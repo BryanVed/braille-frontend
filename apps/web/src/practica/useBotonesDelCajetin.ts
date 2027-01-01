@@ -7,6 +7,7 @@ import {
   type EntradaDePuntos,
   type EstadoCajetin,
   type Mascara,
+  type MensajeCajetin,
   type PasoCajetin,
 } from '@braille/core';
 import { SIN_ACORDE, type AcordeEnCurso } from '@braille/device';
@@ -41,6 +42,15 @@ interface PartesDeLosBotones {
 /** Tras un error, lo mínimo que tarda en valer el siguiente botón, aunque el texto ya haya salido (caso 356). */
 const PROTECCION_MS = 400;
 
+const esUnError = ({ tipo }: MensajeCajetin) =>
+  tipo === 'errorAlBuscar' || tipo === 'errorAlDictar';
+const esUnAcierto = ({ tipo }: MensajeCajetin) =>
+  tipo === 'aciertoAlBuscar' || tipo === 'aciertoAlDictar';
+
+/** Desde que empieza a buscar, los botones de puntos responden o hacen seguir el ejercicio. */
+const enLosEjercicios = (estado: EstadoCajetin) =>
+  !['conocer', 'botones'].includes(parteDe(estado));
+
 /** Lo que va de la respuesta que se está dando con esa entrada, en puntos. */
 function respuestaEnCurso({ grupos }: EstadoCajetin, entrada: EntradaDePuntos): Mascara {
   const grupo = grupos[entrada];
@@ -53,8 +63,8 @@ export const sigueEnLaPrueba = ({ momento, menu, enPausa }: EstadoCajetin) =>
 
 /**
  * Los botones de puntos en el módulo 0 (RF-44): convierte cada `press` y cada `chord` en un paso, y decide si
- * suena el clic, si se dice el número y si fue un roce. Con otro módulo los entrega también a las letras. Al buscar
- * atiende también el teclado de seis teclas.
+ * suena el clic, si se dice el número y si fue un roce. Con otro módulo los entrega también a las letras. En los
+ * ejercicios atiende también el teclado de seis teclas.
  */
 export function useBotonesDelCajetin({
   narrador,
@@ -81,10 +91,10 @@ export function useBotonesDelCajetin({
   /** Hasta cuándo no cuenta lo que se pulse, tras un error. */
   const protegidoHastaRef = useRef(0);
 
-  /** Al buscar, todavía no se sabe qué pasó o qué hay que hacer: lo que se empiece a pulsar no cuenta. */
+  /** En un ejercicio, todavía no se sabe qué pasó o qué hay que hacer: lo que se empiece a pulsar no cuenta. */
   const estaProtegido = useCallback(
     (estado: EstadoCajetin) =>
-      parteDe(estado) === 'buscar' &&
+      enLosEjercicios(estado) &&
       (performance.now() < protegidoHastaRef.current ||
         porPublicar()?.protege === true ||
         faltaLoCallado()),
@@ -95,14 +105,14 @@ export function useBotonesDelCajetin({
   const pedirLoCallado = useCallback(
     (antes: EstadoCajetin, entrada: EntradaDePuntos) => {
       const { grupos, menu, enPausa } = antes;
-      if (parteDe(antes) !== 'buscar' || menu !== null || enPausa) return;
+      if (!enLosEjercicios(antes) || menu !== null || enPausa) return;
       if (grupos[entrada] === 'suelto') retomarLoCallado();
     },
     [retomarLoCallado],
   );
 
   /**
-   * Cumple el paso que dio lo pulsado al buscar: el clic de cada punto nuevo de la respuesta y, si con esto se
+   * Cumple el paso que dio lo pulsado en un ejercicio: el clic de cada punto nuevo de la respuesta y, si con esto se
    * respondió, su tono. `pulsados`, en puntos: los que se acaban de presionar.
    */
   const responder = useCallback(
@@ -110,9 +120,12 @@ export function useBotonesDelCajetin({
       const nuevos =
         pulsados & respuestaEnCurso(paso.estado, entrada) & ~respuestaEnCurso(antes, entrada);
       sonidos.clic({ nuevos, repetidos: 0 });
-      const fallo = paso.dice.some(({ tipo }) => tipo === 'errorAlBuscar');
-      if (fallo) protegidoHastaRef.current = performance.now() + PROTECCION_MS;
-      if (fallo || paso.dice.some(({ tipo }) => tipo === 'aciertoAlBuscar')) {
+      const fallo = paso.dice.some(esUnError);
+      // En el dictado no hace falta: los botones esperan a que se invite a comparar (caso 371).
+      if (fallo && paso.estado.momento.tipo === 'buscar') {
+        protegidoHastaRef.current = performance.now() + PROTECCION_MS;
+      }
+      if (fallo || paso.dice.some(esUnAcierto)) {
         aplicar(paso, { respondio: { sono: sonidos.tono(fallo ? 'otra vez' : 'acierto') } });
       } else aplicar(paso);
     },

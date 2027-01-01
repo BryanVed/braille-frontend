@@ -30,7 +30,7 @@ interface PartesDeLaInstruccion {
 
 /**
  * La instrucción del paso, mientras no llegue a la persona o, si es un aviso con espera, mientras no se termine de
- * oír. No guarda qué decir, salvo el resultado de un error, que el estado no tiene: se arma al decirla, con el estado
+ * oír. No guarda qué decir, salvo cómo le fue, que el estado no tiene: se arma al decirla, con el estado
  * de ese momento. Las confirmaciones van aparte y no se vuelven a pedir: vale la última.
  *
  * Solo se va de cuatro formas: se cumplió, otra la reemplaza, se olvida (`olvidarPendiente`), o se calló todo. En
@@ -42,7 +42,7 @@ interface Pendiente {
    * las opciones dice solo la opción (caso 461). Después, o si es null, sale del estado.
    */
   dice: readonly MensajeCajetin[] | null;
-  /** El error que todavía no llega a la persona: va delante, en el mismo mensaje. */
+  /** Cómo le fue, si todavía no llega a la persona: va delante, en el mismo mensaje. */
   resultado: MensajeCajetin | null;
   /** Lo acaba de responder: sale enseguida, después de su tono. Solo vale la primera vez que se dice. */
   reciente: Reciente | null;
@@ -84,7 +84,7 @@ interface PedidoDeInstruccion {
   cambiaElPaso: boolean;
   /** Lo que el paso dice que hay que hacer. Vacío: sale del estado. */
   dice?: readonly MensajeCajetin[];
-  /** Respondió mal: qué marcó y, si ya se dice, cuál era. */
+  /** Cómo le fue, cuando el estado no lo conserva: el error al buscar, y todo lo del dictado. */
   resultado?: MensajeCajetin | null;
   /** El paso sale de una respuesta. */
   reciente?: Reciente | null;
@@ -92,6 +92,8 @@ interface PedidoDeInstruccion {
   espera?: boolean;
   /** El paso mueve la celda: lo que se iba a decir de cómo quedó ya no importa. */
   mueve?: boolean;
+  /** Dice que se puede pulsar un botón de puntos: si el paso es nuevo, antes de publicarse no cuenta (caso 466). */
+  abreLosBotones?: boolean;
   /** Dirá que la celda no respondió, y todavía no se sabe: hasta entonces los botones no cuentan (caso 461). */
   sinSaberQueFallo?: boolean;
   /** La persona usó un control: lo que la voz diga del paso anterior se corta. */
@@ -164,8 +166,10 @@ export function useInstruccionPendiente({
         ...marcas,
         ...reciente,
         prioridad: pendiente.prioridad,
-        // El nombre del control no corta un aviso, porque lo que sigue espera a que se oiga (P62), ni un resultado.
-        elNombreLoEspera: pendiente.espera || resultado !== null,
+        // El nombre del control no corta un aviso, porque lo que sigue espera a que se oiga (P62), ni un resultado,
+        // ni que la celda no bajó, con su consigna (caso 428).
+        elNombreLoEspera:
+          pendiente.espera || resultado !== null || dice.some(({ tipo }) => tipo === 'noBajo'),
         dejaTomarLoEscrito: pendiente.trasElResultado,
         ...(sonido &&
           !pendiente.tonoSono && {
@@ -306,12 +310,13 @@ export function useInstruccionPendiente({
 
   /**
    * Falta decir la instrucción del paso, ya guardado. Reemplaza a la anterior: conserva lo que le faltaba, y su
-   * mensaje se retira, para que no se diga dos veces. El resultado de un error se conserva aunque se callara todo,
-   * pero solo mientras se busque ese punto.
+   * mensaje se retira, para que no se diga dos veces. Cómo le fue se conserva aunque se callara todo, pero solo
+   * mientras se siga en ese ejercicio.
    */
   const pedirInstruccion = useCallback(
     ({
       cambiaElPaso,
+      abreLosBotones = false,
       dice = [],
       resultado = null,
       reciente = null,
@@ -325,10 +330,12 @@ export function useInstruccionPendiente({
       const faltaQueNoBajo = enCurso()?.noBajo === true;
       const { estado } = cajetinRef.current!;
       const { momento, enPausa } = estado;
-      const loBusca = momento.tipo === 'buscar' && momento.fase !== 'aviso' && !enPausa;
+      const valeElDeAntes =
+        !enPausa &&
+        (momento.tipo === 'dictado' || (momento.tipo === 'buscar' && momento.fase !== 'aviso'));
       const loDiraLaCelda = instruccionDelPaso(estado).length === 0;
       // Puede ser el de antes de que se callara todo: también falta, aunque nadie lo esté anunciando.
-      const porDecir = resultado ?? (loBusca ? (anterior?.resultado ?? null) : null);
+      const porDecir = resultado ?? (valeElDeAntes ? (anterior?.resultado ?? null) : null);
       const faltaba = anunciado !== null || porDecir !== null;
       pendienteRef.current = {
         dice: dice.length === 0 || faltaba ? null : dice,
@@ -338,6 +345,7 @@ export function useInstruccionPendiente({
           porDecir !== null ||
           mueve ||
           loDiraLaCelda ||
+          (abreLosBotones && cambiaElPaso) ||
           sinSaberQueFallo ||
           anunciado?.protege === true,
         seOyeElResultado: false,

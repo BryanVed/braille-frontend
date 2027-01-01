@@ -194,7 +194,7 @@ describe('RF-44, casos 398, 403, 411, 446 y 457: teclas presionadas mientras vue
     expect(audio.sonidos).toEqual([]);
     tecla('keyDown', 'd');
     await pasar(450);
-    expect(anuncios).toEqual([t.T1]);
+    expect(anuncios).toEqual([t.T18]);
   });
 
   it('411 y 457: en el descanso, una tecla sostenida desde antes del reinicio también es del grupo', async () => {
@@ -217,7 +217,7 @@ describe('RF-44, casos 398, 403, 411, 446 y 457: teclas presionadas mientras vue
     expect(audio.sonidos).toEqual([]);
     tecla('keyDown', 's');
     await pasar(450);
-    expect(anuncios).toEqual([t.T1]);
+    expect(anuncios).toEqual([t.T18]);
   });
 
   it('411: al buscar, con una sola tecla sostenida desde antes, otra no responde hasta soltarlas', async () => {

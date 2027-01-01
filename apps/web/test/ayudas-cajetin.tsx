@@ -4,8 +4,8 @@ import { act, fireEvent, screen, within } from '@testing-library/react';
 import { vi } from 'vitest';
 import type { FirmwareFalso } from '@braille/device/pruebas';
 import { AudioFalso, instalarAudio } from './audio-falso';
-import { registrarCadaAnuncio, type Usuario } from './ayudas';
-import { pasar, pulsar } from './ayudas-escritura';
+import { adelantar, registrarCadaAnuncio, type Usuario } from './ayudas';
+import { cambiarOpciones, ordenes, pasar, pulsar } from './ayudas-escritura';
 import { boton, montar } from './ayudas-modulo';
 import { SintesisFalsa, instalarSintesis } from './sintesis-falsa';
 
@@ -98,6 +98,22 @@ export const T15_UNO =
   'Ahora, otra vez el punto que costó. Toque la celda y pulse el botón de ese punto.';
 export const T41 =
   'Terminó de buscar. Si quiere, descanse las manos. Para seguir, pulse cualquier botón de puntos o Confirmar.';
+/** T18 y T19: la explicación del dictado, en pizarra y en directa. */
+export const T18 =
+  'Ahora oirá un punto y pulsará su botón. Recuerde: los botones del dispositivo van en espejo.';
+export const T19 = 'Ahora oirá un punto y pulsará su botón.';
+/** T23: la consigna del dictado. */
+export const t23 = (punto: number) => `Marque el punto ${PUNTO_ES[punto]}.`;
+/** T20: acertó, y sigue otro punto. */
+export const t20 = (punto: number, siguiente: number) =>
+  `${correcto(punto)} Ahora marque el punto ${PUNTO_ES[siguiente]}.`;
+/** Con lo que empieza el último acierto de una vuelta. */
+export const correcto = (punto: number) => `Correcto, es el punto ${PUNTO_ES[punto]}.`;
+/** T21: el error en el dictado, con un botón. */
+export const t21 = (marcado: number, pedido: number) =>
+  `Marcó el punto ${PUNTO_ES[marcado]}. El que buscamos es el ${PUNTO_ES[pedido]}.`;
+/** Casos 369 y 374: va delante de la consigna, en el mismo mensaje. */
+export const PUEDE_RESPONDER = `${NO_BAJO} Puede responder igual.`;
 export const ENTRADA_AL_1 = 'Módulo 1, Serie 1: de la a a la jota. Faltan 10 letras por presentar.';
 
 export type AccionDeLaPagina = 'Repetir' | 'Siguiente' | 'Confirmar' | 'Menú';
@@ -256,3 +272,64 @@ export async function enElDescanso(...[opciones, extra]: [Montar?, Extra?]) {
 
 export const area = () => screen.getByRole('application');
 export const region = () => screen.getByRole('status').textContent;
+
+/** Con el azar fijo, el dictado sale en este orden: ver `conElOrdenFijo`. */
+export const ORDEN_DEL_DICTADO = [3, 4, 5, 6, 1, 2];
+
+/** Acierta esos puntos al buscar, o los seis, y deja pasar cada aviso. De salto en salto: no mira nada. */
+export async function buscar(falso: FirmwareFalso, puntos = [2, 3, 4, 5, 6, 1]) {
+  for (const punto of puntos) {
+    await pulsar(falso, punto);
+    await pasarDeUnaVez(700, loQueTardaEnLeerse(t11(punto)) + 300);
+  }
+  await pasarDeUnaVez(300);
+}
+
+/** En el descanso, con la bajada de la celda todavía sin confirmar. Con la voz, las frases las termina la prueba. */
+export async function conLaCeldaBajando(conVoz = false) {
+  const todo = conVoz
+    ? await enElPrimerPuntoConVoz()
+    : { ...(await enElPrimerPunto()), sintesis: new SintesisFalsa() };
+  const { falso, sintesis } = todo;
+  sintesis.terminaSola = true;
+  if (sintesis.sonando) sintesis.terminar();
+  await buscar(falso, [2, 3, 4, 5, 6]);
+  cambiarOpciones(falso, { responderAck: false });
+  falso.recibidos.length = 0;
+  await pulsar(falso, 1);
+  // La orden se da sola al leerse el acierto, y solo espera 3 s su respuesta: se para apenas sale.
+  for (let i = 0; i < 100 && ordenes(falso).length === 0; i += 1) await adelantar(100);
+  await pasarDeUnaVez(300);
+  sintesis.terminaSola = false;
+  sintesis.dichas.length = 0;
+  todo.anuncios.length = 0;
+  todo.audio.notas.length = 0;
+  return todo;
+}
+
+/** Con el lector, recién dictado el primer punto, que es el 3. */
+export async function enElDictado(...[opciones, extra]: [Montar?, Extra?]) {
+  const todo = await enElPrimerPunto(opciones, extra);
+  await buscar(todo.falso);
+  await pulsar(todo.falso, 2); // termina el descanso
+  await pasarDeUnaVez(300, loQueTardaEnLeerse(T18) + 300, 300);
+  return empezarAContar(todo);
+}
+
+/** Lo mismo con la voz del sitio. */
+export async function enElDictadoConVoz(...[opciones, extra]: [Montar?, Extra?]) {
+  const todo = await enElPrimerPuntoConVoz(opciones, extra);
+  todo.sintesis.terminaSola = true;
+  if (todo.sintesis.sonando) todo.sintesis.terminar();
+  await buscar(todo.falso);
+  await pulsar(todo.falso, 2);
+  await pasarDeUnaVez(300, 300, 300);
+  todo.sintesis.terminaSola = false;
+  todo.sintesis.dichas.length = 0;
+  todo.sintesis.pedidas.length = 0;
+  return empezarAContar(todo);
+}
+
+async function pasarDeUnaVez(...ratos: number[]) {
+  for (const ms of ratos) await adelantar(ms);
+}

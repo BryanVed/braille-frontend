@@ -505,7 +505,9 @@ async function cruzarAlBuscar(
   } else await pulsar(falso, boton);
   await pasar(1_500);
   const tras = [...linea, document.querySelector('p.anuncio')?.textContent ?? ''].join(' ');
-  expect(tras, dicho).toContain(paso.busca === null ? t.T1 : t.t11(paso.busca));
+  // Del descanso se sigue al dictado, que se explica según la orientación.
+  const explicacion = directa ? t.T19 : t.T18;
+  expect(tras, dicho).toContain(paso.busca === null ? explicacion : t.t11(paso.busca));
   expect(tras, dicho).not.toContain(t.T33);
   expect(screen.queryByText(t.T33)).toBeNull();
 }

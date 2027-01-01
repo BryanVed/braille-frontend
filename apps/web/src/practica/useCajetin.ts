@@ -54,8 +54,20 @@ export interface CajetinEnCurso {
   esActual: boolean;
 }
 
-/** Acompañan a la instrucción: confirman un ajuste o dicen cómo quedó la celda. */
-const ACOMPANAN: ReadonlySet<MensajeCajetin['tipo']> = new Set(['orientacion', 'noBajo']);
+/**
+ * Acompaña a la instrucción: confirma un ajuste o dice cómo quedó la celda. En el dictado, que la celda no bajó es
+ * parte de la consigna: va en el mismo mensaje (casos 369 y 374).
+ */
+const acompana = (mensaje: MensajeCajetin) =>
+  mensaje.tipo === 'orientacion' || (mensaje.tipo === 'noBajo' && !mensaje.puedeResponder);
+/** Dicen cómo le fue. El estado no los conserva: si algo los quita antes de oírse, se guardan aparte. */
+const RESULTADOS: ReadonlySet<MensajeCajetin['tipo']> = new Set([
+  'errorAlBuscar',
+  'errorAlDictar',
+  'aciertoAlDictar',
+]);
+/** Desde que se publican se puede pulsar un botón de puntos, no antes (casos 371 y 466). */
+const ABREN_LOS_BOTONES: ReadonlySet<MensajeCajetin['tipo']> = new Set(['dictar']);
 /** Responden a un botón que aquí no hace nada. */
 const RESPUESTAS: ReadonlySet<MensajeCajetin['tipo']> = new Set(['noHayMas', 'botonesDespues']);
 
@@ -74,11 +86,17 @@ interface OpcionesDePaso {
   eligio?: boolean;
 }
 
+/** Se responde con los botones de puntos o con las teclas: al buscar y en el dictado. */
+const esUnEjercicio = ({ momento }: EstadoCajetin) =>
+  momento.tipo === 'buscar' || momento.tipo === 'dictado';
+
 /** Lo que se elige ahora con Confirmar abre una respuesta: seguir, dejar el punto o seguir practicando (caso 432). */
-const abreUnaRespuesta = ({ momento, menu, enPausa }: EstadoCajetin) =>
-  !enPausa &&
-  momento.tipo === 'buscar' &&
-  (menu === 1 || (menu === null && momento.fase === 'responder' && momento.oferta !== null));
+const abreUnaRespuesta = (estado: EstadoCajetin) => {
+  const { momento, menu, enPausa } = estado;
+  if (enPausa) return false;
+  if (menu !== null) return menu === 1 && esUnEjercicio(estado);
+  return momento.tipo === 'buscar' && momento.fase === 'responder' && momento.oferta !== null;
+};
 
 /** Está diciendo cómo le fue o qué viene, antes de mover la celda. */
 const esUnAviso = ({ momento }: EstadoCajetin) =>
@@ -94,18 +112,6 @@ function sortearOrdenes(): OrdenesDelCajetin {
   return { buscar, dictado: ordenDeDictado(alAzar(), buscar, buscar.at(-1)!) };
 }
 
-/**
- * TEMPORAL: el dictado todavía no está en la página. Mientras llega, al continuar desde el descanso se vuelve al
- * inicio del módulo (P74). Conserva la celda, que puede seguir bajando, y los botones, porque el que terminó el
- * descanso sigue presionado. Al construir el dictado se borra esta función y nada más.
- */
-function volverAlPrincipio(paso: PasoCajetin): PasoCajetin {
-  const { momento, celda, grupos } = paso.estado;
-  if (momento.tipo !== 'dictado') return paso;
-  const inicio = empezarCajetin(paso.estado);
-  return { ...inicio, estado: { ...inicio.estado, celda, grupos } };
-}
-
 /** Qué paso es: si cambia, tiene otra instrucción. */
 function pasoDe({ momento, menu, enPausa }: EstadoCajetin): string {
   let detalle = '';
@@ -115,6 +121,10 @@ function pasoDe({ momento, menu, enPausa }: EstadoCajetin): string {
     // Cada aparición de un punto es otro paso, aunque sea el mismo punto en la vuelta final.
     const { fase, esVueltaFinal, cola, oferta, siguiendo } = momento;
     detalle = `${fase === 'aviso'} ${esVueltaFinal} ${cola.length} ${oferta} ${siguiendo}`;
+  }
+  if (momento.tipo === 'dictado') {
+    const { fase, enEspera, modo, esPrimera, cola, oferta } = momento;
+    detalle = `${fase} ${enEspera} ${modo} ${esPrimera} ${cola.length} ${oferta}`;
   }
   return `${enPausa} ${menu} ${momento.tipo} ${detalle}`;
 }
@@ -174,7 +184,7 @@ export function useCajetin({
 
   const seccionRef = useRef<HTMLElement>(null);
   const tituloRef = useRef<HTMLHeadingElement>(null);
-  /** Donde se responde con el teclado: solo está al buscar y en el descanso. */
+  /** Donde se responde con el teclado: ver `hayArea`. */
   const areaRef = useRef<HTMLDivElement>(null);
   /** Encabezado de la lista de módulos: ahí va el foco al salir (caso 425). */
   const tituloDeModulosRef = useRef<HTMLHeadingElement>(null);
@@ -273,7 +283,7 @@ export function useCajetin({
           eligio = false,
         }: OpcionesDePaso = {},
       ) => {
-        const { estado, dice, celda: mascara, espera } = volverAlPrincipio(paso);
+        const { estado, dice, celda: mascara, espera } = paso;
         const anterior = cajetinRef.current;
         const sale = estado.enPausa && anterior?.estado.enPausa === false;
         const cambiaDeParte = anterior !== null && parteDe(anterior.estado) !== parteDe(estado);
@@ -283,8 +293,8 @@ export function useCajetin({
         if (enfocar || ((sale || cambiaDeParte) && tieneElFoco)) {
           flushSync(() => guardar(estado, true));
           // Si lo eligió en la lista, el encabezado dice el módulo y la parte. Si no, se responde en el área (431).
-          const empiezaABuscar = !enfocar && !estado.enPausa && estado.momento.tipo === 'buscar';
-          const destino = empiezaABuscar ? areaRef : tituloRef;
+          const empiezaUnEjercicio = !enfocar && !estado.enPausa && esUnEjercicio(estado);
+          const destino = empiezaUnEjercicio ? areaRef : tituloRef;
           (estado.enPausa ? tituloDeModulosRef : destino).current?.focus();
         } else {
           guardar(estado, true);
@@ -299,8 +309,8 @@ export function useCajetin({
         // Lo que decía cuál era el punto no queda escrito mientras se busca el siguiente (RF-35).
         if (anterior && esUnAviso(anterior.estado) && !esUnAviso(estado))
           narrador.retirarRespuesta();
-        const error = dice.find(({ tipo }) => tipo === 'errorAlBuscar') ?? null;
-        if (error !== null) setUltimoError(error);
+        const resultado = dice.find(({ tipo }) => RESULTADOS.has(tipo)) ?? null;
+        if (resultado?.tipo === 'errorAlBuscar') setUltimoError(resultado);
         else if (estado.momento.tipo !== 'buscar' || esUnAviso(estado)) setUltimoError(null);
         if (respondio) alPresentar();
 
@@ -314,7 +324,10 @@ export function useCajetin({
           acabaDeFallar ||
           anterior?.esActual !== true ||
           pasoDe(anterior.estado) !== pasoDe(estado);
-        const instruye = dice.some(({ tipo }) => !ACOMPANAN.has(tipo) && !RESPUESTAS.has(tipo));
+        const instruccion = dice.filter(
+          (mensaje) => !acompana(mensaje) && !RESPUESTAS.has(mensaje.tipo),
+        );
+        const instruye = instruccion.length > 0;
         const loDiraLaCelda = cambiaElPaso && instruccionDelPaso(estado).length === 0;
         let quedaPorDecir = false;
         const pideOtra = instruye || mascara !== null || loDiraLaCelda;
@@ -322,11 +335,9 @@ export function useCajetin({
           quedaPorDecir = pedirInstruccion({
             cambiaElPaso,
             sinSaberQueFallo: diraQueNoRespondio && cambiaElPaso,
-            dice: dice.filter(
-              (mensaje) =>
-                mensaje !== error && !ACOMPANAN.has(mensaje.tipo) && !RESPUESTAS.has(mensaje.tipo),
-            ),
-            resultado: error,
+            abreLosBotones: instruccion.some(({ tipo }) => ABREN_LOS_BOTONES.has(tipo)),
+            dice: instruccion.filter((mensaje) => mensaje !== resultado),
+            resultado,
             reciente: respondio ? { esperaMs: respondio.sono ? ESPERA_DEL_TONO_MS : 0 } : null,
             espera,
             mueve: mascara !== null,
@@ -351,7 +362,9 @@ export function useCajetin({
           // Aunque el paso no diga nada, el resultado que faltaba sale ya, con el texto que no invita a tocar.
           if (instruye || (pideOtra && faltaUnResultado)) decirPendiente();
         }
-        const noBajo = dice.some(({ tipo }) => tipo === 'noBajo') && !anotarQueNoBajo();
+        const noBajo =
+          dice.some((mensaje) => mensaje.tipo === 'noBajo' && acompana(mensaje)) &&
+          !anotarQueNoBajo();
         if (noBajo || quedaPorDecir) fallarEnSilencio({ insiste: true });
         const respuesta = dice.find(({ tipo }) => RESPUESTAS.has(tipo));
         if (respuesta) responder(respuesta);
@@ -632,8 +645,8 @@ export function useCajetin({
       const anterior = focoAnteriorRef.current;
       const elMismo = anterior?.id ? document.getElementById(anterior.id) : anterior;
       if (elMismo?.isConnected && elMismo !== document.body) elMismo.focus();
-      // El descanso no es un ejercicio: ahí no hay nada que responder.
-      else if (cajetinRef.current?.estado.momento.tipo !== 'descanso' && areaRef.current)
+      // En el descanso también está el área, pero no hay nada que responder.
+      else if (cajetinRef.current && esUnEjercicio(cajetinRef.current.estado) && areaRef.current)
         areaRef.current.focus();
       else enfocar();
     },

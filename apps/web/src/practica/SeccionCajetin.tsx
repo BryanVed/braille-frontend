@@ -10,6 +10,7 @@ import { BotonNarrado } from '../BotonNarrado';
 import {
   AREA_DEL_CAJETIN,
   BOTONES_DEL_CAJETIN,
+  consignaEscrita,
   hayArea,
   opcionesEscritas,
   resultadoEscrito,
@@ -65,6 +66,7 @@ export function SeccionCajetin({
     seBusca && ultimoError?.tipo === 'errorAlBuscar'
       ? resultadoEscrito(ultimoError, estado.celda.estado)
       : null;
+  const consigna = celdaLista ? consignaEscrita(estado) : null;
   const opciones = celdaLista ? opcionesEscritas(estado) : null;
   const botones = BOTONES_DEL_CAJETIN.filter(
     ({ accion }) => hayDispositivo || accion === 'repetir',
@@ -76,6 +78,7 @@ export function SeccionCajetin({
         {tituloDelCajetin(estado)}
       </h2>
       {enLaCelda !== null && <p className="en-la-celda">{enLaCelda}</p>}
+      {consigna !== null && <p className="consigna-del-dictado">{consigna}</p>}
       {resultado !== null && <p className="resultado-al-buscar">{resultado}</p>}
       {opciones !== null && (
         <ul className="opciones-al-buscar" aria-label="Opciones">

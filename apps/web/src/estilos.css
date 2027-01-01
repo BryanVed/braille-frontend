@@ -372,13 +372,14 @@ select {
   font-size: 2rem;
 }
 
-/* Último error al buscar el punto (RF-44). */
+/* Lo que se pide marcar en el dictado, y el último error de un ejercicio del módulo 0 (RF-44). */
+.consigna-del-dictado,
 .resultado-al-buscar {
   margin: 0.25rem 0 0.75rem;
   font-size: 1.25rem;
 }
 
-/* Las dos opciones al buscar. La que está puesta se distingue por el borde y el grosor, no solo por el color. */
+/* Las dos opciones de una oferta. La que está puesta se distingue por el borde y el grosor, no solo por el color. */
 .opciones-al-buscar {
   list-style: none;
   margin: 0 0 0.75rem;
