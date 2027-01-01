@@ -10,6 +10,7 @@ import { BotonNarrado } from '../BotonNarrado';
 import {
   AREA_DEL_CAJETIN,
   BOTONES_DEL_CAJETIN,
+  OPCIONES_AL_BUSCAR,
   parteDe,
   resultadoEscrito,
   tituloDelCajetin,
@@ -42,8 +43,8 @@ function ignorarRepetido(evento: KeyboardEvent) {
 /**
  * Módulo 0 (RF-44): qué parte es, qué hay arriba en la celda y los cuatro botones, siempre en el mismo orden.
  * Un botón que no tiene nada que hacer lo dice, y así el foco nunca se pierde. Lo que está arriba se escribe
- * solo cuando la celda lo confirma. El último error también queda escrito, fuera de la región de avisos: el lector ya
- * lo dijo (caso 413).
+ * solo cuando la celda lo confirma. El último error y las dos opciones también quedan escritos, fuera de la región de
+ * avisos: el lector ya los dijo (casos 413 y 357).
  */
 export function SeccionCajetin({
   estado,
@@ -57,11 +58,15 @@ export function SeccionCajetin({
   lector,
   onAccionar,
 }: PropsSeccionCajetin) {
+  const { momento, menu } = estado;
+  const seBusca = celdaLista && menu === null && momento.tipo === 'buscar';
   const enLaCelda = celdaLista ? verDelCajetin(queSeVeDeLoConocido(estado)) : null;
   const resultado =
-    celdaLista && estado.menu === null && ultimoError?.tipo === 'errorAlBuscar'
+    seBusca && ultimoError?.tipo === 'errorAlBuscar'
       ? resultadoEscrito(ultimoError, estado.celda.estado)
       : null;
+  // Ya elegida la de seguir, falta que la celda responda: no se ofrece otra vez.
+  const opcion = seBusca && !momento.siguiendo ? momento.oferta : null;
   const botones = BOTONES_DEL_CAJETIN.filter(
     ({ accion }) => hayDispositivo || accion === 'repetir',
   );
@@ -73,6 +78,15 @@ export function SeccionCajetin({
       </h2>
       {enLaCelda !== null && <p className="en-la-celda">{enLaCelda}</p>}
       {resultado !== null && <p className="resultado-al-buscar">{resultado}</p>}
+      {opcion !== null && (
+        <ul className="opciones-al-buscar" aria-label="Opciones">
+          {OPCIONES_AL_BUSCAR.map((texto, i) => (
+            <li key={texto} aria-current={opcion === i + 1 ? 'true' : undefined}>
+              {texto}
+            </li>
+          ))}
+        </ul>
+      )}
       {hayDispositivo && parteDe(estado) === 'buscar' && (
         /* Área de aplicación: el lector de pantalla pasa las teclas de los puntos al sitio. Está antes de los
            cuatro botones (caso 418) y tiene `id` para devolverle el foco al volver el dispositivo (caso 444). */

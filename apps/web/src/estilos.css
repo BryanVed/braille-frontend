@@ -378,6 +378,24 @@ select {
   font-size: 1.25rem;
 }
 
+/* Las dos opciones al buscar. La que está puesta se distingue por el borde y el grosor, no solo por el color. */
+.opciones-al-buscar {
+  list-style: none;
+  margin: 0 0 0.75rem;
+  padding: 0;
+}
+
+.opciones-al-buscar li {
+  margin: 0.25rem 0;
+  padding: 0.25rem 1.125rem;
+}
+
+.opciones-al-buscar li[aria-current='true'] {
+  border-left: 0.375rem solid var(--acento);
+  padding-left: 0.75rem;
+  font-weight: 700;
+}
+
 /* Visor y celda virtual lado a lado cuando el panel de escritura tiene espacio. */
 .rejilla-escritura {
   display: grid;

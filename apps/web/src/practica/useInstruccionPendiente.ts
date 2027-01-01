@@ -37,6 +37,11 @@ interface PartesDeLaInstruccion {
  * la última se queda, pero no habla sola: la retoma lo próximo que pida la persona o `renovarPendiente`.
  */
 interface Pendiente {
+  /**
+   * Lo que trae el paso, solo para la primera vez y si no faltaba nada: con la celda sin responder, alternar entre
+   * las opciones dice solo la opción (caso 461). Después, o si es null, sale del estado.
+   */
+  dice: readonly MensajeCajetin[] | null;
   /** El error que todavía no llega a la persona: va delante, en el mismo mensaje. */
   resultado: MensajeCajetin | null;
   /** Lo acaba de responder: sale enseguida, después de su tono. Solo vale la primera vez que se dice. */
@@ -75,6 +80,8 @@ interface Reciente {
 /** Lo que pide un paso a la instrucción que lo presenta. */
 interface PedidoDeInstruccion {
   cambiaElPaso: boolean;
+  /** Lo que el paso dice que hay que hacer. Vacío: sale del estado. */
+  dice?: readonly MensajeCajetin[];
   /** Respondió mal: qué marcó y, si ya se dice, cuál era. */
   resultado?: MensajeCajetin | null;
   /** El paso sale de una respuesta. */
@@ -120,7 +127,8 @@ export function useInstruccionPendiente({
       if (pendiente === null || !actual?.esActual || interrumpidoRef.current) return;
       if (pendiente.publicado || pendiente.seOyeElResultado) return; // se está oyendo
       const { resultado, reciente } = pendiente;
-      const instruccion = instruccionDelPaso(actual.estado);
+      const instruccion = pendiente.dice ?? instruccionDelPaso(actual.estado);
+      pendiente.dice = null;
       // El resultado ya invita a tocar otra vez, si se puede: la invitación sobra.
       const dice =
         resultado === null
@@ -276,6 +284,7 @@ export function useInstruccionPendiente({
   const pedirInstruccion = useCallback(
     ({
       cambiaElPaso,
+      dice = [],
       resultado = null,
       reciente = null,
       espera = false,
@@ -289,7 +298,9 @@ export function useInstruccionPendiente({
       const { momento, enPausa } = estado;
       const loBusca = momento.tipo === 'buscar' && momento.fase !== 'aviso' && !enPausa;
       const loDiraLaCelda = instruccionDelPaso(estado).length === 0;
+      const faltaba = anunciado !== null || resultado !== null;
       pendienteRef.current = {
+        dice: dice.length === 0 || faltaba ? null : dice,
         resultado: resultado ?? (loBusca ? (anterior?.resultado ?? null) : null),
         reciente,
         protege: resultado !== null || mueve || loDiraLaCelda || anunciado?.protege === true,

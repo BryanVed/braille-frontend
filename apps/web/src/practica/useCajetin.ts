@@ -17,6 +17,7 @@ import {
   volverAlCajetin,
   type AccionDeControl,
   type EstadoCajetin,
+  type Mascara,
   type MensajeCajetin,
   type Orientacion,
   type OrdenesDelCajetin,
@@ -68,7 +69,15 @@ interface OpcionesDePaso {
   loPidio?: boolean;
   /** Acaba de responder. `sono`: su tono se oye, y el texto lo espera. */
   respondio?: { sono: boolean };
+  /** Eligió con Confirmar algo tras lo que se responde: el foco pasa al área, si estaba en los cuatro botones. */
+  eligio?: boolean;
 }
+
+/** Lo que se elige ahora con Confirmar abre una respuesta: seguir, dejar el punto o seguir practicando (caso 432). */
+const abreUnaRespuesta = ({ momento, menu, enPausa }: EstadoCajetin) =>
+  !enPausa &&
+  momento.tipo === 'buscar' &&
+  (menu === 1 || (menu === null && momento.fase === 'responder' && momento.oferta !== null));
 
 /** Está diciendo cómo le fue o qué viene, antes de mover la celda. */
 const esUnAviso = ({ momento }: EstadoCajetin) =>
@@ -230,9 +239,24 @@ export function useCajetin({
           return;
         }
         guardar(paso.estado, actual.esActual);
+        // Se calla lo que se dice, no lo que sigue: sin esta orden el ejercicio quedaría detenido (caso 363).
+        if (actual.esActual && paso.celda !== null) mover(paso.celda, silencios);
         if (saldraTrasElResultado(confirmo)) return;
         // Lo dice el módulo que se practica ahora (caso 405).
         if (!confirmo && !seCallo) fallarEnSilencio({ insiste: true });
+      };
+
+      /** Da una orden a la celda. `silencios`: los de cuando se pidió; una orden encadenada conserva los suyos. */
+      const mover = (mascara: Mascara, silencios: number) => {
+        nuevoPedido(); // retira la invitación a tocar lo que estaba arriba
+        const numero = (ordenesRef.current += 1);
+        // Si el dispositivo está volviendo, la orden se rechazaría: se da otra vez cuando vuelva.
+        if (interrumpidoRef.current) return;
+        void ordenarCelda(mascara, {
+          sinNombrarla: true,
+          alQuedarQuieta: () => terminar(numero, silencios, true),
+          alFallar: () => terminar(numero, silencios, false),
+        });
       };
 
       const hacer = (
@@ -243,6 +267,7 @@ export function useCajetin({
           frase = '',
           loPidio = false,
           respondio,
+          eligio = false,
         }: OpcionesDePaso = {},
       ) => {
         const { estado, dice, celda: mascara, espera } = volverAlPrincipio(paso);
@@ -258,7 +283,12 @@ export function useCajetin({
           const empiezaABuscar = !enfocar && !estado.enPausa && estado.momento.tipo === 'buscar';
           const destino = empiezaABuscar ? areaRef : tituloRef;
           (estado.enPausa ? tituloDeModulosRef : destino).current?.focus();
-        } else guardar(estado, true);
+        } else {
+          guardar(estado, true);
+          const estabaEnUnBoton =
+            activeElement?.tagName === 'BUTTON' && seccionRef.current?.contains(activeElement);
+          if (eligio && estabaEnUnBoton) areaRef.current?.focus();
+        }
 
         // Al quitar el área no llega un `blur`: las teclas que sigan presionadas se olvidan aquí.
         if (anterior && hayArea(anterior.estado) && !hayArea(estado))
@@ -284,27 +314,19 @@ export function useCajetin({
         if (pideOtra) {
           quedaPorDecir = pedirInstruccion({
             cambiaElPaso,
+            dice: dice.filter(
+              (mensaje) =>
+                mensaje !== error && !ACOMPANAN.has(mensaje.tipo) && !RESPUESTAS.has(mensaje.tipo),
+            ),
             resultado: error,
             reciente: respondio ? { esperaMs: respondio.sono ? ESPERA_DEL_TONO_MS : 0 } : null,
             espera,
             mueve: mascara !== null,
-            cortaLoQueSuena: loPidio && instruye,
+            cortaLoQueSuena: loPidio && (instruye || eligio),
           }).faltaQueNoBajo;
         } else if (cambiaElPaso) olvidarPendiente(); // cerró una oferta con un botón: no hay nada que decir (360)
 
-        if (mascara !== null) {
-          nuevoPedido(); // retira la invitación a tocar lo que estaba arriba
-          const numero = (ordenesRef.current += 1);
-          const { silencios } = narrador;
-          // Si el dispositivo está volviendo, la orden se rechazaría: se da otra vez cuando vuelva.
-          if (!interrumpidoRef.current) {
-            void ordenarCelda(mascara, {
-              sinNombrarla: true,
-              alQuedarQuieta: () => terminar(numero, silencios, true),
-              alFallar: () => terminar(numero, silencios, false),
-            });
-          }
-        }
+        if (mascara !== null) mover(mascara, narrador.silencios);
         if (frase !== '') narrador.narrar(frase, { prioridad: 'resultado' });
         const cambio = decirDelCajetin(
           dice.filter(({ tipo }) => tipo === 'orientacion'),
@@ -382,7 +404,8 @@ export function useCajetin({
         accion,
       );
       if (!sigueEnLaPrueba(paso.estado)) narrador.olvidarPuntos();
-      aplicar(paso, { loPidio: true });
+      const eligio = accion === 'confirmar' && abreUnaRespuesta(actual.estado);
+      aplicar(paso, { loPidio: true, eligio });
     },
     [aplicar, conLosSonidosAlDia, interrumpidoRef, narrador, pedirConLaCeldaEnCamino, porPublicar],
   );
