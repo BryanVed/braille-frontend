@@ -126,7 +126,9 @@ Los paquetes exportan su `src/index.ts` directamente (sin paso de compilación).
   Qué se pulsó lo dice `puntosPulsados` (`braille-core`). El texto del resultado espera al tono con
   `esperaMs`, una opción del narrador: no usar otro temporizador. Sin audio no hay espera.
 - **Saber cuándo terminó de oírse un mensaje (RF-44):** con `alTerminarDeOirse`, una opción del narrador; no usar otro
-  temporizador. Dice `terminó` o `cortado`, y solo si el mensaje se publicó. Con el lector el final es calculado.
+  temporizador. Dice `terminó` o `cortado`, y solo si el mensaje se publicó. Con el lector, o si la voz falla, el
+  final es calculado. Quien narre desde ese aviso compara antes `narrador.silencios`: si subió, se calló todo y no
+  dice nada.
 - **Número de cada punto (RF-50):** lo dice `narrador.decirPuntos`, nunca `narrar`: va aparte de la cola, no corta
   nada y los que esperan se juntan en una frase. Qué quedó marcado lo dice `puntosRecienMarcados`
   (`braille-core`), que incluye lo recuperado de un mensaje perdido. `actualizarLetra` los descarta cuando no

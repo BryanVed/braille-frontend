@@ -59,14 +59,21 @@ export interface OpcionesMensaje {
   /**
    * Se llama una vez, cuando este mensaje ya no se oye, y solo si llegó a la persona; si no llegó, lo dice
    * `alResolver`. Con el lector de pantalla, o si la voz falla, no se sabe cuándo termina: se calcula por lo
-   * largo del texto. Sale después de que el narrador siguió con lo próximo.
+   * largo de lo que quedó escrito. Sale después de que el narrador siguió con lo próximo.
+   *
+   * Un `'cortado'` también llega al callarlo todo, por ejemplo al salir de la página. Quien quiera narrar
+   * entonces debe guardar `silencios` al pedir el mensaje y compararlo: si subió, no narra nada.
    */
   alTerminarDeOirse?: (como: FinDeMensaje) => void;
 }
 
 /**
- * 'cortado': lo calló otro mensaje, el nombre de un control, `callar` u otro modo. El sitio no puede callar al
- * lector de pantalla: ahí otro mensaje no corta nada.
+ * 'terminó': se oyó entero, hasta donde se sabe. También si el navegador nunca avisó que la voz terminó y
+ * venció su límite de tiempo (`voz.ts`).
+ *
+ * 'cortado': lo calló otro mensaje, el nombre de un control, `callar` u otro modo, o lo quitó uno de los
+ * `retirar…` porque dejó de valer. El sitio no puede callar al lector de pantalla: ahí, y tras una falla de la
+ * voz, otro mensaje no corta nada, y uno que se retira se da por cortado aunque el lector lo siga leyendo.
  */
 export type FinDeMensaje = 'terminó' | 'cortado';
 
@@ -365,25 +372,28 @@ export class Narrador {
 
   /** La celda se va a mover: calla, descarta o borra lo que invita a tocarla (RF-04). */
   retirarInvitacion(): void {
-    this.quitarDeEspera((mensaje) => mensaje.sobreLaCelda === true);
+    const sobra = (mensaje: Mensaje) => mensaje.sobreLaCelda === true;
+    this.quitarDeEspera(sobra);
     let cortado: Mensaje | null = null;
     if (this.actual?.sobreLaCelda) {
       cortado = this.descartar();
       this.seguirEnseguida();
     }
     this.borrarInvitacion();
-    avisarFin(cortado, 'cortado');
+    this.avisarCortados(sobra, cortado);
   }
 
   /** Se eligió otra letra para dictar: calla o descarta la instrucción de la anterior. */
   retirarConsigna(): void {
-    this.quitarDeEspera((mensaje) => mensaje.sobreElObjetivo === true);
+    const sobra = (mensaje: Mensaje) => mensaje.sobreElObjetivo === true;
+    this.quitarDeEspera(sobra);
+    let cortado: Mensaje | null = null;
     if (this.actual?.sobreElObjetivo) {
-      const cortado = this.descartar();
+      cortado = this.descartar();
       this.escribir({ texto: '' });
       this.seguirEnseguida();
-      avisarFin(cortado, 'cortado');
     }
+    this.avisarCortados(sobra, cortado);
   }
 
   /**
@@ -414,7 +424,8 @@ export class Narrador {
 
   /** Ese mensaje dejó de ser cierto («Entrando…»): lo calla, lo descarta o lo borra. */
   retirar(texto: string): void {
-    this.quitarDeEspera((mensaje) => mensaje.texto === texto);
+    const sobra = (mensaje: Mensaje) => mensaje.texto === texto;
+    this.quitarDeEspera(sobra);
     let cortado: Mensaje | null = null;
     if (this.actual?.texto === texto) {
       cortado = this.descartar();
@@ -422,7 +433,7 @@ export class Narrador {
     }
     if (this.escrito.region === texto) this.escribir({ region: '' });
     if (this.escrito.texto === texto) this.escribir({ texto: '' });
-    avisarFin(cortado, 'cortado');
+    this.avisarCortados(sobra, cortado);
   }
 
   /**
@@ -439,7 +450,7 @@ export class Narrador {
     this.borrarSiNadaSigue(); // también se calló la instrucción que iba a reemplazarlo
     // Sin esto, lo que llegue después esperaría para siempre a un nombre que nadie hace salir.
     if (this.control !== null) this.seguirEnseguida();
-    this.avisarQueSeCallo(cortado);
+    this.avisarCortados(() => true, cortado);
   }
 
   cambiarModo(modo: ModoNarracion): void {
@@ -454,7 +465,7 @@ export class Narrador {
     this.anotarRespuesta(false);
     this.escribir({ region: '', texto: '' });
     if (this.numeros) this.seguirEnseguida();
-    this.avisarQueSeCallo(cortado);
+    this.avisarCortados(() => true, cortado);
   }
 
   /** Por la región live, aunque el modo sea la voz: es para cuando la voz no sirve. */
@@ -513,7 +524,7 @@ export class Narrador {
       this.leeHasta = ahora + lectura;
       this.regionLibreDesde = ahora + (mensaje.numeros ? lectura : PAUSA_EN_REGION_MS);
       mensaje.numeros = undefined; // ya los tomó el lector: no se repiten ni se pueden callar
-      this.contarLectura(mensaje);
+      this.contarLectura(mensaje, mensaje.texto);
       if (this.enEspera.length > 0) {
         this.temporizador = window.setTimeout(() => this.seguir(), PAUSA_EN_REGION_MS);
       } else this.seguir();
@@ -544,9 +555,12 @@ export class Narrador {
         avisarFin(mensaje, 'terminó');
       },
       alFallar: (motivo) => {
-        if (!mensaje.empezo && mensaje.siNoSuena !== undefined)
-          this.escribir({ texto: mensaje.siNoSuena });
-        this.contarLectura(mensaje);
+        let queda = mensaje.texto;
+        if (!mensaje.empezo && mensaje.siNoSuena !== undefined) {
+          queda = mensaje.siNoSuena;
+          this.escribir({ texto: queda });
+        }
+        this.contarLectura(mensaje, queda);
         publicar(mensaje);
         resolver(mensaje, false);
         this.avisarFalla(motivo);
@@ -556,22 +570,27 @@ export class Narrador {
     });
   }
 
-  /** Desde ahora se supone que se lee. Sin nadie que espere el aviso, no hace nada. */
-  private contarLectura(mensaje: Mensaje): void {
+  /** Desde ahora se supone que se lee lo que quedó escrito. Sin nadie que espere el aviso, no hace nada. */
+  private contarLectura(mensaje: Mensaje, escrito: string): void {
     if (!mensaje.alTerminarDeOirse) return;
     const temporizador = window.setTimeout(() => {
       this.leyendose.delete(mensaje);
       avisarFin(mensaje, 'terminó');
-    }, tiempoDeLectura(mensaje.texto));
+    }, tiempoDeLectura(escrito));
     this.leyendose.set(mensaje, temporizador);
   }
 
-  /** Se calló todo, también lo que se suponía leyendo. */
-  private avisarQueSeCallo(cortado: Mensaje | null): void {
-    const leidos = [...this.leyendose];
-    this.leyendose.clear();
-    leidos.forEach(([, temporizador]) => window.clearTimeout(temporizador));
-    [cortado, ...leidos.map(([mensaje]) => mensaje)].forEach((m) => avisarFin(m, 'cortado'));
+  /**
+   * Dejaron de valer, o se calló todo: avisa a los que se suponían leyendo, que son más antiguos, y después al
+   * que sonaba. Va al final de quien la llama: esos avisos pueden volver a narrar.
+   */
+  private avisarCortados(sobra: (mensaje: Mensaje) => boolean, sonaba: Mensaje | null): void {
+    const leidos = [...this.leyendose].filter(([mensaje]) => sobra(mensaje));
+    for (const [mensaje, temporizador] of leidos) {
+      window.clearTimeout(temporizador);
+      this.leyendose.delete(mensaje);
+    }
+    [...leidos.map(([mensaje]) => mensaje), sonaba].forEach((m) => avisarFin(m, 'cortado'));
   }
 
   private avisarFalla(motivo: FallaDeVoz): void {
