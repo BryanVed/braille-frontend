@@ -72,7 +72,7 @@ Cada `release/*` mueve lo de "Sin publicar" a su versión.
 
 ### Corregido
 
-- Si la voz del sitio falla y alguien narra otro mensaje al enterarse, el narrador ya no lo olvida (RF-18). Antes dejaba de contarlo como el que suena, y uno menos urgente lo cortaba. Hoy ninguna parte del sitio narra en ese momento, así que no se llegaba a oír.
+- Si la voz del sitio falla y uno de los avisos de ese mensaje narra otro enseguida, el narrador ya no deja de contar el nuevo como el que suena (RF-18). Antes, uno menos urgente lo cortaba. Si narran los dos avisos del mismo mensaje, todavía puede perderse uno: por eso la regla es no narrar desde ahí. Hoy ninguna parte del sitio lo hace, así que no se llegaba a oír.
 - La caché de Turbo daba por buenas pruebas, tipos y `lint` de un paquete aunque hubiera cambiado otro que usa (RNF-07): tras cambiar `braille-core`, las pruebas de la web no volvían a correr. Ahora cuentan los paquetes que se usan, `tsconfig.base.json`, `package.json` y `.nvmrc` de la raíz, `eslint.config.js` para `lint` y la variable `CI` para las pruebas: con ella Vitest rechaza un `it.only` olvidado.
 - «Reconectar» recupera el foco si el intento falla, salvo que la persona ya lo haya llevado a otro control (RF-02, RF-44, caso 444). Antes se perdía: el botón se quita mientras se intenta.
 - Con la voz del sitio, un resultado de otra letra se borra antes de decir el nombre del control enfocado (RF-35). Antes seguía escrito mientras sonaba el nombre, y podía dar la respuesta.

@@ -128,7 +128,8 @@ Los paquetes exportan su `src/index.ts` directamente (sin paso de compilación).
 - **Saber cuándo terminó de oírse un mensaje (RF-44):** con `alTerminarDeOirse`, una opción del narrador; no usar otro
   temporizador. Dice `terminó` o `cortado`, y solo si el mensaje se publicó. Con el lector, o si la voz falla, el
   final es calculado. Quien narre desde ese aviso compara antes `narrador.silencios`: si subió, se calló todo y no
-  dice nada.
+  dice nada. Desde `alPublicar`, `alResolver` y `alLlegarSuTurno` nunca se llama al narrador enseguida, porque un
+  mensaje se puede perder: solo se anota, o se espera un instante con un temporizador.
 - **Número de cada punto (RF-50):** lo dice `narrador.decirPuntos`, nunca `narrar`: va aparte de la cola, no corta
   nada y los que esperan se juntan en una frase. Qué quedó marcado lo dice `puntosRecienMarcados`
   (`braille-core`), que incluye lo recuperado de un mensaje perdido. `actualizarLetra` los descarta cuando no

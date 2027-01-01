@@ -2400,16 +2400,27 @@ describe('RF-44: cómo terminó de oírse un mensaje', () => {
         expect(partes.alTerminarDeOirse).toHaveBeenCalledOnce();
       });
 
-      it('lo corta aunque ya se diga otro, que sigue', () => {
+      it.each([
+        ['esté por salir', false],
+        ['ya se diga', true],
+      ])('lo corta aunque otro %s, y ese no se corta', (_cuando, yaSeDice) => {
         const partes = montarConAviso(modo, opciones);
-        const { narrador, dichas, region, alTerminarDeOirse } = partes;
+        const { narrador, dichas, region, callada, alTerminarDeOirse } = partes;
+        const salir = () => (modo === 'voz' ? partes.empezar() : vi.advanceTimersByTime(60));
         publicar(partes);
         const alResolver = vi.fn();
-        narrador.narrar('Correcto.', { ...RESULTADO, alResolver });
+        const finDelOtro = vi.fn();
+        const otro = { ...RESULTADO, alResolver, alTerminarDeOirse: finDelOtro };
+        narrador.narrar('Correcto.', otro);
+        if (yaSeDice) salir();
         retirar(narrador);
         expect(alTerminarDeOirse).toHaveBeenCalledExactlyOnceWith('cortado');
-        expect(alResolver).not.toHaveBeenCalled();
-        vi.advanceTimersByTime(60);
+        if (modo === 'voz') expect(callada()).toBe(false);
+        if (!yaSeDice) salir();
+        expect(alResolver).toHaveBeenCalledExactlyOnceWith(true);
+        if (modo === 'voz') partes.terminar();
+        else vi.advanceTimersByTime(700);
+        expect(finDelOtro).toHaveBeenCalledExactlyOnceWith('terminó');
         expect((modo === 'voz' ? dichas : region).filter((t) => t === 'Correcto.')).toHaveLength(1);
       });
 

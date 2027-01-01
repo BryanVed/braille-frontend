@@ -45,6 +45,7 @@ export interface OpcionesMensaje {
   /**
    * Se llama una vez, cuando ya no hay nada más urgente por decir, y devuelve los milisegundos que debe
    * esperar el texto desde entonces. Es para un tono que presenta su texto: así no suena sobre otra frase.
+   * Desde aquí no se narra: ver `alResolver`.
    */
   alLlegarSuTurno?: () => number;
   /** Lo que queda escrito si la voz falla antes de empezar; por defecto, el mismo texto. */
@@ -52,9 +53,16 @@ export interface OpcionesMensaje {
   /**
    * Se llama una vez: con true cuando llega a la región live o empieza a sonar; con false si no
    * llegó a hacerlo.
+   *
+   * Desde este aviso, `alPublicar` y `alLlegarSuTurno` no se llama al narrador enseguida: puede no haber
+   * seguido todavía, y un mensaje se pierde. Solo se anota, o se espera un instante con un temporizador. Para
+   * narrar al final de un mensaje está `alTerminarDeOirse`.
    */
   alResolver?: (sono: boolean) => void;
-  /** Se llama una vez, si llegó a la persona: en la región, sonando o, si la voz falla, escrito. */
+  /**
+   * Se llama una vez, si llegó a la persona: en la región, sonando o, si la voz falla, escrito. Desde aquí no se
+   * narra: ver `alResolver`.
+   */
   alPublicar?: () => void;
   /**
    * Se llama una vez, cuando este mensaje ya no se oye, y solo si llegó a la persona; si no llegó, lo dice
