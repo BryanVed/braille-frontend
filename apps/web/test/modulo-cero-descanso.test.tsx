@@ -174,6 +174,8 @@ describe('RF-44, casos 421, 457, 458 y 464: terminar el descanso', () => {
   it('421: antes de que salga T41 no lo terminan ni Confirmar ni un botón', async () => {
     const { falso, anuncios } = await enElUltimoPunto();
     await pulsar(falso, 1);
+    // La lectura se pasa de una vez: de 5 en 5 ms tardaría más que el límite en un equipo ocupado.
+    await pasar(loQueTardaEnLeerse(t11(1)));
     await vi.waitFor(() => expect(ordenes(falso)).toEqual([0]), { ...ESPERA, interval: 5 });
     expect(anuncios).toEqual([t11(1)]);
     usarEnseguida(boton('Confirmar'));
