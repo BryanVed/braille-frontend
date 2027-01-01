@@ -322,6 +322,7 @@ export function Practica({
           narrador={narrador}
           refSeccion={cajetin.seccionRef}
           refTitulo={cajetin.tituloRef}
+          refArea={cajetin.areaRef}
           onAccionar={practicaDisponible ? accionar : repetirAvisoDeConexion}
         />
       )}

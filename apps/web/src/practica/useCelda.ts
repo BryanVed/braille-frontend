@@ -58,6 +58,8 @@ export function useCelda({
   const insiste = useCallback(() => insisteRef.current === narrador.silencios, [narrador]);
   /** true con el módulo 0: el aviso no habla de escribir. */
   const sinEscrituraRef = useRef(false);
+  /** El aviso está en el narrador, y todavía no llega a la persona. */
+  const porPublicarRef = useRef(false);
   /** Cuántas veces se ha pedido el aviso: solo la última dice si falta. */
   const avisosRef = useRef(0);
   const reintentoRef = useRef<number | undefined>(undefined);
@@ -148,6 +150,7 @@ export function useCelda({
       const numero = (avisosRef.current += 1);
       const interrupciones = interrupcionesRef.current;
       let publicado = false;
+      porPublicarRef.current = true;
       // Vale cómo esté la escritura ahora, no cuando falló: se pudo cambiar de módulo entretanto.
       const { progreso: avance, modulo: actual } = ejercicioRef.current;
       const seEscribe = !sinEscrituraRef.current && escrituraHabilitada(avance, actual);
@@ -158,9 +161,11 @@ export function useCelda({
         esperaConOtros: vuelveAPedirse,
         alPublicar: () => {
           publicado = true;
+          if (numero === avisosRef.current) porPublicarRef.current = false;
         },
         alResolver: (sono) => {
           if (numero !== avisosRef.current) return; // ya se pidió otra vez
+          porPublicarRef.current = false;
           const llego = vuelveAPedirse ? publicado : sono;
           faltaAvisarRef.current = !llego && celdaRef.current === 'sin confirmar';
           const sinInterrupcion = () =>
@@ -207,6 +212,22 @@ export function useCelda({
   useEffect(() => {
     if (insiste() && !interrumpidoRef.current) avisarQueNoBajo({ siNoSeEscribe: true });
   }, [letra, teclado, celdaVirtual, avisarQueNoBajo, insiste, interrumpidoRef]);
+
+  /**
+   * Quien llama lo va a decir en su lugar: aquí se retira y ya no se vuelve a pedir. Devuelve false si no falta
+   * decirlo. Solo para la bajada que ordenó el módulo 0 (caso 338).
+   */
+  const entregarAviso = useCallback((): boolean => {
+    const falta = insiste() && (faltaAvisarRef.current || porPublicarRef.current);
+    if (!falta) return false;
+    avisosRef.current += 1;
+    window.clearTimeout(reintentoRef.current);
+    faltaAvisarRef.current = false;
+    insisteRef.current = null;
+    porPublicarRef.current = false;
+    narrador.retirar(guion.noConfirmoQueBajo(false));
+    return true;
+  }, [insiste, narrador]);
 
   /**
    * Mueve la celda porque se pidió. No dice nada si mientras tanto se pidió otra cosa: vale lo último
@@ -262,6 +283,7 @@ export function useCelda({
     sinEscrituraRef,
     avisarQueNoBajo,
     fallarEnSilencio,
+    entregarAviso,
     ordenarCelda,
     moverCelda,
     bajarAlEscribir,

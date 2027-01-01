@@ -61,8 +61,8 @@ interface Cruce {
 }
 
 const PARA_SEGUIR = 'Para continuar, pulse Confirmar.';
-/** Mientras los ejercicios no existan, después de los sonidos se vuelve a la entrada. */
-const AL_PRINCIPIO = t.T1;
+/** Lo que sigue a los sonidos: el aviso de buscar, que sin ellos empieza diciendo que terminó la prueba. */
+const A_BUSCAR = t.T10A;
 const INVITA = /Toque la celda|tóquela/;
 const SESION = /[Ss]esión/;
 
@@ -166,7 +166,7 @@ const PASOS: Record<string, Paso> = {
     ir: pulsar('Siguiente'),
     instruccion: t.T9,
     usa: 'Confirmar',
-    da: AL_PRINCIPIO,
+    da: A_BUSCAR,
     mueve: null,
     tono: 'otra vez',
   },
@@ -568,7 +568,7 @@ async function cruzar(modo: Modo, nombre: string, momento: Momento, evento: Even
   await pasar(1_500);
   const tras = [...linea, document.querySelector('p.anuncio')?.textContent ?? ''].join(' ');
   const sinOtroSonido = evento.sinSonidos === true && [t.T8, t.T9].includes(paso.da);
-  let da = calladoAqui || sinOtroSonido ? AL_PRINCIPIO : paso.da;
+  let da = calladoAqui || sinOtroSonido ? A_BUSCAR : paso.da;
   if (fallo) da = paso.instruccion;
   expect(tras).toContain(da);
   expect(tras).not.toContain(t.T33);

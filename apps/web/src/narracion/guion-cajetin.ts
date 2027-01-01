@@ -172,6 +172,10 @@ const DESCANSO =
 const NO_RESPONDIO = 'La celda no respondió.';
 
 const COMO_SE_ELIGE = 'Siguiente cambia de opción y Confirmar elige.';
+/** Nombre del área de práctica, que también se ve (P72). */
+export const AREA_DEL_CAJETIN =
+  'Área de práctica. F, D y S: puntos 1, 2 y 3. J, K y L: puntos 4, 5 y 6. Espacio repite.';
+
 /** Seguir intentando o dejar el punto (casos 357 y 434): también se ven escritas. */
 export const OPCIONES_AL_BUSCAR = [
   'Opción 1 de 2: seguir intentando.',

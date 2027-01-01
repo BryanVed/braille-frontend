@@ -561,27 +561,26 @@ describe('RF-44: los dos sonidos', () => {
     expect(document.activeElement).toBe(boton('Siguiente'));
   });
 
-  it('341: mientras buscar no exista, el último Confirmar vuelve al principio del módulo', async () => {
+  it('341: el último Confirmar empieza a buscar los puntos, y la celda todavía no se mueve', async () => {
     const { usuario, falso, anuncios } = await enElCajetin('segundo sonido');
     await usar(usuario, 'Confirmar');
-    expect(anuncios).toEqual([t.T1]);
-    expect(t.encabezado().textContent).toBe('Módulo 0: conocer los puntos');
-    expect(document.activeElement).toBe(t.encabezado());
-    await usar(usuario, 'Confirmar');
-    expect(ordenes(falso)).toEqual([0b111111]);
+    expect(anuncios).toEqual([t.T10A]);
+    expect(t.encabezado().textContent).toBe('Módulo 0: buscar el punto');
+    expect(document.activeElement).toBe(t.area());
+    expect(ordenes(falso)).toEqual([]);
   });
 
   it('342: sin sonidos se omiten los dos pasos', async () => {
     const { usuario, audio, anuncios } = await enElCajetin('prueba', {}, { audio: true });
     await usuario.click(screen.getByRole('checkbox', { name: 'Reproducir clics y tonos' }));
     await usar(usuario, 'Confirmar');
-    expect(anuncios).toEqual([t.VUELVE_AL_PRINCIPIO]);
+    expect(anuncios).toEqual([t.T10A_TRAS_LA_PRUEBA]);
     expect(audio.sonidos).toEqual([]);
     cleanup();
     vi.unstubAllGlobals();
     const sinAudio = await enElCajetin('prueba');
     await usar(sinAudio.usuario, 'Confirmar');
-    expect(sinAudio.anuncios).toEqual([t.VUELVE_AL_PRINCIPIO]);
+    expect(sinAudio.anuncios).toEqual([t.T10A_TRAS_LA_PRUEBA]);
   });
 
   it('343: los botones de puntos no suenan ni dicen nada', async () => {

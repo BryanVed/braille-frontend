@@ -396,7 +396,7 @@ describe('RF-44: los ajustes a la mitad', () => {
       expect(anuncios).toEqual([PARA_SEGUIR, PARA_SEGUIR, t.T33]);
       expect(audio.sonidos).toEqual([]);
       await usar(usuario, 'Confirmar');
-      expect(anuncios.at(-1)).toBe(t.VUELVE_AL_PRINCIPIO);
+      expect(anuncios.at(-1)).toBe(t.T10A_TRAS_LA_PRUEBA);
       expect(audio.sonidos).toEqual([]);
       expect(ordenes(falso)).toEqual([]);
     },
@@ -673,10 +673,11 @@ describe('RF-44: el foco dentro del módulo', () => {
     await conTeclado('Siguiente');
     await pasar(600);
     expect(t.region()).toBe(t.T9);
-    await conTeclado('Confirmar'); // el último: vuelve al principio, sin perder el foco
-    expect(t.region()).toContain(t.T1);
-    await conTeclado('Confirmar'); // en la entrada, Menú sale sin preguntar
-    expect(t.region()).toBe(t.T36);
+    await conTeclado('Confirmar'); // empieza a buscar: el foco va al área
+    expect(t.region()).toBe(t.T10A);
+    expect(document.activeElement).toBe(t.area());
+    await pasar(t.loQueTardaEnLeerse(t.T10A));
+    expect(t.region()).toBe(t.T10B);
     await conTeclado('Menú');
     await conTeclado('Siguiente');
     await conTeclado('Confirmar');

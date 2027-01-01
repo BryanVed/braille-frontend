@@ -1,7 +1,13 @@
 import type { KeyboardEvent, Ref } from 'react';
 import { queSeVeDeLoConocido, type AccionDeControl, type EstadoCajetin } from '@braille/core';
 import { BotonNarrado } from '../BotonNarrado';
-import { BOTONES_DEL_CAJETIN, tituloDelCajetin, verDelCajetin } from '../narracion/guion-cajetin';
+import {
+  AREA_DEL_CAJETIN,
+  BOTONES_DEL_CAJETIN,
+  parteDe,
+  tituloDelCajetin,
+  verDelCajetin,
+} from '../narracion/guion-cajetin';
 import type { Narrador } from '../narracion/narrador';
 
 interface PropsSeccionCajetin {
@@ -13,6 +19,7 @@ interface PropsSeccionCajetin {
   narrador: Pick<Narrador, 'decirControl' | 'olvidarControl'>;
   refSeccion: Ref<HTMLElement>;
   refTitulo: Ref<HTMLHeadingElement>;
+  refArea: Ref<HTMLDivElement>;
   onAccionar: (accion: AccionDeControl) => void;
 }
 
@@ -33,6 +40,7 @@ export function SeccionCajetin({
   narrador,
   refSeccion,
   refTitulo,
+  refArea,
   onAccionar,
 }: PropsSeccionCajetin) {
   const enLaCelda = celdaLista ? verDelCajetin(queSeVeDeLoConocido(estado)) : null;
@@ -46,6 +54,27 @@ export function SeccionCajetin({
         {tituloDelCajetin(estado)}
       </h2>
       {enLaCelda !== null && <p className="en-la-celda">{enLaCelda}</p>}
+      {hayDispositivo && parteDe(estado) === 'buscar' && (
+        /* Área de aplicación: el lector de pantalla pasa las teclas de los puntos al sitio. Está antes de los
+           cuatro botones (caso 418) y tiene `id` para devolverle el foco al volver el dispositivo (caso 444). */
+        /* eslint-disable jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-noninteractive-tabindex */
+        <div
+          ref={refArea}
+          id="cajetin-area"
+          className="area-escritura"
+          role="application"
+          tabIndex={0}
+          aria-label={AREA_DEL_CAJETIN}
+          onKeyDown={(evento) => {
+            if (evento.code !== 'Space') return;
+            evento.preventDefault();
+            if (!evento.repeat) onAccionar('repetir');
+          }}
+        >
+          {AREA_DEL_CAJETIN}
+        </div>
+        /* eslint-enable jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-noninteractive-tabindex */
+      )}
       <div className="acciones">
         {botones.map(({ accion, nombre }) => (
           <BotonNarrado

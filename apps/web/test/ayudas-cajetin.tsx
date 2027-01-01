@@ -1,6 +1,7 @@
 // Ayudas de las pruebas del módulo 0, «Conocer el cajetín» (RF-44). Los textos están copiados de los casos
 // aprobados, no del guion: así una prueba no se comprueba con lo mismo que revisa.
 import { screen, within } from '@testing-library/react';
+import { vi } from 'vitest';
 import { AudioFalso, instalarAudio } from './audio-falso';
 import { registrarCadaAnuncio, type Usuario } from './ayudas';
 import { pasar } from './ayudas-escritura';
@@ -58,8 +59,16 @@ export const T33 = 'Aquí no hay más opciones. Pulse Repetir para oír la instr
 export const t34 = (queHacer: string) => `Los botones de puntos se usan después. ${queHacer}`;
 export const NO_RESPONDIO = 'La celda no respondió. Pulse Repetir para intentarlo otra vez.';
 export const NO_BAJO = 'La celda no confirmó que bajó.';
-/** Mientras buscar no exista, el último Confirmar vuelve al principio del módulo. */
-export const VUELVE_AL_PRINCIPIO = `Terminó la prueba. ${T1}`;
+export const T10A = 'Ahora, buscar el punto. Se le dirá si acertó. La celda se va a mover.';
+/** T10a, si se omitieron los sonidos. */
+export const T10A_TRAS_LA_PRUEBA = `Terminó la prueba. ${T10A}`;
+export const T10B =
+  'Toque la celda y pulse el botón de ese punto. Para oírlo otra vez, pulse Repetir.';
+/** P71: T10b cuando ya se alcanzó a oír. */
+export const T10B_CORTO = 'Toque la celda y pulse el botón de ese punto.';
+/** P72: el nombre del área de práctica, que también se ve. */
+export const AREA =
+  'Área de práctica. F, D y S: puntos 1, 2 y 3. J, K y L: puntos 4, 5 y 6. Espacio repite.';
 export const ENTRADA_AL_1 = 'Módulo 1, Serie 1: de la a a la jota. Faltan 10 letras por presentar.';
 
 export type AccionDeLaPagina = 'Repetir' | 'Siguiente' | 'Confirmar' | 'Menú';
@@ -105,11 +114,28 @@ export const HASTA = {
     ...Array<AccionDeLaPagina>(3).fill('Confirmar'),
     'Siguiente',
   ],
+  /** T10a: al usar los botones empieza la espera de lectura, que sigue corriendo. */
+  'aviso de buscar': [
+    'Confirmar',
+    ...Array<AccionDeLaPagina>(7).fill('Siguiente'),
+    ...Array<AccionDeLaPagina>(3).fill('Confirmar'),
+    'Siguiente',
+    'Confirmar',
+  ],
 } satisfies Record<string, readonly AccionDeLaPagina[]>;
 export type PasoDelCajetin = keyof typeof HASTA;
 
-/** Los pasos de los sonidos necesitan un navegador con audio. */
-const conAudio = (paso: PasoDelCajetin) => paso.includes('sonido');
+/** Los pasos de los sonidos, y los que siguen, necesitan un navegador con audio. */
+const conAudio = (paso: PasoDelCajetin) => /sonido|buscar/.test(paso);
+
+/**
+ * Lo que dura la espera de lectura con el lector: 70 ms por letra y mínimo 700. Va escrito aquí, no tomado del
+ * narrador.
+ */
+export const loQueTardaEnLeerse = (texto: string) => Math.max(700, 70 * texto.length);
+
+/** Los seis puntos salen en el orden 2, 3, 4, 5, 6 y 1: con el azar fijo, el 1 al 6 se corrige (caso 346). */
+export const conElOrdenFijo = () => vi.spyOn(Math, 'random').mockReturnValue(0.5);
 
 /**
  * Con el lector de pantalla, en ese paso del módulo 0. Los avisos, también los números, y las órdenes a la
@@ -148,4 +174,5 @@ export async function enElCajetinConVoz(...argumentos: Parameters<typeof enElCaj
   return { ...todo, sintesis };
 }
 
+export const area = () => screen.getByRole('application');
 export const region = () => screen.getByRole('status').textContent;
