@@ -321,7 +321,11 @@ export function useInstruccionPendiente({
         seOyeElResultado: false,
         trasElResultado: anunciado?.trasElResultado === true,
         prioridad: 'consigna',
-        retiene: cambiaElPaso || anunciado?.retiene === true,
+        // Con el resultado que se hereda va también si traía una oferta: no se elige antes de oírla (caso 421).
+        retiene:
+          cambiaElPaso ||
+          anunciado?.retiene === true ||
+          (resultado === null && porDecir !== null && anterior?.retiene === true),
         tonoSono: false,
         silencios: narrador.silencios,
         intento: 0,

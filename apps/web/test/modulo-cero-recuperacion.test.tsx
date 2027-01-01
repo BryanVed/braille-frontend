@@ -25,6 +25,7 @@ import {
 } from './ayudas-escritura';
 import * as t from './ayudas-cajetin';
 import {
+  acertar,
   enElCajetin,
   enElDescanso,
   enElPrimerPunto,
@@ -122,20 +123,29 @@ describe('RF-44, caso 461: las teclas le hablan al dispositivo conectado ahora',
 });
 
 describe('RF-44, casos 398, 403, 411, 446 y 457: teclas presionadas mientras vuelve el dispositivo', () => {
-  /** La placa se reinicia y no responde el saludo hasta que F y D ya están presionadas. */
-  async function volverConDosTeclas(falso: Falso) {
+  /** La placa se reinicia y no responde el saludo hasta que se hizo lo de `entretanto`. */
+  async function volverTras(falso: Falso, entretanto: () => void) {
     cambiarOpciones(falso, { responderHello: false });
     falso.recibidos.length = 0;
     falso.reiniciar();
     await pasar(50);
     const saludo = falso.recibidos.filter((mensaje) => mensaje.t === 'hello').at(-1)!;
-    tecla('keyDown', 'f');
-    tecla('keyDown', 'd');
+    entretanto();
     await pasar(50);
     cambiarOpciones(falso, { responderHello: true });
     falso.emitir({ t: 'info', id: saludo.id, proto: 1, fw: '0.0.0-falso', keys: [] });
     await pasar(4_000);
   }
+  /** F se sostiene desde antes del reinicio y hasta después. */
+  const volverTrasSostener = (falso: Falso, entretanto: () => void) => {
+    tecla('keyDown', 'f');
+    return volverTras(falso, entretanto);
+  };
+  const volverConDosTeclas = (falso: Falso) =>
+    volverTras(falso, () => {
+      tecla('keyDown', 'f');
+      tecla('keyDown', 'd');
+    });
 
   it('al buscar, el grupo se ignora hasta soltar todo, y la tecla siguiente cuenta', async () => {
     const { falso, anuncios, audio } = await enElPrimerPunto();
@@ -185,6 +195,74 @@ describe('RF-44, casos 398, 403, 411, 446 y 457: teclas presionadas mientras vue
     tecla('keyDown', 'd');
     await pasar(450);
     expect(anuncios).toEqual([t.T1]);
+  });
+
+  it('411 y 457: en el descanso, una tecla sostenida desde antes del reinicio también es del grupo', async () => {
+    const { falso, anuncios, audio } = await enElPrimerPunto();
+    for (const punto of [2, 3, 4, 5, 6]) await acertar(falso, punto);
+    act(() => t.area().focus());
+    await pulsar(falso, 1);
+    await pasar(500); // F se presiona mientras se oye el último acierto: todavía no cuenta
+    await volverTrasSostener(falso, () => tecla('keyDown', 'd'));
+    expect(anuncios.at(-1)).toBe(t.T41);
+    anuncios.length = 0;
+    audio.notas.length = 0;
+    tecla('keyUp', 'd');
+    tecla('keyDown', 's');
+    await pasar(300);
+    tecla('keyUp', 's');
+    tecla('keyUp', 'f');
+    await pasar(500);
+    expect(anuncios).toEqual([]);
+    expect(audio.sonidos).toEqual([]);
+    tecla('keyDown', 's');
+    await pasar(450);
+    expect(anuncios).toEqual([t.T1]);
+  });
+
+  it('411: al buscar, con una sola tecla sostenida desde antes, otra no responde hasta soltarlas', async () => {
+    const { falso, anuncios, audio } = await enElPrimerPunto();
+    act(() => t.area().focus());
+    await volverTrasSostener(falso, () => undefined);
+    expect(anuncios.at(-1)).toBe(t.T10B_CORTO);
+    anuncios.length = 0;
+    audio.notas.length = 0;
+    await teclear('d');
+    tecla('keyUp', 'f');
+    await pasar(500);
+    expect(anuncios).toEqual([]);
+    expect(audio.sonidos).toEqual([]);
+    await teclear('d');
+    expect(anuncios).toEqual([t11(2)]);
+  });
+
+  it('411 y 446: si el foco sale del área con esa tecla sostenida, no queda atascada', async () => {
+    const { falso, anuncios } = await enElPrimerPunto();
+    act(() => t.area().focus());
+    await volverTrasSostener(falso, () => undefined);
+    act(() => boton('Repetir').focus());
+    fireEvent.keyUp(boton('Repetir'), { code: 'KeyF' });
+    anuncios.length = 0;
+    await teclear('d');
+    expect(anuncios).toEqual([t11(2)]);
+  });
+
+  it('411: si tras el reinicio la conexión falla y el área sale de la página, tampoco', async () => {
+    const { usuario, falso, anuncios } = await enElPrimerPunto();
+    act(() => t.area().focus());
+    tecla('keyDown', 'f');
+    cambiarOpciones(falso, { responderHello: false });
+    falso.reiniciar();
+    await pasar(100);
+    falso.desconectarCable();
+    await pasar(1_200);
+    expect(screen.queryByRole('application')).toBeNull();
+    cambiarOpciones(falso, { responderHello: true });
+    await usuario.click(boton(NOMBRE_BOTON_RECONECTAR));
+    await pasar(1_500);
+    anuncios.length = 0;
+    await teclear('d');
+    expect(anuncios).toEqual([t11(2)]);
   });
 });
 
@@ -277,6 +355,59 @@ describe('RF-44, casos 356, 421 y 461: lo que falta por oír protege', () => {
     expect(sintesis.dichas).toContain(t11(2));
     expect(audio.sonidos).toEqual(['clic', 'otra vez', 'clic', 'acierto']);
   });
+
+  /** Se calló todo antes de publicar el último error, y se pide otra orientación: la explicación se está oyendo. */
+  async function callarYCambiarLaOrientacion(errores: number) {
+    const todo = await enElPrimerPuntoConVoz();
+    const { falso, sintesis } = todo;
+    sintesis.terminaSola = true;
+    if (sintesis.sonando) sintesis.terminar();
+    for (let i = 1; i < errores; i += 1) {
+      await pulsar(falso, 5);
+      await pasar(900);
+    }
+    sintesis.terminaSola = false;
+    await pulsar(falso, 5);
+    act(() => void window.dispatchEvent(new Event('pagehide')));
+    usarEnseguida(boton('Directa, sin espejo'));
+    await pasar(700);
+    expect(sintesis.sonando).toBe('Listo.');
+    sintesis.dichas.length = 0;
+    const oirTodo = async () => {
+      sintesis.terminaSola = true;
+      sintesis.terminar();
+      await pasar(2_000);
+      return sintesis.dichas.join(' ');
+    };
+    return { ...todo, oirTodo };
+  }
+
+  it.each(['Confirmar', 'Siguiente'])(
+    '421: %s no elige antes de que salga una oferta que se había callado; después, sí',
+    async (nombre) => {
+      const { sintesis, oirTodo } = await callarYCambiarLaOrientacion(3);
+      usarEnseguida(boton(nombre));
+      await pasar(200);
+      expect(await oirTodo()).toMatch(
+        new RegExp(`Marcó el punto cinco\\. El que está levantado es el dos\\. ${t.T16}$`),
+      );
+      usarEnseguida(boton(nombre));
+      await pasar(500);
+      expect(sintesis.dichas.at(-1)).toBe(nombre === 'Confirmar' ? seDijo(2) : t.T16_DEJAR);
+    },
+  );
+
+  it.each(['Confirmar', 'Siguiente'])(
+    '419: tras un error callado sin oferta, %s sigue diciendo que no hay más opciones',
+    async (nombre) => {
+      const { oirTodo } = await callarYCambiarLaOrientacion(1);
+      usarEnseguida(boton(nombre));
+      await pasar(200);
+      const dicho = await oirTodo();
+      expect(dicho).toContain('Marcó el punto cinco. No es ese.');
+      expect(dicho.split(t.T33)).toHaveLength(2);
+    },
+  );
 });
 
 describe('RF-44, caso 405: una subida que no se alcanzó a enviar no sale en otro momento', () => {
