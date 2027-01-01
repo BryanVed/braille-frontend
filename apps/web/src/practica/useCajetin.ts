@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import {
+  CELDA_VACIA,
   LETRA_SIN_EMPEZAR,
   PUNTOS,
   accionar as accionarEnElCajetin,
@@ -254,6 +255,8 @@ export function useCajetin({
         if (interrumpidoRef.current) return;
         void ordenarCelda(mascara, {
           sinNombrarla: true,
+          // Si la celda se mueve, subir espera su turno: si entretanto se ordenó otra cosa, ya no se envía (405).
+          ...(mascara !== CELDA_VACIA && { sigueVigente: () => numero === ordenesRef.current }),
           alQuedarQuieta: () => terminar(numero, silencios, true),
           alFallar: () => terminar(numero, silencios, false),
         });
@@ -302,9 +305,13 @@ export function useCajetin({
         if (respondio) alPresentar();
 
         const habiaInstruccion = enCurso() !== null;
+        // Recién ahora se va a saber que la celda no respondió: lo que se pulse antes de decirlo no cuenta (461).
+        const diraQueNoRespondio = dice.some(({ tipo }) => tipo === 'noRespondio');
+        const acabaDeFallar = diraQueNoRespondio && anterior?.estado.celda.estado !== 'fallida';
         const cambiaElPaso =
           seRehace ||
           mascara !== null ||
+          acabaDeFallar ||
           anterior?.esActual !== true ||
           pasoDe(anterior.estado) !== pasoDe(estado);
         const instruye = dice.some(({ tipo }) => !ACOMPANAN.has(tipo) && !RESPUESTAS.has(tipo));
@@ -314,6 +321,7 @@ export function useCajetin({
         if (pideOtra) {
           quedaPorDecir = pedirInstruccion({
             cambiaElPaso,
+            sinSaberQueFallo: diraQueNoRespondio && cambiaElPaso,
             dice: dice.filter(
               (mensaje) =>
                 mensaje !== error && !ACOMPANAN.has(mensaje.tipo) && !RESPUESTAS.has(mensaje.tipo),
@@ -332,7 +340,8 @@ export function useCajetin({
           dice.filter(({ tipo }) => tipo === 'orientacion'),
           estado.celda.estado,
         ).texto;
-        if (instruye && !habiaInstruccion) decirPendiente(cambio);
+        const faltaUnResultado = porPublicar()?.resultado != null;
+        if (instruye && !habiaInstruccion && !faltaUnResultado) decirPendiente(cambio);
         else {
           // Si falta la instrucción, sale después y aparte: no corta la explicación (caso 462), y que esta empiece
           // a oírse no cuenta como haberla dado (caso 421).
@@ -340,7 +349,7 @@ export function useCajetin({
             narrador.narrar(cambio, { prioridad: enCurso() ? 'resultado' : 'consigna' });
           }
           // Aunque el paso no diga nada, el resultado que faltaba sale ya, con el texto que no invita a tocar.
-          if (instruye || (pideOtra && porPublicar()?.resultado)) decirPendiente();
+          if (instruye || (pideOtra && faltaUnResultado)) decirPendiente();
         }
         const noBajo = dice.some(({ tipo }) => tipo === 'noBajo') && !anotarQueNoBajo();
         if (noBajo || quedaPorDecir) fallarEnSilencio({ insiste: true });
@@ -532,6 +541,12 @@ export function useCajetin({
       alResolver: () => void;
     }): boolean => {
       volverABotones(trasReinicio);
+      if (esActual()) {
+        // Lo que se presionó entretanto no es una respuesta, tampoco al soltarlo (caso 398). Sin el cable, el área
+        // salió de la página y no se supo si se soltó: se olvida.
+        if (trasReinicio) lectorRef.current?.descartar();
+        else lectorRef.current?.reiniciar();
+      }
       const actual = cajetinRef.current;
       if (actual === null) return false;
       const paso = reconectar(actual.estado, trasReinicio ? 'reinicio' : 'desconexion');
@@ -548,7 +563,7 @@ export function useCajetin({
       aplicar(paso, { seRehace: true });
       return true;
     },
-    [aplicar, botonesSinSoltarRef, guardar, narrador, volverABotones],
+    [aplicar, botonesSinSoltarRef, esActual, guardar, lectorRef, narrador, volverABotones],
   );
 
   /**

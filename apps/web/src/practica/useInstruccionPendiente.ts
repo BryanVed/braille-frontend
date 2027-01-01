@@ -92,6 +92,8 @@ interface PedidoDeInstruccion {
   espera?: boolean;
   /** El paso mueve la celda: lo que se iba a decir de cómo quedó ya no importa. */
   mueve?: boolean;
+  /** Dirá que la celda no respondió, y todavía no se sabe: hasta entonces los botones no cuentan (caso 461). */
+  sinSaberQueFallo?: boolean;
   /** La persona usó un control: lo que la voz diga del paso anterior se corta. */
   cortaLoQueSuena?: boolean;
 }
@@ -293,6 +295,7 @@ export function useInstruccionPendiente({
       reciente = null,
       espera = false,
       mueve = false,
+      sinSaberQueFallo = false,
       cortaLoQueSuena = false,
     }: PedidoDeInstruccion) => {
       const anterior = pendienteRef.current;
@@ -302,12 +305,19 @@ export function useInstruccionPendiente({
       const { momento, enPausa } = estado;
       const loBusca = momento.tipo === 'buscar' && momento.fase !== 'aviso' && !enPausa;
       const loDiraLaCelda = instruccionDelPaso(estado).length === 0;
-      const faltaba = anunciado !== null || resultado !== null;
+      // Puede ser el de antes de que se callara todo: también falta, aunque nadie lo esté anunciando.
+      const porDecir = resultado ?? (loBusca ? (anterior?.resultado ?? null) : null);
+      const faltaba = anunciado !== null || porDecir !== null;
       pendienteRef.current = {
         dice: dice.length === 0 || faltaba ? null : dice,
-        resultado: resultado ?? (loBusca ? (anterior?.resultado ?? null) : null),
+        resultado: porDecir,
         reciente,
-        protege: resultado !== null || mueve || loDiraLaCelda || anunciado?.protege === true,
+        protege:
+          porDecir !== null ||
+          mueve ||
+          loDiraLaCelda ||
+          sinSaberQueFallo ||
+          anunciado?.protege === true,
         seOyeElResultado: false,
         trasElResultado: anunciado?.trasElResultado === true,
         prioridad: 'consigna',

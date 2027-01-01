@@ -88,22 +88,27 @@ export function useEscrituraEnPantalla({
   );
   const escribirRef = useRef(escribir);
   const alPresionarTeclaRef = useRef(alPresionarTecla);
+  // El lector se crea una vez y dura más que la conexión: sin esto le hablaría al dispositivo anterior (caso 461).
+  const manejarTeclasRef = useRef(manejarTeclas);
+  const manejarAcordeDelTecladoRef = useRef(manejarAcordeDelTeclado);
   useEffect(() => {
     escribirRef.current = escribir;
     alPresionarTeclaRef.current = alPresionarTecla;
-  }, [alPresionarTecla, escribir]);
+    manejarTeclasRef.current = manejarTeclas;
+    manejarAcordeDelTecladoRef.current = manejarAcordeDelTeclado;
+  }, [alPresionarTecla, escribir, manejarAcordeDelTeclado, manejarTeclas]);
   /** Solo se llama desde manejadores de eventos (nunca durante el render). */
   function lector(): LectorSeisTeclas {
     lectorRef.current ??= crearLectorSeisTeclas(
       (m) => {
-        if (esElCajetin()) manejarAcordeDelTeclado(m);
+        if (esElCajetin()) manejarAcordeDelTecladoRef.current(m);
         else escribirRef.current(m, 'teclado');
       },
       (enCurso) => {
         const nuevas = enCurso.presionados & ~tecladoRef.current.presionados;
         tecladoRef.current = enCurso;
         setTeclado(enCurso);
-        if (esElCajetin()) manejarTeclas(enCurso, nuevas);
+        if (esElCajetin()) manejarTeclasRef.current(enCurso, nuevas);
         else if (enCurso.acorde !== 0) alPresionarTeclaRef.current(nuevas !== 0);
       },
     );
