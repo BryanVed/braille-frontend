@@ -363,6 +363,7 @@ function frase(
     // escribir el texto de uno nuevo.
     case 'aciertoAlDictar':
     case 'errorAlDictar':
+    case 'dejadoAlDictar':
     case 'explicacionDelDictado':
     case 'dictar':
     case 'comparar':

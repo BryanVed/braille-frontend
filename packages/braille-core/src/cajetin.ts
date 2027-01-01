@@ -6,6 +6,7 @@ import {
   repetirAlBuscar,
   resolverAlBuscar,
   responderAlBuscar,
+  seOyoLaInvitacion,
   seguirBuscando,
   usoAlBuscar,
   volverABuscar,
@@ -25,11 +26,14 @@ import {
   accionarAlDictar,
   accionarAlFinal,
   empezarDictado,
+  queHacerAlFinal,
   repetirAlDictar,
   regresarAlFinal,
   repetirAlFinal,
   resolverAlDictar,
   responderAlDictar,
+  seOyoAlDictar,
+  seOyoAlFinal,
   terminarEsperaAlDictar,
   usoAlDictar,
   volverAIntentar,
@@ -38,7 +42,9 @@ import {
 } from './cajetin-dictado';
 import {
   asegurarAbajo,
+  conFallaAvisada,
   estadoInicial,
+  faltaAvisarQueNoBajo,
   noHayMas,
   ordenar,
   otraOpcion,
@@ -69,7 +75,8 @@ import {
  * Quien llama:
  * - publica lo que se dice y, si el paso trae `espera`, llama a `terminarEspera` al cumplirse. Un mensaje
  *   nuevo reemplaza la espera anterior;
- * - al publicar una invitación a buscar llama a `seOyoLaInvitacion`, y guarda el estado que devuelve;
+ * - al publicar algo llama a `seOyo` con lo que dijo, y guarda el estado que devuelve: lo que no se oyó se
+ *   vuelve a decir completo;
  * - manda cada orden cuando termina la anterior y llama a `resolverCelda` solo con el resultado de la
  *   última;
  * - dice si los botones de puntos están protegidos: el resultado o la consigna no se han publicado, o no
@@ -262,6 +269,28 @@ export function instruccionDelPaso(estado: EstadoCajetin): readonly MensajeCajet
   return celda.estado === 'pendiente' ? [] : [decirLoConocido(estado, momento)];
 }
 
+/**
+ * Se publicó `dicho`. Lo que se dice una sola vez (cómo terminó, por qué empezó una vuelta, que la celda no bajó)
+ * ya no se repite, y las invitaciones pasan a su forma corta. Con la pregunta de Menú o en pausa no cuenta nada.
+ */
+export function seOyo(anterior: EstadoCajetin, dicho: readonly MensajeCajetin[]): EstadoCajetin {
+  if (anterior.enPausa || anterior.menu !== null) return anterior;
+  const seDijo = (tipo: MensajeCajetin['tipo']) => dicho.some((mensaje) => mensaje.tipo === tipo);
+  const estado =
+    seDijo('noBajo') && faltaAvisarQueNoBajo(anterior) ? conFallaAvisada(anterior) : anterior;
+  const { momento } = estado;
+  switch (momento.tipo) {
+    case 'buscar':
+      return seDijo('buscar') ? seOyoLaInvitacion(estado, momento) : estado;
+    case 'dictado':
+      return seOyoAlDictar(estado, momento, seDijo);
+    case 'final':
+      return seOyoAlFinal(estado, momento, seDijo);
+    default:
+      return estado;
+  }
+}
+
 /** Partes en las que, después de explicar la orientación nueva, se repite qué hacer (caso 462). */
 const REPITEN_QUE_HACER: readonly EstadoCajetin['momento']['tipo'][] = [
   'conocer',
@@ -359,6 +388,8 @@ export function siRozaLosBotones(estado: EstadoCajetin): MensajeCajetin | null {
       return celda.estado === 'fallida'
         ? { tipo: 'noRespondio' }
         : despues(queHacerAlConocer(momento));
+    case 'final':
+      return queHacerAlFinal(momento);
     default:
       return null;
   }

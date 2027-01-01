@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import {
   cambiarSonidos as cambiarSonidosDelCajetin,
   instruccionDelPaso,
-  seOyoLaInvitacion,
+  seOyo,
   type EstadoCajetin,
   type MensajeCajetin,
 } from '@braille/core';
@@ -188,8 +188,8 @@ export function useInstruccionPendiente({
           if (presenta) alPresentar();
           if (!esEsta()) return;
           const { estado, esActual } = cajetinRef.current!;
-          if (dice.some(({ tipo }) => tipo === 'buscar'))
-            guardar(seOyoLaInvitacion(estado), esActual);
+          const oido = seOyo(estado, dice);
+          if (oido !== estado) guardar(oido, esActual);
           pendiente.resultado = null;
           if (faltaraLaInstruccion) {
             pendiente.texto = null;

@@ -153,10 +153,9 @@ function invitarAResponder(estado: EstadoCajetin, momento: MomentoBuscar): PasoC
 }
 
 /** La invitación se alcanzó a oír: desde ahí, Repetir y lo que vuelva a decirla usan la frase corta (P75). */
-export function seOyoLaInvitacion(estado: EstadoCajetin): EstadoCajetin {
-  const { momento } = estado;
+export function seOyoLaInvitacion(estado: EstadoCajetin, momento: MomentoBuscar): EstadoCajetin {
   // En un aviso, la invitación guardada es la del punto que sigue: esa todavía no se dice.
-  if (momento.tipo !== 'buscar' || momento.fase !== 'responder') return estado;
+  if (momento.fase !== 'responder') return estado;
   return con(estado, momento, { invitacion: 'repetir' });
 }
 

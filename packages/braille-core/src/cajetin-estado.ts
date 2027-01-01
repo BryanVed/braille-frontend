@@ -47,7 +47,8 @@ export type MensajeCajetin =
   /** `punto` es null mientras no se deba decir cuál es. */
   | { readonly tipo: 'errorAlBuscar'; readonly recibida: Mascara; readonly punto: Punto | null }
   | { readonly tipo: 'errorAlDictar'; readonly recibida: Mascara; readonly punto: Punto }
-  | { readonly tipo: 'dejado'; readonly punto: Punto }
+  /** Al buscar, la celda se mueve después de oírlo; en el dictado baja enseguida. */
+  | { readonly tipo: 'dejado' | 'dejadoAlDictar'; readonly punto: Punto }
   | { readonly tipo: 'explicacionDelDictado'; readonly orientacion: Orientacion }
   | { readonly tipo: 'dictar'; readonly punto: Punto }
   | { readonly tipo: 'comparar'; readonly punto: Punto; readonly enEspejo: boolean }
@@ -110,7 +111,7 @@ export interface MomentoBuscar {
   /** Ya se dijo cuál es, en esta aparición del punto. */
   readonly revelado: boolean;
   readonly oferta: OpcionDeOferta | null;
-  /** Se conserva hasta que se oye (`seOyoLaInvitacion`); después es `repetir`. */
+  /** Se conserva hasta que se oye (`seOyo`); después es `repetir`. */
   readonly invitacion: InvitacionABuscar;
   /** Se está levantando el punto porque la persona eligió seguir: si confirma, la oferta se cierra. */
   readonly siguiendo: boolean;
@@ -134,6 +135,10 @@ export interface MomentoDictado {
   readonly oferta: OpcionDeOferta | null;
   /** Con qué se respondió: el teclado no va en espejo. */
   readonly origen: EntradaDePuntos;
+  /** La vuelta empezó porque faltan puntos para aprobar, y todavía no se oye (T26). */
+  readonly porAnunciar: boolean;
+  /** Ya se oyó la invitación a comparar, o que no se pudo mostrar: con la oferta puesta, solo se relee la opción. */
+  readonly invitado: boolean;
 }
 
 export interface MomentoFinal {
@@ -143,6 +148,10 @@ export interface MomentoFinal {
     readonly cual: 'repasar' | 'otraVuelta' | 'practicar';
     readonly opcion: OpcionDeOferta;
   } | null;
+  /** Llegó con una bajada que falló: se avisa en el mismo mensaje (caso 374). */
+  readonly trasLaFalla: boolean;
+  /** Ya se oyó cómo terminó: con una oferta puesta, solo se relee la opción. */
+  readonly oido: boolean;
 }
 
 export type MomentoCajetin =
@@ -159,7 +168,7 @@ interface CeldaOrdenada {
   readonly estado: 'pendiente' | 'confirmada' | 'fallida';
   /** Veces que la placa se reinició con esto por levantar (caso 453). */
   readonly reinicios: number;
-  /** Ya se dijo que esta bajada falló: se avisa una sola vez (casos 369 y 374). */
+  /** Ya se oyó que esta bajada falló: se avisa una sola vez (casos 369 y 374). */
   readonly fallaAvisada: boolean;
 }
 
@@ -218,6 +227,15 @@ export const paso = (
   acierto: null,
   irAlModulo1: false,
   ...otros,
+});
+
+/** La celda no confirmó que bajó, y todavía no se oye. Levantar un punto y que falle no es lo mismo. */
+export const faltaAvisarQueNoBajo = ({ celda }: EstadoCajetin): boolean =>
+  celda.estado === 'fallida' && celda.puntos === CELDA_VACIA && !celda.fallaAvisada;
+
+export const conFallaAvisada = (estado: EstadoCajetin): EstadoCajetin => ({
+  ...estado,
+  celda: { ...estado.celda, fallaAvisada: true },
 });
 
 export const noHayMas = (estado: EstadoCajetin): PasoCajetin =>
