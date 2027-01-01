@@ -25,7 +25,7 @@ import {
   type PasoCajetin,
 } from '@braille/core';
 import { SUELTE_LOS_BOTONES, soloListo } from '../narracion/guion';
-import { decirDelCajetin, parteDe, volvioAlCajetin } from '../narracion/guion-cajetin';
+import { decirDelCajetin, hayArea, parteDe, volvioAlCajetin } from '../narracion/guion-cajetin';
 import type { Narrador } from '../narracion/narrador';
 import { ESPERA_DEL_TONO_MS, type Sonidos } from '../sonido/sonidos';
 import type { Ajustes } from './useAjustes';
@@ -83,9 +83,6 @@ const abreUnaRespuesta = ({ momento, menu, enPausa }: EstadoCajetin) =>
 /** Está diciendo cómo le fue o qué viene, antes de mover la celda. */
 const esUnAviso = ({ momento }: EstadoCajetin) =>
   momento.tipo === 'buscar' && momento.fase === 'aviso';
-
-/** El área donde se responde está en la página. */
-const hayArea = (estado: EstadoCajetin) => parteDe(estado) === 'buscar' && !estado.enPausa;
 
 const alAzar = () =>
   PUNTOS.map((punto) => ({ punto, orden: Math.random() }))
@@ -475,8 +472,8 @@ export function useCajetin({
     lectorRef.current?.reiniciar();
     if (estadoAlDia) {
       const paso = volverAlCajetin(estadoAlDia);
-      const seDice = narrador.usaVoz && paso.estado.momento.tipo !== 'entrada'; // T1 ya nombra el módulo
-      aplicar(paso, { enfocar: true, ...(seDice && { frase: volvioAlCajetin(paso.estado) }) });
+      const frase = narrador.usaVoz ? volvioAlCajetin(paso.estado) : '';
+      aplicar(paso, { enfocar: true, frase });
       return;
     }
     const { estado, ...entrada } = empezarCajetin({

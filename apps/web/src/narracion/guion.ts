@@ -147,11 +147,13 @@ const enPalabras = (puntos: readonly Punto[]) => puntos.map((p) => NUMEROS[p]);
 /** "el punto dos", "los puntos dos y cinco". */
 export const cualesPuntos = (puntos: readonly Punto[]) =>
   `${puntos.length === 1 ? 'el punto' : 'los puntos'} ${listar(enPalabras(puntos))}`;
+const conArticulo = (puntos: readonly Punto[]) => listar(enPalabras(puntos).map((n) => `el ${n}`));
+/** "el punto dos" o "el dos y el cinco". */
+export const losPuntos = (puntos: readonly Punto[]) =>
+  puntos.length === 1 ? cualesPuntos(puntos) : conArticulo(puntos);
 /** "Sobra el dos.", "Sobran el dos y el tres.", o nada si no sobra ninguno. */
 export const cualesSobran = (puntos: readonly Punto[]) =>
-  puntos.length === 0
-    ? ''
-    : `${puntos.length === 1 ? 'Sobra' : 'Sobran'} ${listar(enPalabras(puntos).map((n) => `el ${n}`))}.`;
+  puntos.length === 0 ? '' : `${puntos.length === 1 ? 'Sobra' : 'Sobran'} ${conArticulo(puntos)}.`;
 
 function decirNumeros(nuevos: string, repetidos: readonly Punto[]): string {
   const frases = nuevos === '' ? [] : [nuevos];

@@ -10,8 +10,8 @@ import { BotonNarrado } from '../BotonNarrado';
 import {
   AREA_DEL_CAJETIN,
   BOTONES_DEL_CAJETIN,
-  OPCIONES_AL_BUSCAR,
-  parteDe,
+  hayArea,
+  opcionesEscritas,
   resultadoEscrito,
   tituloDelCajetin,
   verDelCajetin,
@@ -65,8 +65,7 @@ export function SeccionCajetin({
     seBusca && ultimoError?.tipo === 'errorAlBuscar'
       ? resultadoEscrito(ultimoError, estado.celda.estado)
       : null;
-  // Ya elegida la de seguir, falta que la celda responda: no se ofrece otra vez.
-  const opcion = seBusca && !momento.siguiendo ? momento.oferta : null;
+  const opciones = celdaLista ? opcionesEscritas(estado) : null;
   const botones = BOTONES_DEL_CAJETIN.filter(
     ({ accion }) => hayDispositivo || accion === 'repetir',
   );
@@ -78,16 +77,16 @@ export function SeccionCajetin({
       </h2>
       {enLaCelda !== null && <p className="en-la-celda">{enLaCelda}</p>}
       {resultado !== null && <p className="resultado-al-buscar">{resultado}</p>}
-      {opcion !== null && (
+      {opciones !== null && (
         <ul className="opciones-al-buscar" aria-label="Opciones">
-          {OPCIONES_AL_BUSCAR.map((texto, i) => (
-            <li key={texto} aria-current={opcion === i + 1 ? 'true' : undefined}>
+          {opciones.textos.map((texto, i) => (
+            <li key={texto} aria-current={opciones.actual === i + 1 ? 'true' : undefined}>
               {texto}
             </li>
           ))}
         </ul>
       )}
-      {hayDispositivo && parteDe(estado) === 'buscar' && (
+      {hayDispositivo && hayArea(estado) && (
         /* Área de aplicación: el lector de pantalla pasa las teclas de los puntos al sitio. Está antes de los
            cuatro botones (caso 418) y tiene `id` para devolverle el foco al volver el dispositivo (caso 444). */
         /* eslint-disable jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-noninteractive-tabindex */
