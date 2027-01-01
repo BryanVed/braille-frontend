@@ -35,7 +35,19 @@ function montar(firmware: OpcionesFirmwareFalso = {}, adaptador: OpcionesWebSeri
   return { falso, dispositivo, estados, ignoradas };
 }
 
+/**
+ * Para las pruebas que dependen de qué temporizador vence primero. Con el reloj real, si el equipo se
+ * detiene un momento, el `ack` puede salir antes que la espera de la prueba, o un plazo vencer antes que el `ack`.
+ */
+async function conectarConRelojSimulado(dispositivo: DispositivoWebSerial) {
+  vi.useFakeTimers();
+  const conexion = dispositivo.conectar();
+  await vi.advanceTimersByTimeAsync(10); // lo que tarda en arrancar el firmware falso
+  await conexion;
+}
+
 afterEach(async () => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   await Promise.all(abiertos.splice(0).map((d) => d.desconectar()));
 });
@@ -210,16 +222,17 @@ describe('lectura: mostrar una celda', () => {
 
   it('no resuelve antes del ack: la celda se da por quieta solo cuando el firmware lo confirma', async () => {
     const { falso, dispositivo } = montar({ retardoAckMs: 100 }, { timeoutAckMs: 500 });
-    await dispositivo.conectar();
+    await conectarConRelojSimulado(dispositivo);
     let resuelta = false;
 
     const orden = dispositivo.mostrarCelda(9).then(() => {
       resuelta = true;
     });
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.advanceTimersByTimeAsync(99);
     expect(resuelta).toBe(false);
     expect(dispositivo.estado).toBe('moviendo');
 
+    await vi.advanceTimersByTimeAsync(1);
     await orden;
     expect(resuelta).toBe(true);
     expect(falso.celda).toBe(9);
@@ -230,9 +243,11 @@ describe('lectura: mostrar una celda', () => {
     // entonces el reintento ya salió y el firmware, que sigue moviendo, le respondió BUSY. El
     // primer `id` sigue pendiente y su ack confirma la orden (ADR-0019, sección 2).
     const { falso, dispositivo } = montar({ retardoAckMs: 120 }, { timeoutAckMs: 80 });
-    await dispositivo.conectar();
+    await conectarConRelojSimulado(dispositivo);
 
-    await dispositivo.mostrarCelda(9);
+    const orden = dispositivo.mostrarCelda(9);
+    await vi.advanceTimersByTimeAsync(120);
+    await orden;
 
     expect(falso.solapamientos).toBe(1);
     expect(falso.celda).toBe(9);
@@ -258,13 +273,15 @@ describe('lectura: mostrar una celda', () => {
 
   it('envía un comando a la vez aunque se pidan varios seguidos', async () => {
     const { falso, dispositivo } = montar({ retardoAckMs: 20 });
-    await dispositivo.conectar();
+    await conectarConRelojSimulado(dispositivo);
 
-    await Promise.all([
+    const ordenes = Promise.all([
       dispositivo.mostrarCelda(1),
       dispositivo.mostrarCelda(3),
       dispositivo.limpiar(),
     ]);
+    await vi.advanceTimersByTimeAsync(3 * 20);
+    await ordenes;
 
     expect(falso.solapamientos).toBe(0);
     expect(falso.celda).toBe(0);
