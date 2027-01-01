@@ -392,6 +392,8 @@ async function cruzarAlBuscar(
   expect(audio.sonidos).toEqual(sonidosAntes);
   const ordenesAntes = ordenes(falso).length;
   const frasesAntes = linea.length;
+  /** Lo que la voz ya tenía por decir: puede empezar antes de irse, y después se dice entero. */
+  const porEmpezar = conVoz && !oida ? sintesis.sonando : '';
 
   await evento.hacer(cruce);
   await pasar(100);
@@ -401,6 +403,7 @@ async function cruzarAlBuscar(
 
   // Lo que debe oírse después, en orden.
   const fallaLaVoz = evento === EVENTOS[FALLA_LA_VOZ];
+  const cambiaDeModo = evento === EVENTOS['cambiar de modo'];
   const final = paso.sigue ? [paso.sigue.dice] : [];
   const seLevanto = como === 'confirma' || paso.mueve === 0;
   const loSuyo = paso.dice?.[clase];
@@ -411,11 +414,25 @@ async function cruzarAlBuscar(
   } else if (loSuyo) cola = typeof loSuyo === 'function' ? loSuyo(oida) : loSuyo;
   else if (clase === 'ajeno' || clase === 'botones') {
     // Una confirmación corta con la voz el aviso que se oye: se dice otra vez, y la espera empieza de nuevo.
-    const laCorta = conVoz && paso.sigue !== undefined && clase === 'ajeno' && !fallaLaVoz;
+    // Al cambiar de modo, el aviso sale en el nuevo, también del lector a la voz (caso 393).
+    const laCorta =
+      (conVoz || cambiaDeModo) && paso.sigue !== undefined && clase === 'ajeno' && !fallaLaVoz;
     const llego = (oida && !(laCorta && evento !== EVENTOS['que venza la sesión'])) || fallaLaVoz;
     cola = llego ? final : [paso.instruccion, ...final];
   } else cola = [paso.instruccion, ...final];
   const esperado = cola.join(' ');
+
+  // Con la voz recién puesta, la celda espera a que termine el aviso, no el tiempo que tardaría el lector.
+  if (cambiaDeModo && !conVoz && paso.sigue) {
+    const loUltimo = () => paso.instruccion.endsWith(sintesis.sonando) && sintesis.sonando !== '';
+    for (let parte = 0; parte < 10 && !loUltimo(); parte += 1) {
+      if (sintesis.sonando) sintesis.terminar();
+      await pasar(100);
+    }
+    expect(loUltimo(), linea.join(' ')).toBe(true);
+    await pasar(t.loQueTardaEnLeerse(paso.instruccion) + 1_000);
+    expect(ordenes(falso).slice(ordenesAntes), linea.join(' ')).toEqual([]);
+  }
 
   sintesis.terminaSola = true;
   if (sintesis.sonando) sintesis.terminar();
@@ -449,8 +466,7 @@ async function cruzarAlBuscar(
   const veces = (frase: string) => cola.join(' ').split(frase).length - 1;
   for (const frase of new Set(linea)) {
     const debidas = veces(frase) + (linea.slice(0, frasesAntes).includes(frase) ? 1 : 0);
-    // Antes de irse, la voz pudo empezar el aviso que después se dice entero.
-    const deSobra = paso.instruccion.includes(frase) ? 1 : 0;
+    const deSobra = frase === porEmpezar ? 1 : 0;
     const otras = linea.filter((otra) => otra === frase).length;
     expect(otras, `«${frase}» en ${dicho}`).toBeLessThanOrEqual(Math.max(1, debidas + deSobra));
   }
@@ -493,6 +509,7 @@ async function cruzarAlBuscar(
   await pasar(1_500);
   const tras = [...linea, document.querySelector('p.anuncio')?.textContent ?? ''].join(' ');
   expect(tras, dicho).toContain(paso.busca === null ? t.T1 : t.t11(paso.busca));
+  expect(tras, dicho).not.toContain(t.T33);
   expect(screen.queryByText(t.T33)).toBeNull();
 }
 
