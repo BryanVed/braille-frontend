@@ -1,10 +1,17 @@
 import type { KeyboardEvent, Ref } from 'react';
-import { queSeVeDeLoConocido, type AccionDeControl, type EstadoCajetin } from '@braille/core';
+import {
+  queSeVeDeLoConocido,
+  type AccionDeControl,
+  type EstadoCajetin,
+  type MensajeCajetin,
+} from '@braille/core';
+import type { LectorSeisTeclas } from '@braille/device';
 import { BotonNarrado } from '../BotonNarrado';
 import {
   AREA_DEL_CAJETIN,
   BOTONES_DEL_CAJETIN,
   parteDe,
+  resultadoEscrito,
   tituloDelCajetin,
   verDelCajetin,
 } from '../narracion/guion-cajetin';
@@ -12,6 +19,8 @@ import type { Narrador } from '../narracion/narrador';
 
 interface PropsSeccionCajetin {
   estado: EstadoCajetin;
+  /** El último error del punto que se busca, o null. */
+  ultimoError: MensajeCajetin | null;
   /** Sin él solo queda Repetir, que dice qué pasa con el dispositivo (caso 407). */
   hayDispositivo: boolean;
   /** false también mientras se reinicia: lo que estaba arriba ya no está, y los botones siguen (caso 403). */
@@ -20,6 +29,8 @@ interface PropsSeccionCajetin {
   refSeccion: Ref<HTMLElement>;
   refTitulo: Ref<HTMLHeadingElement>;
   refArea: Ref<HTMLDivElement>;
+  /** Solo se llama desde los manejadores de teclado. */
+  lector: () => LectorSeisTeclas;
   onAccionar: (accion: AccionDeControl) => void;
 }
 
@@ -31,19 +42,26 @@ function ignorarRepetido(evento: KeyboardEvent) {
 /**
  * Módulo 0 (RF-44): qué parte es, qué hay arriba en la celda y los cuatro botones, siempre en el mismo orden.
  * Un botón que no tiene nada que hacer lo dice, y así el foco nunca se pierde. Lo que está arriba se escribe
- * solo cuando la celda lo confirma.
+ * solo cuando la celda lo confirma. El último error también queda escrito, fuera de la región de avisos: el lector ya
+ * lo dijo (caso 413).
  */
 export function SeccionCajetin({
   estado,
+  ultimoError,
   hayDispositivo,
   celdaLista,
   narrador,
   refSeccion,
   refTitulo,
   refArea,
+  lector,
   onAccionar,
 }: PropsSeccionCajetin) {
   const enLaCelda = celdaLista ? verDelCajetin(queSeVeDeLoConocido(estado)) : null;
+  const resultado =
+    celdaLista && estado.menu === null && ultimoError?.tipo === 'errorAlBuscar'
+      ? resultadoEscrito(ultimoError, estado.celda.estado)
+      : null;
   const botones = BOTONES_DEL_CAJETIN.filter(
     ({ accion }) => hayDispositivo || accion === 'repetir',
   );
@@ -54,6 +72,7 @@ export function SeccionCajetin({
         {tituloDelCajetin(estado)}
       </h2>
       {enLaCelda !== null && <p className="en-la-celda">{enLaCelda}</p>}
+      {resultado !== null && <p className="resultado-al-buscar">{resultado}</p>}
       {hayDispositivo && parteDe(estado) === 'buscar' && (
         /* Área de aplicación: el lector de pantalla pasa las teclas de los puntos al sitio. Está antes de los
            cuatro botones (caso 418) y tiene `id` para devolverle el foco al volver el dispositivo (caso 444). */
@@ -66,10 +85,16 @@ export function SeccionCajetin({
           tabIndex={0}
           aria-label={AREA_DEL_CAJETIN}
           onKeyDown={(evento) => {
-            if (evento.code !== 'Space') return;
-            evento.preventDefault();
-            if (!evento.repeat) onAccionar('repetir');
+            if (lector().teclaAbajo(evento.code, evento.repeat)) evento.preventDefault();
+            else if (evento.code === 'Space') {
+              evento.preventDefault();
+              if (!evento.repeat) onAccionar('repetir');
+            }
           }}
+          onKeyUp={(evento) => {
+            if (lector().teclaArriba(evento.code)) evento.preventDefault();
+          }}
+          onBlur={() => lector().reiniciar()}
         >
           {AREA_DEL_CAJETIN}
         </div>

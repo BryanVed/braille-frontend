@@ -372,6 +372,12 @@ select {
   font-size: 2rem;
 }
 
+/* Último error al buscar el punto (RF-44). */
+.resultado-al-buscar {
+  margin: 0.25rem 0 0.75rem;
+  font-size: 1.25rem;
+}
+
 /* Visor y celda virtual lado a lado cuando el panel de escritura tiene espacio. */
 .rejilla-escritura {
   display: grid;

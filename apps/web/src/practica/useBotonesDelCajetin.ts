@@ -4,12 +4,13 @@ import {
   puntosDeBotones,
   siRozaLosBotones,
   soltarPuntos,
+  type EntradaDePuntos,
   type EstadoCajetin,
   type Mascara,
   type PasoCajetin,
 } from '@braille/core';
 import { SIN_ACORDE, type AcordeEnCurso } from '@braille/device';
-import { decirDelCajetin } from '../narracion/guion-cajetin';
+import { decirDelCajetin, parteDe } from '../narracion/guion-cajetin';
 import type { Narrador } from '../narracion/narrador';
 import type { Sonidos } from '../sonido/sonidos';
 import type { Botones } from './useBotones';
@@ -20,14 +21,27 @@ interface PartesDeLosBotones {
   narrador: Narrador;
   sonidos: Sonidos;
   botonesSinSoltarRef: EstadoDelDispositivo['botonesSinSoltarRef'];
+  interrumpidoRef: EstadoDelDispositivo['interrumpidoRef'];
   /** Los reciben las letras cuando se practica otro módulo. */
   botones: Botones;
   /** El avance es de `useCajetin`: aquí se lee, y cambia con `aplicar` o, con otro módulo, con `guardar`. */
   cajetinRef: Readonly<RefObject<CajetinEnCurso | null>>;
   guardar: (estado: EstadoCajetin, esActual: boolean) => void;
-  aplicar: (paso: PasoCajetin) => void;
-  /** Lo que falta decir en el paso, o null: mientras falte, un roce no se responde. */
-  porPublicar: () => object | null;
+  aplicar: (paso: PasoCajetin, opciones?: { respondio: { sono: boolean } }) => void;
+  /**
+   * Lo que falta decir en el paso, o null: mientras falte, un roce no se responde y, si `protege`, los botones de
+   * puntos no cuentan.
+   */
+  porPublicar: () => { protege: boolean } | null;
+}
+
+/** Tras un error, lo mínimo que tarda en valer el siguiente botón, aunque el texto ya haya salido (caso 356). */
+const PROTECCION_MS = 400;
+
+/** Lo que va de la respuesta que se está dando con esa entrada, en puntos. */
+function respuestaEnCurso({ grupos }: EstadoCajetin, entrada: EntradaDePuntos): Mascara {
+  const grupo = grupos[entrada];
+  return typeof grupo === 'object' && grupo.uso === 'responder' ? grupo.puntos : 0;
 }
 
 /** Los números de la prueba libre valen mientras se siga en ella (casos 331 a 335). */
@@ -36,12 +50,14 @@ export const sigueEnLaPrueba = ({ momento, menu, enPausa }: EstadoCajetin) =>
 
 /**
  * Los botones de puntos en el módulo 0 (RF-44): convierte cada `press` y cada `chord` en un paso, y decide si
- * suena el clic, si se dice el número y si fue un roce. Con otro módulo los entrega también a las letras.
+ * suena el clic, si se dice el número y si fue un roce. Con otro módulo los entrega también a las letras. Al buscar
+ * atiende también el teclado de seis teclas.
  */
 export function useBotonesDelCajetin({
   narrador,
   sonidos,
   botonesSinSoltarRef,
+  interrumpidoRef,
   botones,
   cajetinRef,
   guardar,
@@ -57,6 +73,34 @@ export function useBotonesDelCajetin({
    * de lo que se tenía presionado antes: se descarta (caso 404).
    */
   const puedeSerDeAntesRef = useRef(false);
+  /** Hasta cuándo no cuenta lo que se pulse, tras un error. */
+  const protegidoHastaRef = useRef(0);
+
+  /** Al buscar, todavía no se sabe qué pasó o qué hay que hacer: lo que se empiece a pulsar no cuenta. */
+  const estaProtegido = useCallback(
+    (estado: EstadoCajetin) =>
+      parteDe(estado) === 'buscar' &&
+      (performance.now() < protegidoHastaRef.current || porPublicar()?.protege === true),
+    [porPublicar],
+  );
+
+  /**
+   * Cumple el paso que dio lo pulsado al buscar: el clic de cada punto nuevo de la respuesta y, si con esto se
+   * respondió, su tono. `pulsados`, en puntos: los que se acaban de presionar.
+   */
+  const responder = useCallback(
+    (antes: EstadoCajetin, paso: PasoCajetin, entrada: EntradaDePuntos, pulsados: Mascara) => {
+      const nuevos =
+        pulsados & respuestaEnCurso(paso.estado, entrada) & ~respuestaEnCurso(antes, entrada);
+      sonidos.clic({ nuevos, repetidos: 0 });
+      const fallo = paso.dice.some(({ tipo }) => tipo === 'errorAlBuscar');
+      if (fallo) protegidoHastaRef.current = performance.now() + PROTECCION_MS;
+      if (fallo || paso.dice.some(({ tipo }) => tipo === 'aciertoAlBuscar')) {
+        aplicar(paso, { respondio: { sono: sonidos.tono(fallo ? 'otra vez' : 'acierto') } });
+      } else aplicar(paso);
+    },
+    [aplicar, sonidos],
+  );
 
   /**
    * Llegó algo de los botones de puntos. En la prueba suena el clic y se dice el número, aunque el ajuste de
@@ -80,10 +124,10 @@ export function useBotonesDelCajetin({
         sonidos.clic(enPuntos(pulsados));
         narrador.decirPuntos(enPuntos(nuevosBotones), { sueltos: true });
       }
-      aplicar(paso);
+      responder(antes, paso, 'botones', enPuntos(pulsados).nuevos);
       if (roce) narrador.narrar(decirDelCajetin([roce], antes.celda.estado).texto);
     },
-    [aplicar, narrador, porPublicar, sonidos],
+    [narrador, porPublicar, responder, sonidos],
   );
 
   const manejarPulsadores = useCallback(
@@ -94,7 +138,7 @@ export function useBotonesDelCajetin({
       if (actual !== null && nuevo.acorde !== 0) {
         const { presionados, acorde } = vistosRef.current;
         vistosRef.current = nuevo;
-        const paso = presionarPuntos(actual.estado, 'botones', nuevo);
+        const paso = presionarPuntos(actual.estado, 'botones', nuevo, estaProtegido(actual.estado));
         if (actual.esActual) {
           const pulsados = nuevo.presionados & ~presionados;
           atenderBotones(actual.estado, paso, pulsados | (nuevo.acorde & ~acorde), pulsados);
@@ -102,7 +146,7 @@ export function useBotonesDelCajetin({
       }
       if (!actual?.esActual) pulsadoresDeLasLetras(nuevo);
     },
-    [atenderBotones, cajetinRef, guardar, pulsadoresDeLasLetras],
+    [atenderBotones, cajetinRef, estaProtegido, guardar, pulsadoresDeLasLetras],
   );
 
   const manejarAcorde = useCallback(
@@ -113,13 +157,38 @@ export function useBotonesDelCajetin({
       if (actual !== null) {
         const recientes = esDeAntes ? 0 : acorde & ~vistosRef.current.acorde; // si se perdió el `press`
         vistosRef.current = SIN_ACORDE;
-        const paso = soltarPuntos(actual.estado, 'botones', acorde);
+        const paso = soltarPuntos(actual.estado, 'botones', acorde, estaProtegido(actual.estado));
         if (actual.esActual) atenderBotones(actual.estado, paso, recientes, 0);
         else guardar(paso.estado, false);
       }
       if (!actual?.esActual) acordeDeLasLetras(acorde);
     },
-    [atenderBotones, cajetinRef, guardar, acordeDeLasLetras],
+    [atenderBotones, cajetinRef, estaProtegido, guardar, acordeDeLasLetras],
+  );
+
+  /**
+   * Cambiaron las teclas de puntos, con este módulo a la vista. `nuevas`: las que se acaban de presionar. Vacío
+   * después del acorde, o porque se descartaron: no hay nada que cumplir.
+   */
+  const manejarTeclas = useCallback(
+    (enCurso: AcordeEnCurso, nuevas: Mascara) => {
+      const { estado } = cajetinRef.current!;
+      const protegido = interrumpidoRef.current || estaProtegido(estado);
+      const paso = presionarPuntos(estado, 'teclado', enCurso, protegido);
+      if (enCurso.acorde === 0) guardar(paso.estado, true);
+      else responder(estado, paso, 'teclado', nuevas);
+    },
+    [cajetinRef, estaProtegido, guardar, interrumpidoRef, responder],
+  );
+
+  /** Soltó todas las teclas. Si no se vio empezar, se presionaron antes de que volviera el dispositivo. */
+  const manejarAcordeDelTeclado = useCallback(
+    (acorde: Mascara) => {
+      const { estado } = cajetinRef.current!;
+      if (estado.grupos.teclado === 'suelto') return;
+      responder(estado, soltarPuntos(estado, 'teclado', acorde), 'teclado', 0);
+    },
+    [cajetinRef, responder],
   );
 
   /** El dispositivo dice si hay botones apoyados desde antes, y no entrega lo que se haga con ellos. */
@@ -143,6 +212,8 @@ export function useBotonesDelCajetin({
   return {
     manejarPulsadores,
     manejarAcorde,
+    manejarTeclas,
+    manejarAcordeDelTeclado,
     olvidarLoDeAntes,
     interrumpirBotones,
     volverABotones,

@@ -197,6 +197,7 @@ export function Practica({
     entradas,
     celda,
     respuesta,
+    cajetin,
   });
   const {
     presentarLetra,
@@ -317,12 +318,14 @@ export function Practica({
       {estadoDelCajetin && !estadoDelCajetin.enPausa && (
         <SeccionCajetin
           estado={estadoDelCajetin}
+          ultimoError={cajetin.ultimoError}
           hayDispositivo={practicaDisponible}
           celdaLista={practicaDisponible && puedeMoverCelda(estado)}
           narrador={narrador}
           refSeccion={cajetin.seccionRef}
           refTitulo={cajetin.tituloRef}
           refArea={cajetin.areaRef}
+          lector={lector}
           onAccionar={practicaDisponible ? accionar : repetirAvisoDeConexion}
         />
       )}

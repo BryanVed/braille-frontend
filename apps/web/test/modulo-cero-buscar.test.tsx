@@ -14,7 +14,13 @@ import {
   soltar,
 } from './ayudas-escritura';
 import * as t from './ayudas-cajetin';
-import { enElCajetin, enElCajetinConVoz, loQueTardaEnLeerse, usar } from './ayudas-cajetin';
+import {
+  enElCajetin,
+  enElCajetinConVoz,
+  loQueTardaEnLeerse,
+  usar,
+  usarEnseguida,
+} from './ayudas-cajetin';
 import { boton } from './ayudas-modulo';
 
 usarRelojSimulado();
@@ -113,8 +119,9 @@ describe('RF-44, casos 344 y 412: el aviso, la espera de lectura y el primer pun
   });
 
   it('412: Repetir antes de que salga el aviso no lo dice dos veces', async () => {
-    const { usuario, anuncios } = await empezarABuscar();
-    await usuario.click(boton('Repetir'));
+    const { anuncios } = await enElCajetin('segundo sonido');
+    usarEnseguida(boton('Confirmar'));
+    usarEnseguida(boton('Repetir'));
     await pasar(3_000);
     expect(anuncios).toEqual([t.T10A]);
   });

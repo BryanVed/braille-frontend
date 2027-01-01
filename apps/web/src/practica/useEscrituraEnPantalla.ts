@@ -5,6 +5,7 @@ import * as guion from '../narracion/guion';
 import type { OrigenAcorde } from '../narracion/guion';
 import type { Sonidos } from '../sonido/sonidos';
 import { bit } from './bit';
+import type { Cajetin } from './useCajetin';
 import type { Celda } from './useCelda';
 import type { EstadoDelDispositivo } from './useDispositivo';
 import type { Entradas } from './useEntradas';
@@ -21,6 +22,8 @@ interface PartesDeEscrituraEnPantalla {
   entradas: Entradas;
   celda: Celda;
   respuesta: Respuesta;
+  /** Mientras se practica el módulo 0, el teclado es suyo (RF-44). */
+  cajetin: Cajetin;
 }
 
 /** Las dos entradas de la pantalla, el teclado y la celda virtual: responden de una vez (RF-14). */
@@ -31,6 +34,7 @@ export function useEscrituraEnPantalla({
   entradas,
   celda,
   respuesta,
+  cajetin,
 }: PartesDeEscrituraEnPantalla) {
   const { interrumpidoRef } = estadoDelDispositivo;
   const { anunciar, anunciarSinMover, comparacionRef } = pedidos;
@@ -44,6 +48,8 @@ export function useEscrituraEnPantalla({
   } = entradas;
   const { bajarAlEscribir } = celda;
   const { cerrarSiVencio, evaluarRespuesta, volverAIntentar } = respuesta;
+
+  const { esActual: esElCajetin, manejarTeclas, manejarAcordeDelTeclado } = cajetin;
 
   /** Lo que se escribe en pantalla es una respuesta completa y siempre directa (RF-14). */
   const escribir = useCallback(
@@ -89,12 +95,16 @@ export function useEscrituraEnPantalla({
   /** Solo se llama desde manejadores de eventos (nunca durante el render). */
   function lector(): LectorSeisTeclas {
     lectorRef.current ??= crearLectorSeisTeclas(
-      (m) => escribirRef.current(m, 'teclado'),
+      (m) => {
+        if (esElCajetin()) manejarAcordeDelTeclado(m);
+        else escribirRef.current(m, 'teclado');
+      },
       (enCurso) => {
-        const esNueva = (enCurso.presionados & ~tecladoRef.current.presionados) !== 0;
+        const nuevas = enCurso.presionados & ~tecladoRef.current.presionados;
         tecladoRef.current = enCurso;
         setTeclado(enCurso);
-        if (enCurso.acorde !== 0) alPresionarTeclaRef.current(esNueva);
+        if (esElCajetin()) manejarTeclas(enCurso, nuevas);
+        else if (enCurso.acorde !== 0) alPresionarTeclaRef.current(nuevas !== 0);
       },
     );
     return lectorRef.current;

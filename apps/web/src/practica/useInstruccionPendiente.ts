@@ -4,10 +4,11 @@ import {
   instruccionDelPaso,
   seOyoLaInvitacion,
   type EstadoCajetin,
+  type MensajeCajetin,
 } from '@braille/core';
 import { noConfirmoQueBajo } from '../narracion/guion';
 import { decirDelCajetin, unir } from '../narracion/guion-cajetin';
-import type { Narrador } from '../narracion/narrador';
+import type { Narrador, OpcionesMensaje } from '../narracion/narrador';
 import { ESPERA_DEL_TONO_MS, type Sonidos } from '../sonido/sonidos';
 import type { CajetinEnCurso } from './useCajetin';
 import type { Celda } from './useCelda';
@@ -29,15 +30,23 @@ interface PartesDeLaInstruccion {
 
 /**
  * La instrucción del paso, mientras no llegue a la persona o, si es un aviso con espera, mientras no se termine de
- * oír. No guarda qué decir: se arma al decirla, con el estado de ese momento. Las confirmaciones van aparte y no se
- * vuelven a pedir: vale la última.
+ * oír. No guarda qué decir, salvo el resultado de un error, que el estado no tiene: se arma al decirla, con el estado
+ * de ese momento. Las confirmaciones van aparte y no se vuelven a pedir: vale la última.
  *
  * Solo se va de cuatro formas: se cumplió, otra la reemplaza, se olvida (`olvidarPendiente`), o se calló todo. En
  * la última se queda, pero no habla sola: la retoma lo próximo que pida la persona o `renovarPendiente`.
  */
 interface Pendiente {
-  /** Se dice antes, en el mismo mensaje. */
-  antes: string;
+  /** El error que todavía no llega a la persona: va delante, en el mismo mensaje. */
+  resultado: MensajeCajetin | null;
+  /** Lo acaba de responder: sale enseguida, después de su tono. Solo vale la primera vez que se dice. */
+  reciente: Reciente | null;
+  /** Mientras no se publique, los botones de puntos no cuentan (casos 345 y 356). */
+  protege: boolean;
+  /** La voz dice el resultado, y la instrucción que falta no lo debe cortar: espera a que termine. */
+  seOyeElResultado: boolean;
+  /** La de lo que se narró la última vez: qué espera a qué. */
+  prioridad: OpcionesMensaje['prioridad'];
   /** El paso cambió: hasta que se publique, Siguiente y Confirmar no lo dejan atrás (caso 421). */
   retiene: boolean;
   /** Su tono ya sonó: si falta el texto, sale solo el texto (caso 340). */
@@ -58,11 +67,18 @@ interface Pendiente {
   avisado: boolean;
 }
 
+interface Reciente {
+  /** Lo que tarda en salir el texto: deja oír el tono (RF-36). */
+  esperaMs: number;
+}
+
 /** Lo que pide un paso a la instrucción que lo presenta. */
 interface PedidoDeInstruccion {
   cambiaElPaso: boolean;
-  /** Va delante, en el mismo mensaje, si el paso cambió. */
-  antes?: string;
+  /** Respondió mal: qué marcó y, si ya se dice, cuál era. */
+  resultado?: MensajeCajetin | null;
+  /** El paso sale de una respuesta. */
+  reciente?: Reciente | null;
   /** El paso es un aviso: lo que sigue sale cuando se termine de oír. */
   espera?: boolean;
   /** El paso mueve la celda: lo que se iba a decir de cómo quedó ya no importa. */
@@ -102,14 +118,25 @@ export function useInstruccionPendiente({
       const pendiente = pendienteRef.current;
       const actual = cajetinRef.current;
       if (pendiente === null || !actual?.esActual || interrumpidoRef.current) return;
-      if (pendiente.publicado) return; // se está oyendo
-      const dice = instruccionDelPaso(actual.estado);
+      if (pendiente.publicado || pendiente.seOyeElResultado) return; // se está oyendo
+      const { resultado, reciente } = pendiente;
+      const instruccion = instruccionDelPaso(actual.estado);
+      // El resultado ya invita a tocar otra vez, si se puede: la invitación sobra.
+      const dice =
+        resultado === null
+          ? instruccion
+          : [resultado, ...instruccion.filter(({ tipo }) => tipo !== 'buscar')];
       if (dice.length === 0) return; // sale cuando la celda se resuelva
+      const faltaraLaInstruccion = instruccion.length === 0;
       const { texto: queHacer, ...marcas } = pendiente.avisado
         ? { texto: noConfirmoQueBajo(false), daLaRespuesta: false, sobreLaCelda: true }
         : decirDelCajetin(dice, actual.estado.celda.estado);
-      const texto = unir(primero, pendiente.antes, queHacer);
+      const texto = unir(primero, queHacer);
       pendiente.texto = texto;
+      pendiente.reciente = null;
+      // Dicho otra vez, no corta la confirmación que lo quitó.
+      pendiente.prioridad = reciente ? 'resultado' : 'consigna';
+      let salio = false;
       const presenta = dice.some(({ tipo }) => tipo === 'presentar');
       const sonido = dice.find((mensaje) => mensaje.tipo === 'sonido');
       const intento = (pendiente.intento += 1);
@@ -123,8 +150,10 @@ export function useInstruccionPendiente({
         }, 0);
       narrador.narrar(texto, {
         ...marcas,
-        // El nombre del control no corta un aviso: lo que sigue espera a que se oiga (P62).
-        elNombreLoEspera: pendiente.espera,
+        ...reciente,
+        prioridad: pendiente.prioridad,
+        // El nombre del control no corta un aviso, porque lo que sigue espera a que se oiga (P62), ni un resultado.
+        elNombreLoEspera: pendiente.espera || resultado !== null,
         ...(sonido &&
           !pendiente.tonoSono && {
             // El tono suena justo antes de su texto. La espera da tiempo a reemplazarlo si no sonó: no se habla
@@ -141,12 +170,22 @@ export function useInstruccionPendiente({
             },
           }),
         alPublicar: () => {
+          salio = true;
           ultimaRef.current = texto;
           if (presenta) alPresentar();
           if (!esEsta()) return;
           const { estado, esActual } = cajetinRef.current!;
           if (dice.some(({ tipo }) => tipo === 'buscar'))
             guardar(seOyoLaInvitacion(estado), esActual);
+          pendiente.resultado = null;
+          if (faltaraLaInstruccion) {
+            pendiente.texto = null;
+            // Como `resultado`, el narrador ya lo deja terminar. Si no, la instrucción lo cortaría con la voz.
+            pendiente.seOyeElResultado = narrador.usaVoz && pendiente.prioridad !== 'resultado';
+            pendiente.prioridad = 'consigna';
+            otraVez();
+            return;
+          }
           if (!pendiente.espera) {
             pendienteRef.current = null;
             return;
@@ -157,8 +196,15 @@ export function useInstruccionPendiente({
         },
         alResolver: (sono) => {
           // Si la voz falla, el texto queda escrito: se publicó, aunque no haya sonado.
-          if (!sono && !pendiente.publicado) otraVez();
+          if (!sono && !salio) otraVez();
         },
+        ...(faltaraLaInstruccion && {
+          alTerminarDeOirse: () => {
+            if (!esEsta()) return;
+            pendiente.seOyeElResultado = false;
+            if (pendiente.silencios === narrador.silencios) decirPendiente();
+          },
+        }),
         ...(pendiente.espera && {
           alTerminarDeOirse: (como) => {
             if (!esEsta() || pendiente.silencios !== narrador.silencios) return;
@@ -204,6 +250,7 @@ export function useInstruccionPendiente({
       return false;
     if (enCurso() === null) {
       pendiente.silencios = narrador.silencios;
+      pendiente.seOyeElResultado = false;
       pendiente.tonoSono = false;
       pendiente.publicado = false;
     }
@@ -222,13 +269,15 @@ export function useInstruccionPendiente({
   );
 
   /**
-   * Falta decir la instrucción del paso. Reemplaza a la anterior: si el paso es el mismo, conserva lo que le
-   * faltaba, y su mensaje se retira, para que no se diga dos veces.
+   * Falta decir la instrucción del paso, ya guardado. Reemplaza a la anterior: conserva lo que le faltaba, y su
+   * mensaje se retira, para que no se diga dos veces. El resultado de un error se conserva aunque se callara todo,
+   * pero solo mientras se busque ese punto.
    */
   const pedirInstruccion = useCallback(
     ({
       cambiaElPaso,
-      antes = '',
+      resultado = null,
+      reciente = null,
       espera = false,
       mueve = false,
       cortaLoQueSuena = false,
@@ -236,8 +285,16 @@ export function useInstruccionPendiente({
       const anterior = pendienteRef.current;
       const anunciado = porPublicar();
       const faltaQueNoBajo = enCurso()?.noBajo === true;
+      const { estado } = cajetinRef.current!;
+      const { momento, enPausa } = estado;
+      const loBusca = momento.tipo === 'buscar' && momento.fase !== 'aviso' && !enPausa;
+      const loDiraLaCelda = instruccionDelPaso(estado).length === 0;
       pendienteRef.current = {
-        antes: cambiaElPaso ? antes : (anunciado?.antes ?? ''),
+        resultado: resultado ?? (loBusca ? (anterior?.resultado ?? null) : null),
+        reciente,
+        protege: resultado !== null || mueve || loDiraLaCelda || anunciado?.protege === true,
+        seOyeElResultado: false,
+        prioridad: 'consigna',
         retiene: cambiaElPaso || anunciado?.retiene === true,
         tonoSono: false,
         silencios: narrador.silencios,
@@ -257,7 +314,7 @@ export function useInstruccionPendiente({
       // Ya no hay un aviso detrás del que decirlo: sale como en el resto del módulo.
       return { faltaQueNoBajo: faltaQueNoBajo && !espera && !mueve };
     },
-    [enCurso, entregarAviso, narrador, porPublicar],
+    [cajetinRef, enCurso, entregarAviso, narrador, porPublicar],
   );
 
   /**
@@ -269,6 +326,19 @@ export function useInstruccionPendiente({
     pendiente.noBajo = true;
     return true;
   }, [enCurso]);
+
+  /**
+   * La celda se resolvió con el resultado de un error todavía por oírse. Devuelve true si no hay que pedir la
+   * instrucción: sale sola después de él. Si la celda falló y el resultado no ha salido, los dos van juntos.
+   */
+  const saldraTrasElResultado = useCallback(
+    (confirmo: boolean): boolean => {
+      const pendiente = porPublicar();
+      if (pendiente === null) return false;
+      return pendiente.seOyeElResultado || (confirmo && pendiente.resultado !== null);
+    },
+    [porPublicar],
+  );
 
   /** La voz del sitio dice ahora la última instrucción. */
   const seEstaDiciendo = useCallback(
@@ -299,6 +369,7 @@ export function useInstruccionPendiente({
     pedirConLaCeldaEnCamino,
     pedirInstruccion,
     anotarQueNoBajo,
+    saldraTrasElResultado,
     seEstaDiciendo,
     repetirLaCortada,
     olvidarPendiente,
