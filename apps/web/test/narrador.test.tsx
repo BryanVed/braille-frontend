@@ -2,7 +2,7 @@
 // aprobados. Orden de urgencia: conexión, resultado, consigna.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { puntosAMascara as m } from '@braille/core';
-import { Narrador, type Escrito } from '../src/narracion/narrador';
+import { Narrador, type Escrito, type OpcionesMensaje } from '../src/narracion/narrador';
 import type { ModoNarracion } from '../src/narracion/preferencia';
 import type { EventosDeVoz } from '../src/narracion/voz';
 
@@ -416,6 +416,35 @@ describe('RF-18: la voz falla', () => {
     narrador.narrar('Escriba la be.');
     fallar();
     expect(dichas).toEqual(['Correcto.', 'Escriba la be.']);
+  });
+
+  it.each(['alPublicar', 'alResolver'] as const)(
+    'lo que se narra desde `%s` al fallar la voz ocupa su lugar: una consigna lo espera',
+    (aviso) => {
+      const { narrador, dichas, fallar, empezar, terminar } = montar('voz');
+      narrador.narrar('Una.', { [aviso]: () => narrador.narrar('Correcto.', RESULTADO) });
+      narrador.narrar('La sesión va a vencer.', { prioridad: 'aviso' });
+      fallar();
+      empezar();
+      narrador.narrar('Escriba la be.');
+      expect(dichas).toEqual(['Una.', 'Correcto.']);
+      terminar();
+      expect(dichas).toEqual(['Una.', 'Correcto.', 'Escriba la be.']);
+    },
+  );
+
+  it('lo menos urgente que se narra al fallar la voz sale una vez, después de lo que esperaba', () => {
+    const { narrador, dichas, fallar, terminar } = montar('voz');
+    const aviso = { prioridad: 'aviso' } as const;
+    narrador.narrar('Correcto.', {
+      ...RESULTADO,
+      alPublicar: () => narrador.narrar('La sesión va a vencer.', aviso),
+    });
+    narrador.narrar('Escriba la be.');
+    fallar();
+    terminar();
+    terminar();
+    expect(dichas).toEqual(['Correcto.', 'Escriba la be.', 'La sesión va a vencer.']);
   });
 
   it('si vuelve a sonar, el aviso se quita; una falla posterior se avisa de nuevo', () => {
@@ -2021,5 +2050,454 @@ describe('RF-44: cuándo ya no se oye nada (casos 326 y 439)', () => {
     expect(narrador.yaNoSeOye).toBe(false);
     vi.advanceTimersByTime(1);
     expect(narrador.yaNoSeOye).toBe(true);
+  });
+});
+
+describe('RF-44: cómo terminó de oírse un mensaje', () => {
+  const TEXTO = 'Toque el punto 1 de la celda.';
+  const LECTURA_MS = 70 * TEXTO.length;
+
+  /** Narra `TEXTO` y anota cada aviso, junto con lo que el narrador ya había dicho entonces. */
+  function montarConAviso(modo: ModoNarracion, opciones: OpcionesMensaje = {}) {
+    const partes = montar(modo);
+    const avisos: string[] = [];
+    const alTerminarDeOirse = vi.fn((como: string) => {
+      avisos.push(`${como} tras ${partes.dichas.at(-1) ?? 'nada'}`);
+    });
+    partes.narrador.narrar(TEXTO, { ...opciones, alTerminarDeOirse });
+    return { ...partes, alTerminarDeOirse, avisos };
+  }
+
+  it('con la voz, avisa al terminar ese mensaje, cuando ya se dice el que esperaba', () => {
+    const { narrador, empezar, terminar, alTerminarDeOirse, avisos } = montarConAviso('voz');
+    empezar();
+    narrador.narrar('La sesión va a vencer.', { prioridad: 'aviso' });
+    vi.advanceTimersByTime(LECTURA_MS * 2);
+    expect(alTerminarDeOirse).not.toHaveBeenCalled();
+    terminar();
+    expect(avisos).toEqual(['terminó tras La sesión va a vencer.']);
+    terminar();
+    vi.advanceTimersByTime(LECTURA_MS * 2);
+    expect(alTerminarDeOirse).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['antes de sonar', false],
+    ['a mitad de la frase', true],
+  ])('si la voz falla %s, cuenta el tiempo del lector desde la falla', (_, empezo) => {
+    const { empezar, fallar, alTerminarDeOirse } = montarConAviso('voz');
+    if (empezo) empezar();
+    vi.advanceTimersByTime(1_000);
+    fallar();
+    vi.advanceTimersByTime(LECTURA_MS - 1);
+    expect(alTerminarDeOirse).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(alTerminarDeOirse).toHaveBeenCalledExactlyOnceWith('terminó');
+  });
+
+  it('con el lector, cuenta 70 ms por letra desde que llega a la región', () => {
+    const { region, alTerminarDeOirse } = montarConAviso('lector');
+    vi.advanceTimersByTime(60);
+    expect(region).toEqual([TEXTO]);
+    vi.advanceTimersByTime(LECTURA_MS - 1);
+    expect(alTerminarDeOirse).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(alTerminarDeOirse).toHaveBeenCalledExactlyOnceWith('terminó');
+  });
+
+  it('con el lector, un texto corto cuenta 700 ms', () => {
+    const { narrador } = montar('lector');
+    const alTerminarDeOirse = vi.fn();
+    narrador.narrar('Sí.', { alTerminarDeOirse });
+    vi.advanceTimersByTime(60 + 699);
+    expect(alTerminarDeOirse).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(alTerminarDeOirse).toHaveBeenCalledExactlyOnceWith('terminó');
+  });
+
+  it('con la voz, otro mensaje lo corta: avisa enseguida, cuando el otro ya se dice', () => {
+    const { narrador, empezar, terminar, alTerminarDeOirse, avisos } = montarConAviso('voz');
+    empezar();
+    narrador.narrar('Se desconectó.', CONEXION);
+    expect(avisos).toEqual(['cortado tras Se desconectó.']);
+    terminar();
+    expect(alTerminarDeOirse).toHaveBeenCalledOnce();
+  });
+
+  it.each([60, 60 + 600])(
+    'con el lector, otro mensaje a los %i ms no lo corta: el tiempo sigue',
+    (cuando) => {
+      const { narrador, alTerminarDeOirse } = montarConAviso('lector');
+      vi.advanceTimersByTime(cuando);
+      narrador.narrar('Se desconectó.', CONEXION);
+      vi.advanceTimersByTime(60 + LECTURA_MS - cuando - 1);
+      expect(alTerminarDeOirse).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(alTerminarDeOirse).toHaveBeenCalledExactlyOnceWith('terminó');
+    },
+  );
+
+  it('tras una falla de la voz, otro mensaje no lo corta: el tiempo sigue', () => {
+    const { narrador, empezar, fallar, alTerminarDeOirse } = montarConAviso('voz');
+    empezar();
+    fallar();
+    narrador.narrar('Se desconectó.', CONEXION);
+    vi.advanceTimersByTime(LECTURA_MS - 1);
+    expect(alTerminarDeOirse).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(alTerminarDeOirse).toHaveBeenCalledExactlyOnceWith('terminó');
+  });
+
+  describe.each([
+    ['callar', (narrador: Narrador) => narrador.callar()],
+    ['cambiar al lector', (narrador: Narrador) => narrador.cambiarModo('lector')],
+    ['cambiar a la voz', (narrador: Narrador) => narrador.cambiarModo('voz')],
+  ])('%s', (_, detener) => {
+    it('corta lo que dice la voz: avisa enseguida', () => {
+      const { narrador, empezar, alTerminarDeOirse } = montarConAviso('voz');
+      empezar();
+      detener(narrador);
+      expect(alTerminarDeOirse).toHaveBeenCalledExactlyOnceWith('cortado');
+    });
+
+    it('corta el tiempo que ya corría, con el lector', () => {
+      const { narrador, alTerminarDeOirse } = montarConAviso('lector');
+      vi.advanceTimersByTime(60 + 600);
+      detener(narrador);
+      expect(alTerminarDeOirse).toHaveBeenCalledExactlyOnceWith('cortado');
+      vi.advanceTimersByTime(LECTURA_MS);
+      expect(alTerminarDeOirse).toHaveBeenCalledOnce();
+    });
+
+    it('corta el tiempo que ya corría, tras una falla de la voz', () => {
+      const { narrador, fallar, alTerminarDeOirse } = montarConAviso('voz');
+      fallar();
+      detener(narrador);
+      expect(alTerminarDeOirse).toHaveBeenCalledExactlyOnceWith('cortado');
+      vi.advanceTimersByTime(LECTURA_MS);
+      expect(alTerminarDeOirse).toHaveBeenCalledOnce();
+    });
+  });
+
+  it('al callar todo, `silencios` ya subió cuando avisa', () => {
+    const { narrador, empezar } = montar('voz');
+    const vistos: number[] = [];
+    narrador.narrar(TEXTO, { alTerminarDeOirse: () => vistos.push(narrador.silencios) });
+    empezar();
+    narrador.callar();
+    expect(vistos).toEqual([1]);
+  });
+
+  it.each<[string, OpcionesMensaje, (narrador: Narrador) => void]>([
+    ['retirar', {}, (narrador) => narrador.retirar(TEXTO)],
+    ['retirarInvitacion', { sobreLaCelda: true }, (narrador) => narrador.retirarInvitacion()],
+    ['retirarConsigna', { sobreElObjetivo: true }, (narrador) => narrador.retirarConsigna()],
+    ['decirControl', {}, (narrador) => narrador.decirControl(() => 'Siguiente, botón')],
+  ])('con la voz, %s también lo corta', (_, opciones, cortar) => {
+    const { narrador, empezar, alTerminarDeOirse } = montarConAviso('voz', opciones);
+    empezar();
+    cortar(narrador);
+    expect(alTerminarDeOirse).toHaveBeenCalledExactlyOnceWith('cortado');
+  });
+
+  it.each<ModoNarracion>(['voz', 'lector'])(
+    'en modo %s no avisa si lo quitan antes de publicarse: eso lo dice `alResolver`',
+    (modo) => {
+      const alResolver = vi.fn();
+      const { narrador, alTerminarDeOirse } = montarConAviso(modo, { alResolver });
+      narrador.narrar('Se desconectó.', CONEXION);
+      narrador.callar();
+      vi.advanceTimersByTime(LECTURA_MS * 2);
+      expect(alResolver).toHaveBeenCalledExactlyOnceWith(false);
+      expect(alTerminarDeOirse).not.toHaveBeenCalled();
+    },
+  );
+
+  it('con la voz, el nombre de un control no lo corta si todavía no suena: sale después', () => {
+    const { narrador, empezar, terminar, alTerminarDeOirse, avisos } = montarConAviso('voz');
+    narrador.decirControl(() => 'Siguiente, botón');
+    empezar();
+    terminar();
+    expect(alTerminarDeOirse).not.toHaveBeenCalled();
+    empezar();
+    terminar();
+    expect(avisos).toEqual([`terminó tras ${TEXTO}`]);
+  });
+
+  it('se puede narrar desde el aviso: no se cruza con lo que ya seguía', () => {
+    const { narrador, dichas, empezar, terminar } = montar('voz');
+    narrador.narrar(TEXTO, { alTerminarDeOirse: () => narrador.narrar('Escriba la a.') });
+    empezar();
+    narrador.narrar('Se desconectó.', CONEXION);
+    terminar();
+    expect(dichas).toEqual([TEXTO, 'Se desconectó.', 'Escriba la a.']);
+  });
+
+  it.each<[string, OpcionesMensaje, (narrador: Narrador) => void]>([
+    ['otro mensaje', {}, (narrador) => narrador.narrar('Se desconectó.', CONEXION)],
+    ['retirar', {}, (narrador) => narrador.retirar(TEXTO)],
+    ['retirarInvitacion', { sobreLaCelda: true }, (narrador) => narrador.retirarInvitacion()],
+    ['retirarConsigna', { sobreElObjetivo: true }, (narrador) => narrador.retirarConsigna()],
+    ['decirControl', {}, (narrador) => narrador.decirControl(() => 'Siguiente, botón')],
+    ['callar', {}, (narrador) => narrador.callar()],
+    ['cambiar a la voz', {}, (narrador) => narrador.cambiarModo('voz')],
+  ])('lo que se narra desde el aviso al cortarlo %s ocupa su lugar', (_, opciones, cortar) => {
+    const { narrador, dichas, empezar, callada } = montar('voz');
+    const alResolver = vi.fn();
+    narrador.narrar(TEXTO, {
+      ...opciones,
+      alTerminarDeOirse: () => narrador.narrar('Correcto.', { ...CONEXION, alResolver }),
+    });
+    empezar();
+    cortar(narrador);
+    vi.advanceTimersByTime(0);
+    expect(dichas.at(-1)).toBe('Correcto.');
+    expect(callada()).toBe(false);
+    empezar();
+    narrador.narrar('Escriba la a.');
+    vi.advanceTimersByTime(LECTURA_MS);
+    expect(dichas.at(-1)).toBe('Correcto.');
+    expect(alResolver).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it('sin modo elegido cuenta como con el lector: todo sale por la región', () => {
+    const { narrador } = montar(null);
+    const alTerminarDeOirse = vi.fn();
+    narrador.narrar(TEXTO, { alTerminarDeOirse });
+    vi.advanceTimersByTime(60 + LECTURA_MS - 1);
+    expect(alTerminarDeOirse).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(alTerminarDeOirse).toHaveBeenCalledExactlyOnceWith('terminó');
+  });
+
+  it('si no hay voz en español, cuenta el tiempo del lector desde que se supo', () => {
+    const { fallar, alTerminarDeOirse } = montarConAviso('voz');
+    vi.advanceTimersByTime(2_000);
+    fallar('sin voz');
+    vi.advanceTimersByTime(LECTURA_MS - 1);
+    expect(alTerminarDeOirse).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(alTerminarDeOirse).toHaveBeenCalledExactlyOnceWith('terminó');
+  });
+
+  it.each([
+    ['más corto', 'Toque el punto 1.'],
+    ['más largo', `${TEXTO} Pida ayuda si no lo encuentra.`],
+  ])('si la voz no llega a sonar y queda escrito un texto %s, cuenta el que quedó', (_, otro) => {
+    const { fallar, escrito, alTerminarDeOirse } = montarConAviso('voz', { siNoSuena: otro });
+    fallar();
+    expect(escrito().texto).toBe(otro);
+    vi.advanceTimersByTime(70 * otro.length - 1);
+    expect(alTerminarDeOirse).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(alTerminarDeOirse).toHaveBeenCalledExactlyOnceWith('terminó');
+  });
+
+  it('si la voz falla a mitad de la frase, queda escrito el texto entero y cuenta ese', () => {
+    const { empezar, fallar, escrito, alTerminarDeOirse } = montarConAviso('voz', {
+      siNoSuena: 'Toque.',
+    });
+    empezar();
+    fallar();
+    expect(escrito().texto).toBe(TEXTO);
+    vi.advanceTimersByTime(LECTURA_MS - 1);
+    expect(alTerminarDeOirse).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(alTerminarDeOirse).toHaveBeenCalledExactlyOnceWith('terminó');
+  });
+
+  it('con la voz, el mismo texto dos veces seguidas avisa por separado: cortado y terminó', () => {
+    const { narrador, empezar, terminar } = montar('voz');
+    const avisos: string[] = [];
+    narrador.narrar(TEXTO, { alTerminarDeOirse: (como) => avisos.push(`primero ${como}`) });
+    empezar();
+    narrador.narrar(TEXTO, { alTerminarDeOirse: (como) => avisos.push(`segundo ${como}`) });
+    expect(avisos).toEqual(['primero cortado']);
+    empezar();
+    terminar();
+    expect(avisos).toEqual(['primero cortado', 'segundo terminó']);
+  });
+
+  it('con el lector, el mismo texto dos veces seguidas avisa por separado, cada uno a su hora', () => {
+    const { narrador, region } = montar('lector');
+    const avisos: string[] = [];
+    narrador.narrar(TEXTO, { alTerminarDeOirse: (como) => avisos.push(`primero ${como}`) });
+    vi.advanceTimersByTime(60 + 600);
+    narrador.narrar(TEXTO, { alTerminarDeOirse: (como) => avisos.push(`segundo ${como}`) });
+    vi.advanceTimersByTime(LECTURA_MS - 600);
+    expect(region).toEqual([TEXTO, TEXTO]);
+    expect(avisos).toEqual(['primero terminó']);
+    vi.advanceTimersByTime(600 + 60 - 1);
+    expect(avisos).toEqual(['primero terminó']);
+    vi.advanceTimersByTime(1);
+    expect(avisos).toEqual(['primero terminó', 'segundo terminó']);
+  });
+
+  it.each<ModoNarracion>(['voz', 'lector'])(
+    'en modo %s no avisa si otro lo reemplaza mientras esperaba en la cola',
+    (modo) => {
+      const { narrador, dichas, region, empezar, terminar } = montar(modo);
+      const alTerminarDeOirse = vi.fn();
+      const alResolver = vi.fn();
+      narrador.narrar('Se desconectó.', CONEXION);
+      if (modo === 'voz') empezar();
+      narrador.narrar(TEXTO, { alTerminarDeOirse, alResolver });
+      narrador.narrar('Escriba la a.');
+      expect(alResolver).toHaveBeenCalledExactlyOnceWith(false);
+      if (modo === 'voz') terminar();
+      vi.advanceTimersByTime(LECTURA_MS * 2);
+      expect(modo === 'voz' ? dichas : region).toEqual(['Se desconectó.', 'Escriba la a.']);
+      expect(alTerminarDeOirse).not.toHaveBeenCalled();
+    },
+  );
+
+  it('con la voz, lo que se narra al terminar respeta la cola: espera al resultado que seguía', () => {
+    const { narrador, dichas, empezar, terminar } = montar('voz');
+    narrador.narrar('Se desconectó.', {
+      ...CONEXION,
+      alTerminarDeOirse: () => narrador.narrar('Escriba la a.'),
+    });
+    empezar();
+    narrador.narrar('Correcto.', RESULTADO);
+    narrador.narrar('La sesión va a vencer.', { prioridad: 'aviso', elNombreLoEspera: true });
+    for (let i = 0; i < 3; i += 1) terminar();
+    expect(dichas).toEqual(['Se desconectó.', 'Correcto.', 'Escriba la a.']);
+  });
+
+  it('con el lector, lo que se narra al terminar respeta la cola: espera al resultado que seguía', () => {
+    const { narrador, region } = montar('lector');
+    narrador.narrar('Listo.', {
+      ...CONEXION,
+      alTerminarDeOirse: () => narrador.narrar('Escriba la a.'),
+    });
+    narrador.narrar('Correcto.', RESULTADO);
+    narrador.narrar('Otra consigna.');
+    vi.advanceTimersByTime(60 + 700); // «Correcto.» ya salió y «Otra consigna.» espera
+    expect(region).toEqual(['Listo.', 'Correcto.']);
+    vi.advanceTimersByTime(5_000);
+    expect(region).toEqual(['Listo.', 'Correcto.', 'Escriba la a.']);
+  });
+
+  /** Un mensaje que ya llegó a la persona y se supone leyendo: no hay nada que la voz pueda cortar. */
+  const SE_SUPONE_LEYENDO: [string, ModoNarracion, (p: ReturnType<typeof montar>) => void][] = [
+    ['con el lector', 'lector', () => vi.advanceTimersByTime(60)],
+    ['tras una falla de la voz', 'voz', ({ fallar }) => fallar()],
+  ];
+
+  describe.each(SE_SUPONE_LEYENDO)('lo que se supone leyendo, %s', (_, modo, publicar) => {
+    describe.each<[string, OpcionesMensaje, (narrador: Narrador) => void]>([
+      ['retirar', {}, (narrador) => narrador.retirar(TEXTO)],
+      ['retirarInvitacion', { sobreLaCelda: true }, (narrador) => narrador.retirarInvitacion()],
+      ['retirarConsigna', { sobreElObjetivo: true }, (narrador) => narrador.retirarConsigna()],
+    ])('%s', (_nombre, opciones, retirar) => {
+      it('lo corta: avisa enseguida y una sola vez', () => {
+        const partes = montarConAviso(modo, opciones);
+        publicar(partes);
+        vi.advanceTimersByTime(600);
+        retirar(partes.narrador);
+        expect(partes.alTerminarDeOirse).toHaveBeenCalledExactlyOnceWith('cortado');
+        vi.advanceTimersByTime(LECTURA_MS);
+        expect(partes.alTerminarDeOirse).toHaveBeenCalledOnce();
+      });
+
+      it.each([
+        ['esté por salir', false],
+        ['ya se diga', true],
+      ])('lo corta aunque otro %s, y ese no se corta', (_cuando, yaSeDice) => {
+        const partes = montarConAviso(modo, opciones);
+        const { narrador, dichas, region, callada, alTerminarDeOirse } = partes;
+        const salir = () => (modo === 'voz' ? partes.empezar() : vi.advanceTimersByTime(60));
+        publicar(partes);
+        const alResolver = vi.fn();
+        const finDelOtro = vi.fn();
+        const otro = { ...RESULTADO, alResolver, alTerminarDeOirse: finDelOtro };
+        narrador.narrar('Correcto.', otro);
+        if (yaSeDice) salir();
+        retirar(narrador);
+        expect(alTerminarDeOirse).toHaveBeenCalledExactlyOnceWith('cortado');
+        if (modo === 'voz') expect(callada()).toBe(false);
+        if (!yaSeDice) salir();
+        expect(alResolver).toHaveBeenCalledExactlyOnceWith(true);
+        if (modo === 'voz') partes.terminar();
+        else vi.advanceTimersByTime(700);
+        expect(finDelOtro).toHaveBeenCalledExactlyOnceWith('terminó');
+        expect((modo === 'voz' ? dichas : region).filter((t) => t === 'Correcto.')).toHaveLength(1);
+      });
+
+      it('no toca al que no le corresponde: ese termina a su hora', () => {
+        const partes = montar(modo);
+        const alTerminarDeOirse = vi.fn();
+        partes.narrador.narrar('Otro mensaje cualquiera.', { alTerminarDeOirse });
+        publicar(partes);
+        retirar(partes.narrador);
+        expect(alTerminarDeOirse).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(70 * 'Otro mensaje cualquiera.'.length);
+        expect(alTerminarDeOirse).toHaveBeenCalledExactlyOnceWith('terminó');
+      });
+
+      it('se puede narrar desde el aviso: sale una sola vez', () => {
+        const partes = montar(modo);
+        const { narrador, dichas, region } = partes;
+        const alTerminarDeOirse = () => narrador.narrar('Escriba la a.');
+        narrador.narrar(TEXTO, { ...opciones, alTerminarDeOirse });
+        publicar(partes);
+        retirar(narrador);
+        vi.advanceTimersByTime(LECTURA_MS * 2);
+        const salieron = modo === 'voz' ? dichas : region;
+        expect(salieron).toEqual([TEXTO, 'Escriba la a.']);
+      });
+    });
+
+    it('al callar todo, `silencios` ya subió cuando avisa', () => {
+      const partes = montar(modo);
+      const vistos: number[] = [];
+      const alTerminarDeOirse = () => vistos.push(partes.narrador.silencios);
+      partes.narrador.narrar(TEXTO, { alTerminarDeOirse });
+      publicar(partes);
+      partes.narrador.callar();
+      expect(vistos).toEqual([1]);
+    });
+  });
+
+  it('con el lector, retirar uno con otro en la cola lo corta una sola vez', () => {
+    const { narrador, alTerminarDeOirse } = montarConAviso('lector');
+    narrador.narrar('La sesión va a vencer.', { prioridad: 'aviso' });
+    vi.advanceTimersByTime(60); // ya se publicó, y sigue siendo el actual hasta que salga el otro
+    narrador.retirar(TEXTO);
+    vi.advanceTimersByTime(LECTURA_MS * 2);
+    expect(alTerminarDeOirse).toHaveBeenCalledExactlyOnceWith('cortado');
+  });
+
+  it.each<[string, (narrador: Narrador) => void]>([
+    ['callar', (narrador) => narrador.callar()],
+    ['cambiar al lector', (narrador) => narrador.cambiarModo('lector')],
+  ])('%s avisa a todos en el orden en que se dijeron: el que sonaba, al final', (_, detener) => {
+    const { narrador, fallar, empezar } = montar('voz');
+    const avisos: string[] = [];
+    for (const texto of ['Uno.', 'Dos.', 'Tres.']) {
+      narrador.narrar(texto, { alTerminarDeOirse: (como) => avisos.push(`${texto} ${como}`) });
+      if (texto === 'Tres.') empezar();
+      else fallar();
+    }
+    detener(narrador);
+    vi.advanceTimersByTime(5_000);
+    expect(avisos).toEqual(['Uno. cortado', 'Dos. cortado', 'Tres. cortado']);
+  });
+
+  it('con el lector, callar corta todas las lecturas a la vez, también si un aviso vuelve a callar', () => {
+    const { narrador } = montar('lector');
+    const avisos: string[] = [];
+    for (const texto of ['Uno.', 'Dos.']) {
+      narrador.narrar(texto, {
+        alTerminarDeOirse: (como) => {
+          avisos.push(`${texto} ${como}`);
+          narrador.callar();
+        },
+      });
+      vi.advanceTimersByTime(60);
+    }
+    narrador.callar();
+    vi.advanceTimersByTime(5_000);
+    expect(avisos).toEqual(['Uno. cortado', 'Dos. cortado']);
   });
 });
