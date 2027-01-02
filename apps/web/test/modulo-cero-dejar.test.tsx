@@ -159,7 +159,6 @@ describe('RF-44: los avisos de conexión y de sesión no se pierden al elegir ot
     cruce.sintesis.terminaSola = false;
     return cruce;
   }
-  const enOrden = [`${SE_CERRO} ${t.ENTRADA_AL_1}`, `${t.ENTRADA_AL_1} ${SE_CERRO}`];
 
   it('el de la sesión, si esperaba detrás de un resultado', async () => {
     const { api, falso, sintesis } = await alBuscarConAna();
@@ -168,7 +167,7 @@ describe('RF-44: los avisos de conexión y de sesión no se pierden al elegir ot
     expect(t.t42(5)).toContain(sintesis.sonando);
     await vencer(api);
     const { dicho } = await elegirElUno(sintesis);
-    expect(enOrden).toContain(dicho);
+    expect(dicho).toBe(`${SE_CERRO} ${t.ENTRADA_AL_1}`);
   });
 
   it('el de la sesión, si ya sonaba: termina y sigue la entrada', async () => {

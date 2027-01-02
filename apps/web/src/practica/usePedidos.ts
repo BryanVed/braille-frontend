@@ -50,24 +50,28 @@ export function usePedidos(narrador: Narrador) {
    * Número de lo último que se pidió: una orden a la celda, otra letra, otro módulo o repetir. Lo
    * que se pidió antes ya no se narra (RF-18), y la invitación a tocar lo que la celda mostraba se
    * calla o se retira (RF-04). La comparación sigue y el nuevo intento queda disponible: ningún pedido
-   * deja sorda la escritura (RF-16).
+   * deja sorda la escritura (RF-16). Con `dejaTerminarElAviso`, lo pedido no mueve la celda y deja terminar el
+   * aviso de que no confirmó que bajó: es para salir del módulo 0.
    */
   const pedidoRef = useRef(0);
-  const nuevoPedido = useCallback(() => {
-    narrador.retirarInvitacion();
-    levantandoRef.current = null;
-    if (comparacionRef.current) {
-      Object.assign(comparacionRef.current, {
-        fase: 'lista',
-        yaEscribe: false,
-        porDecir: null,
-        confirmacion: null,
-        envio: null,
-      });
-    }
-    pedidoRef.current += 1;
-    return pedidoRef.current;
-  }, [narrador]);
+  const nuevoPedido = useCallback(
+    ({ dejaTerminarElAviso = false } = {}) => {
+      narrador.retirarInvitacion({ dejaTerminarElAviso });
+      levantandoRef.current = null;
+      if (comparacionRef.current) {
+        Object.assign(comparacionRef.current, {
+          fase: 'lista',
+          yaEscribe: false,
+          porDecir: null,
+          confirmacion: null,
+          envio: null,
+        });
+      }
+      pedidoRef.current += 1;
+      return pedidoRef.current;
+    },
+    [narrador],
+  );
 
   /**
    * Durante la comparación, lo que se narra en lugar de la invitación termina diciendo cómo volver a la

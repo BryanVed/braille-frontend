@@ -255,6 +255,7 @@ export function useCajetin({
     pedirConLaCeldaEnCamino,
     decirLoRenovado,
     pedirInstruccion,
+    soltarPendiente,
     anotarQueNoBajo,
     saldraTrasElResultado,
     seEstaDiciendo,
@@ -611,14 +612,23 @@ export function useCajetin({
     if (!actual?.esActual) return;
     const { grupos, enPausa } = actual.estado;
     narrador.olvidarPuntos();
-    // Antes que lo demás: quitar una sola frase, o la invitación a tocar, borra también lo que espera detrás.
-    narrador.retirarDelCajetin();
+    // Antes que lo demás, y en este orden: con la instrucción todavía pendiente, al cortarla se volvería a decir.
+    soltarPendiente();
+    narrador.retirarDelCajetin({ mueveLaCelda: !enPausa });
     actualizarLetra({ ...LETRA_SIN_EMPEZAR, ignorado: grupos.botones !== 'suelto' });
     if (!enPausa) aplicar({ ...pausarCajetin(actual.estado), dice: [] });
     guardar(cajetinRef.current!.estado, false);
     setCeldaLevantada(null);
     olvidarPendiente();
-  }, [actualizarLetra, aplicar, guardar, narrador, olvidarPendiente, setCeldaLevantada]);
+  }, [
+    actualizarLetra,
+    aplicar,
+    guardar,
+    narrador,
+    olvidarPendiente,
+    setCeldaLevantada,
+    soltarPendiente,
+  ]);
 
   /**
    * Confirma algo que se pidió y que no mueve la celda ni cambia el paso. Si la instrucción todavía no se

@@ -30,7 +30,10 @@ export interface OpcionesMensaje {
   esperaConOtros?: boolean;
   /** Es del módulo 0: no vale si se elige otro módulo. Ver `retirarDelCajetin`. */
   delCajetin?: boolean;
-  /** Espera también a que termine un aviso con `elNombreLoEspera`, aunque sea menos urgente. */
+  /**
+   * Espera también a un aviso con `elNombreLoEspera`, aunque sea menos urgente: ni lo corta ni lo quita de la espera, y
+   * sale después de él. Es para salir del módulo 0 sin perder un aviso.
+   */
   dejaTerminarElAviso?: boolean;
   /** Pide escribir una letra: no vale si se elige otra para dictar. */
   sobreElObjetivo?: boolean;
@@ -157,17 +160,19 @@ const loEsperaElControl = (mensaje: Mensaje) =>
   mensaje.numeros !== undefined ||
   mensaje.elNombreLoEspera === true;
 
+/** Nadie lo pidió y no se puede perder: la sesión se cerró, o la celda no confirmó que bajó. */
+const esAvisoProtegido = (mensaje: Mensaje) =>
+  urgencia(mensaje) === URGENCIA.aviso && mensaje.elNombreLoEspera === true;
+
 /** Los dos son avisos que no se pueden perder: ninguno reemplaza al otro. */
 const esperanLosDos = (uno: Mensaje, otro: Mensaje) =>
-  [uno, otro].every((m) => urgencia(m) === URGENCIA.aviso && m.elNombreLoEspera === true) &&
+  [uno, otro].every(esAvisoProtegido) &&
   (uno.esperaConOtros === true || otro.esperaConOtros === true) &&
   uno.texto !== otro.texto;
 
 /** El mensaje quiere que ese aviso se oiga entero antes. */
 const loDejaTerminar = (mensaje: Mensaje, aviso: Mensaje) =>
-  mensaje.dejaTerminarElAviso === true &&
-  urgencia(aviso) === URGENCIA.aviso &&
-  aviso.elNombreLoEspera === true;
+  mensaje.dejaTerminarElAviso === true && esAvisoProtegido(aviso);
 
 /** Un mensaje que ya sonó, o que ya no va a sonar, no vuelve a avisar. */
 function resolver(mensaje: Mensaje | null, sono: boolean): void {
@@ -308,16 +313,19 @@ export class Narrador {
     const olvidaLosNumeros = urgencia(mensaje) <= URGENCIA.resultado;
     if (olvidaLosNumeros && !this.numeros?.sueltos) this.numeros = null;
     const primero = this.loQueVaAntes();
+    const yaPedidos = this.actual ? [this.actual, ...this.enEspera] : this.enEspera;
     const debeEsperar =
-      primero === 'control'
+      yaPedidos.some((otro) => loDejaTerminar(mensaje, otro)) ||
+      (primero === 'control'
         ? urgencia(mensaje) > URGENCIA.control
         : primero !== undefined &&
-          (urgencia(mensaje) > urgencia(primero) ||
-            esperanLosDos(mensaje, primero) ||
-            loDejaTerminar(mensaje, primero));
+          (urgencia(mensaje) > urgencia(primero) || esperanLosDos(mensaje, primero)));
     if (debeEsperar) {
       this.quitarDeEspera(
-        (otro) => urgencia(otro) >= urgencia(mensaje) && !esperanLosDos(mensaje, otro),
+        (otro) =>
+          urgencia(otro) >= urgencia(mensaje) &&
+          !esperanLosDos(mensaje, otro) &&
+          !loDejaTerminar(mensaje, otro),
       );
       this.enEspera.push(mensaje);
       return;
@@ -395,10 +403,15 @@ export class Narrador {
     this.seguirEnseguida();
   }
 
-  /** La celda se va a mover: calla, descarta o borra lo que invita a tocarla (RF-04). */
-  retirarInvitacion(): void {
+  /**
+   * La celda se va a mover: calla, descarta o borra lo que invita a tocarla (RF-04). Con `dejaTerminarElAviso`, la
+   * celda no se mueve: si lo que sale es un aviso que no se puede perder, como que no confirmó que bajó, sigue siendo
+   * cierto y se deja terminar.
+   */
+  retirarInvitacion({ dejaTerminarElAviso = false } = {}): void {
     const sobra = (mensaje: Mensaje) => mensaje.sobreLaCelda === true;
     this.quitarDeEspera(sobra);
+    if (dejaTerminarElAviso && this.actual && esAvisoProtegido(this.actual)) return;
     let cortado: Mensaje | null = null;
     if (this.actual?.sobreLaCelda) {
       cortado = this.descartar();
@@ -423,13 +436,16 @@ export class Narrador {
 
   /**
    * Se eligió otro módulo: calla y descarta lo del módulo 0, también sus resultados. Lo demás que esperaba, como un
-   * aviso de la sesión, sigue en la espera. Con el lector de pantalla, lo que ya está en la región se queda.
+   * aviso de la sesión, sigue en la espera. Con el lector de pantalla, lo que ya está en la región se queda. Si salir
+   * `mueveLaCelda`, también retira lo que dependía de cómo estaba: después `retirarInvitacion` no corta nada, y no
+   * borra la espera.
    */
-  retirarDelCajetin(): void {
-    const sobra = (mensaje: Mensaje) => mensaje.delCajetin === true;
+  retirarDelCajetin({ mueveLaCelda = false } = {}): void {
+    const sobra = (mensaje: Mensaje) =>
+      mensaje.delCajetin === true || (mueveLaCelda && mensaje.sobreLaCelda === true);
     this.quitarDeEspera(sobra);
     let cortado: Mensaje | null = null;
-    if (this.actual?.delCajetin) {
+    if (this.actual && sobra(this.actual)) {
       const siguen = this.enEspera;
       this.enEspera = [];
       cortado = this.descartar();

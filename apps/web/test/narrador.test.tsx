@@ -1954,6 +1954,156 @@ describe('RF-44, casos 338, 393 y 425: un aviso que no se puede perder', () => {
   });
 });
 
+describe('RF-44, caso 405: salir del módulo 0 sin perder un aviso', () => {
+  const SESION = 'Su sesión venció.';
+  const NO_BAJO = 'La celda no confirmó que bajó.';
+  const ENTRADA = 'Módulo 1.';
+  const PROTEGIDO = { prioridad: 'aviso', elNombreLoEspera: true } as const;
+  const DEL_CERO = { delCajetin: true } as const;
+  const ESPERA = { dejaTerminarElAviso: true } as const;
+  const terminarTodo = ({ callada, empezar, terminar }: ReturnType<typeof montar>) => {
+    for (let i = 0; i < 10; i += 1) {
+      vi.advanceTimersByTime(0);
+      if (callada()) return;
+      empezar();
+      terminar();
+    }
+  };
+
+  it('retirarDelCajetin calla lo del módulo 0 y conserva lo demás que espera', () => {
+    const todo = montar('voz');
+    const { narrador, dichas, empezar, voz } = todo;
+    const alTerminarDeOirse = vi.fn();
+    const [deSesion, deConsigna] = [vi.fn(), vi.fn()];
+    narrador.narrar('Resultado.', { ...RESULTADO, ...DEL_CERO, alTerminarDeOirse });
+    empezar();
+    narrador.narrar('Consigna.', { ...DEL_CERO, alResolver: deConsigna });
+    narrador.narrar(SESION, { ...PROTEGIDO, alResolver: deSesion });
+    narrador.retirarDelCajetin();
+    expect(voz.callar).toHaveBeenCalled();
+    expect(alTerminarDeOirse).toHaveBeenCalledExactlyOnceWith('cortado');
+    expect(deConsigna).toHaveBeenCalledExactlyOnceWith(false);
+    terminarTodo(todo);
+    expect(dichas).toEqual(['Resultado.', SESION]);
+    expect(deSesion).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it('retirarDelCajetin no toca lo que suena si no es del módulo 0', () => {
+    const { narrador, dichas, empezar, callada } = montar('voz');
+    narrador.narrar('Dispositivo listo.', CONEXION);
+    empezar();
+    narrador.narrar('Consigna.', DEL_CERO);
+    narrador.retirarDelCajetin();
+    expect(callada()).toBe(false);
+    expect(dichas).toEqual(['Dispositivo listo.']);
+  });
+
+  it.each([
+    ['sonando', [] as [string, OpcionesMensaje][]],
+    ['detrás de un resultado', [['Resultado.', RESULTADO]]],
+    ['detrás de una consigna', [['Consigna.', {}]]],
+    ['detrás de la conexión', [['Dispositivo listo.', CONEXION]]],
+  ] as [string, [string, OpcionesMensaje][]][])(
+    'dejaTerminarElAviso: con el aviso %s, se oye entero y después la entrada',
+    (_, antes) => {
+      const todo = montar('voz');
+      const { narrador, dichas, empezar } = todo;
+      const alResolver = vi.fn();
+      antes.forEach(([texto, opciones]) => narrador.narrar(texto, opciones));
+      narrador.narrar(SESION, { ...PROTEGIDO, alResolver });
+      empezar();
+      narrador.narrar(ENTRADA, ESPERA);
+      terminarTodo(todo);
+      expect(dichas).toEqual([...antes.map(([texto]) => texto), SESION, ENTRADA]);
+      expect(alResolver).toHaveBeenCalledExactlyOnceWith(true);
+    },
+  );
+
+  it('dejaTerminarElAviso: también con el nombre de un control por delante', () => {
+    const todo = montar('voz');
+    const { narrador, dichas, empezar } = todo;
+    narrador.narrar('Resultado.', { ...RESULTADO, ...DEL_CERO });
+    empezar();
+    narrador.narrar(SESION, PROTEGIDO);
+    narrador.decirControl(() => 'Módulo 1, abierto');
+    narrador.retirarDelCajetin();
+    narrador.narrar(ENTRADA, ESPERA);
+    terminarTodo(todo);
+    expect(dichas.filter((texto) => texto !== 'Módulo 1, abierto')).toEqual([
+      'Resultado.',
+      SESION,
+      ENTRADA,
+    ]);
+  });
+
+  it('dejaTerminarElAviso: no espera a un aviso corriente, ni otra consigna al protegido', () => {
+    const { narrador, dichas, empezar } = montar('voz');
+    narrador.narrar('Corriente.', { prioridad: 'aviso' });
+    empezar();
+    narrador.narrar(ENTRADA, ESPERA);
+    expect(dichas.at(-1)).toBe(ENTRADA);
+    narrador.callar();
+    narrador.narrar(SESION, PROTEGIDO);
+    empezar();
+    narrador.narrar('Escriba la a.');
+    expect(dichas.at(-1)).toBe('Escriba la a.');
+  });
+
+  it('con el lector, el que todavía no llega a la región sale antes de la entrada', () => {
+    const { narrador, region } = montar('lector');
+    narrador.narrar(SESION, PROTEGIDO);
+    narrador.narrar(ENTRADA, ESPERA);
+    vi.advanceTimersByTime(2_000);
+    expect(region).toEqual([SESION, ENTRADA]);
+  });
+
+  describe('el aviso de que la celda no bajó', () => {
+    const DE_LA_CELDA = { ...PROTEGIDO, sobreLaCelda: true, esperaConOtros: true } as const;
+
+    it('retirarDelCajetin, si salir mueve la celda: calla también su aviso y conserva otro que esperaba', () => {
+      const todo = montar('voz');
+      const { narrador, dichas, empezar, callada } = todo;
+      const alResolver = vi.fn();
+      narrador.narrar(NO_BAJO, DE_LA_CELDA);
+      empezar();
+      narrador.narrar(SESION, { ...PROTEGIDO, alResolver });
+      narrador.retirarDelCajetin();
+      expect(callada()).toBe(false);
+      narrador.retirarDelCajetin({ mueveLaCelda: true });
+      narrador.retirarInvitacion(); // la orden de bajarla: ya no corta nada
+      expect(callada()).toBe(true);
+      terminarTodo(todo);
+      expect(dichas).toEqual([NO_BAJO, SESION]);
+      expect(alResolver).toHaveBeenCalledExactlyOnceWith(true);
+    });
+
+    it('en otro momento, mover la celda descarta lo que esperaba: quien lo pidió lo repite después', () => {
+      const { narrador, empezar } = montar('voz');
+      const alResolver = vi.fn();
+      narrador.narrar(NO_BAJO, DE_LA_CELDA);
+      empezar();
+      narrador.narrar(SESION, { ...PROTEGIDO, alResolver });
+      narrador.retirarInvitacion();
+      expect(alResolver).toHaveBeenCalledExactlyOnceWith(false);
+    });
+
+    it('si la celda no se mueve, deja terminar el aviso que suena, pero no una invitación', () => {
+      const { narrador, empezar, callada, escrito } = montar('voz');
+      narrador.narrar(NO_BAJO, DE_LA_CELDA);
+      empezar();
+      narrador.retirarInvitacion({ dejaTerminarElAviso: true });
+      expect(callada()).toBe(false);
+      expect(escrito().texto).toBe(NO_BAJO);
+      narrador.callar();
+      narrador.narrar('Toque la celda.', { sobreLaCelda: true });
+      empezar();
+      narrador.retirarInvitacion({ dejaTerminarElAviso: true });
+      expect(callada()).toBe(true);
+      expect(escrito().texto).toBe('');
+    });
+  });
+});
+
 describe('RF-44: el mensaje que presenta un sonido o cuenta como dicho', () => {
   it('340: el tono suena cuando le llega el turno a su texto, no sobre otra frase', () => {
     const { narrador, dichas, terminar } = montar('voz');

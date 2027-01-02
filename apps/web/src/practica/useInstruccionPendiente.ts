@@ -416,6 +416,12 @@ export function useInstruccionPendiente({
     decirPendiente();
   }, [decirPendiente, pedirInstruccion]);
 
+  /**
+   * Lo mismo que `olvidarPendiente`, sin tocar lo que suena ni lo que espera: lo retira quien llama. Va antes de
+   * callarla, porque el aviso de que se cortó llega en ese momento y la diría otra vez.
+   */
+  const soltarPendiente = useCallback(() => void (pendienteRef.current = null), []);
+
   /** Ya no hace falta decirla: se interrumpió el dispositivo o se eligió otro módulo. */
   const olvidarPendiente = useCallback(() => {
     const anterior = pendienteRef.current;
@@ -437,6 +443,7 @@ export function useInstruccionPendiente({
     saldraTrasElResultado,
     seEstaDiciendo,
     repetirLaCortada,
+    soltarPendiente,
     olvidarPendiente,
   };
 }

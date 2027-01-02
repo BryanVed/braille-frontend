@@ -244,18 +244,18 @@ export function Practica({
       confirmarSinMover(guion.letrasDelModulo(nuevo)); // la comparación sigue: todavía no se escribe
       return;
     }
-    prepararModulo(nuevo);
+    prepararModulo(nuevo, vieneDelCajetin);
     anunciarLaEntrada(vieneDelCajetin);
   }
 
-  /** Al salir del módulo 0, un aviso de la sesión que se esté oyendo termina antes. */
+  /** Al salir del módulo 0, un aviso que no se puede perder se oye antes, también si esperaba. */
   function anunciarLaEntrada(vieneDelCajetin: boolean) {
     anunciar(guion.entradaAlModulo(ejercicioRef.current), { dejaTerminarElAviso: vieneDelCajetin });
   }
 
   /** Nada de lo que se hacía con las letras sigue. Con otro módulo, se empieza por su primera letra. */
-  function prepararModulo(nuevo: Modulo) {
-    nuevoPedido();
+  function prepararModulo(nuevo: Modulo, vieneDelCajetin: boolean) {
+    nuevoPedido({ dejaTerminarElAviso: vieneDelCajetin });
     comparacionRef.current = null;
     const actual = ejercicioRef.current;
     if (nuevo === actual.modulo) return;
@@ -273,7 +273,7 @@ export function Practica({
     flushSync(() => {
       cajetin.dejar();
       ultimaActividadRef.current = 'instruccion';
-      prepararModulo(MODULOS_DISPONIBLES[0]!);
+      prepararModulo(MODULOS_DISPONIBLES[0]!, true);
     });
     tituloDeLecturaRef.current?.focus();
     anunciarLaEntrada(true);
