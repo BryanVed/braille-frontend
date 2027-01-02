@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FirmwareFalso } from '@braille/device/pruebas';
 import { ESPERA, NOMBRE_BOTON_RECONECTAR, usarRelojSimulado, type Usuario } from './ayudas';
 import * as t from './ayudas-cajetin';
-import { enElCajetin, enElCajetinConVoz, usar } from './ayudas-cajetin';
+import { enElCajetin, enElCajetinConVoz, usar, usarOyendo } from './ayudas-cajetin';
 import {
   cambiarOpciones,
   confirmar,
@@ -480,8 +480,7 @@ describe('RF-44: los ajustes a la mitad', () => {
   it('393 y 425: el aviso de que la celda no bajó tampoco se pierde', async () => {
     const { usuario, falso, sintesis, anuncios } = await enElCajetinConVoz('punto 1');
     cambiarOpciones(falso, SIN_CONFIRMAR);
-    for (const nombre of ['Menú', 'Siguiente', 'Confirmar']) await usuario.click(boton(nombre));
-    await pasar(100);
+    await usarOyendo(usuario, 'Menú', 'Siguiente', 'Confirmar');
     await fallar(falso);
     await pasar(100);
     expect(sintesis.sonando).toBe(t.T32); // el aviso espera

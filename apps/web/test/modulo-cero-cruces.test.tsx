@@ -13,7 +13,7 @@ import {
   type Usuario,
 } from './ayudas';
 import * as t from './ayudas-cajetin';
-import { HASTA, enElCajetin, enElCajetinConVoz, usar } from './ayudas-cajetin';
+import { HASTA, enElCajetin, enElCajetinConVoz, usar, usarOyendo } from './ayudas-cajetin';
 import {
   cambiarOpciones,
   confirmar,
@@ -178,7 +178,14 @@ describe('RF-44, caso 421: Siguiente y Confirmar antes de que la instrucción se
     ...SIN_SALIR_DEL_PASO,
     ['que venza la sesión', null],
     ['que falle la voz', null],
-    ['volver de Menú', (u: Usuario) => usar(u, 'Menú', 'Confirmar')],
+    [
+      'volver de Menú',
+      async (u: Usuario) => {
+        await usar(u, 'Menú');
+        act(() => void (window.speechSynthesis as unknown as SintesisFalsa).empezar()); // la pregunta se oye (caso 421)
+        await usar(u, 'Confirmar');
+      },
+    ],
   ] as [string, ((u: Usuario) => Promise<unknown>) | null][])(
     'nada deja el paso sin instrucción: %s',
     async (que, hacer) => {
@@ -311,7 +318,7 @@ describe('RF-44, casos 338, 393, 405 y 425: «La celda no confirmó que bajó» 
     'la pausa': [
       'punto 1',
       async (u: Usuario) => {
-        for (const nombre of ['Menú', 'Siguiente', 'Confirmar']) await u.click(boton(nombre));
+        await usarOyendo(u, 'Menú', 'Siguiente', 'Confirmar');
       },
     ],
     'el módulo 1': ['punto 1', (u: Usuario) => u.click(modulo(1))],

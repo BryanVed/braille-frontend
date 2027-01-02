@@ -1,5 +1,5 @@
-// RF-44: el descanso al terminar de buscar, y la vuelta provisional al inicio del módulo (P74). Los números son los
-// de los casos aprobados de F8 (sitio).
+// RF-44: el descanso al terminar de buscar, y cómo se sigue con el dictado. Los números son los de los casos
+// aprobados de F8 (sitio).
 import { act, cleanup, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -40,7 +40,6 @@ afterEach(() => {
 });
 
 const LISTO = 'Dispositivo listo.';
-const LOS_SEIS = 0b111111;
 
 /** Falta acertar el último punto, el 1, y la celda ya no confirma sola. */
 async function enElUltimoPunto() {
@@ -105,50 +104,63 @@ describe('RF-44, casos 351, 364, 369 y 456: empezar el descanso', () => {
 });
 
 describe('RF-44, casos 421, 457, 458 y 464: terminar el descanso', () => {
-  /** P74: volvió al inicio del módulo sin mover la celda ni sonar. */
-  function volvioAlInicio({ falso, anuncios, audio }: Awaited<ReturnType<typeof enElDescanso>>) {
-    expect(anuncios).toEqual([t.T1]);
+  /** Empezó el dictado, que primero se explica: sin mover la celda, sin sonar y con el foco en el área. */
+  function empezoElDictado({ falso, anuncios, audio }: Awaited<ReturnType<typeof enElDescanso>>) {
+    expect(anuncios).toEqual([t.T18]);
     expect(ordenes(falso)).toEqual([]);
     expect(audio.sonidos).toEqual([]);
-    expect(screen.queryByRole('application')).toBeNull();
+    expect(t.encabezado().textContent).toBe('Módulo 0: dictado de puntos');
   }
 
-  it('458: con Confirmar vuelve al inicio, y el módulo sigue funcionando', async () => {
+  it('458: con Confirmar empieza el dictado, con el foco en el área', async () => {
     const todo = await enElDescanso();
     await usar(todo.usuario, 'Confirmar');
-    volvioAlInicio(todo);
-    expect(document.activeElement).toBe(t.encabezado());
-    await usar(todo.usuario, 'Confirmar');
-    expect(ordenes(todo.falso)).toEqual([LOS_SEIS]);
-    expect(todo.anuncios.at(-1)).toBe(t.T36);
+    empezoElDictado(todo);
+    expect(document.activeElement).toBe(t.area());
+    await pasar(loQueTardaEnLeerse(t.T18));
+    expect(todo.anuncios.at(-1)).toBe(t.t23(3));
+    await pulsar(todo.falso, 3);
+    await pasar(400);
+    expect(todo.anuncios.at(-1)).toBe(t.t20(3, 4));
   });
 
   it('457: con un botón de puntos termina al presionar; lo demás de ese grupo no cuenta ni se responde', async () => {
     const todo = await enElDescanso();
     await presionar(todo.falso, 3);
     await pasar(300);
-    volvioAlInicio(todo);
-    await pasar(loQueTardaEnLeerse(t.T1));
+    empezoElDictado(todo);
+    await pasar(loQueTardaEnLeerse(t.T18));
+    expect(todo.anuncios).toEqual([t.T18, t.t23(3)]);
+    // Ya se dictó el 3, pero ese botón es el que terminó el descanso: ni él ni los que se sumen responden.
     await presionar(todo.falso, 3, 5);
     await soltar(todo.falso, 3, 5);
     await pasar(1_000);
-    volvioAlInicio(todo);
+    expect(todo.anuncios).toEqual([t.T18, t.t23(3)]);
+    expect(ordenes(todo.falso)).toEqual([]);
+    expect(todo.audio.sonidos).toEqual([]);
+    await pulsar(todo.falso, 3);
+    await pasar(400);
+    expect(todo.anuncios.at(-1)).toBe(t.t20(3, 4));
   });
 
-  it('457: con una tecla dentro del área, también', async () => {
+  it('457: con una tecla dentro del área, también; soltarla no responde', async () => {
     const todo = await enElDescanso();
     act(() => t.area().focus());
-    tecla('keyDown', 'd');
+    tecla('keyDown', 's');
     await pasar(300);
-    volvioAlInicio(todo);
-    expect(document.activeElement).toBe(t.encabezado());
+    empezoElDictado(todo);
+    expect(document.activeElement).toBe(t.area());
+    await pasar(loQueTardaEnLeerse(t.T18));
+    tecla('keyUp', 's');
+    await pasar(400);
+    expect(todo.anuncios).toEqual([t.T18, t.t23(3)]);
   });
 
   it('464: un `chord` sin `press` lo termina una sola vez', async () => {
     const todo = await enElDescanso();
     todo.falso.emitir({ t: 'chord', m: 0b010000 });
     await pasar(300);
-    volvioAlInicio(todo);
+    empezoElDictado(todo);
   });
 
   it('457: un grupo que empezó antes de que se dijera se ignora hasta soltarlo entero', async () => {
@@ -168,7 +180,7 @@ describe('RF-44, casos 421, 457, 458 y 464: terminar el descanso', () => {
     expect(audio.sonidos).toEqual([]);
     await pulsar(falso, 2);
     await pasar(300);
-    expect(anuncios.at(-1)).toBe(t.T1);
+    expect(anuncios.at(-1)).toBe(t.T18);
   });
 
   it('421: antes de que salga T41 no lo terminan ni Confirmar ni un botón', async () => {
@@ -204,10 +216,10 @@ describe('RF-44, casos 419 y 459: lo que no termina el descanso', () => {
     await pasar(100);
     await usar(usuario, 'Confirmar');
     expect(anuncios.at(-1)).toBe(t.T41);
-    expect(anuncios).not.toContain(t.T1);
+    expect(anuncios).not.toContain(t.T18);
     await pulsar(falso, 2);
     await pasar(300);
-    expect(anuncios.at(-1)).toBe(t.T1);
+    expect(anuncios.at(-1)).toBe(t.T18);
   });
 
   it('317: al salir y volver, sigue en el descanso', async () => {
@@ -239,7 +251,7 @@ describe('RF-44, casos 419 y 459: lo que no termina el descanso', () => {
     await pasar(4_000);
     expect(anuncios.join(' ')).toMatch(/Suelte todos los botones/);
     expect(anuncios.at(-1)).toBe(t.T41);
-    expect(anuncios).not.toContain(t.T1);
+    expect(anuncios).not.toContain(t.T18);
   });
 
   it('al volver a conectar asegura que la celda esté abajo; el foco va al encabezado si no estaba en nada', async () => {

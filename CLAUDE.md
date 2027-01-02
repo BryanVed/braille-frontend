@@ -26,7 +26,7 @@ archivo en el mismo PR. Lo personal va en CLAUDE.local.md (no versionado). -->
 
 - Lo que hay hoy es una **versión de prueba**: la entrada con una cuenta (RF-56: entrar, consultar la sesión y salir) y la práctica (`apps/web/src/practica/`), con
   lectura (levantar un signo en la celda) y presentación de letras por su forma, organizadas en zonas (Aprender, Practicar y, solo en desarrollo, Herramientas de prueba), módulos por series en los que la lectura abre la escritura y el módulo se aprueba con un acierto por letra (RF-48, progreso solo en memoria), escritura con los botones punto por punto, en pizarra o directa (RF-13), que cierra la letra sola tras unos segundos (RF-10, RF-11), la letra correcta en la celda tras un error (RF-16), clics al marcar y un tono por resultado (RF-36), el número de cada punto que se marca con los botones (RF-50),
-  el módulo 0 hasta el descanso (RF-44, solo con `pnpm dev`: conocer los puntos, prueba libre, sonidos y buscar el punto), visor de la celda y conexión al ESP32 (el simulador solo existe con `pnpm dev` y en las pruebas). No hay
+  el módulo 0 completo (RF-44, solo con `pnpm dev`: conocer los puntos, prueba libre, sonidos, buscar el punto, dictado, aprobación y repaso), visor de la celda y conexión al ESP32 (el simulador solo existe con `pnpm dev` y en las pruebas). No hay
   registro de progreso, ni renovación de la sesión, ni PWA todavía.
 - Los PR de esta etapa llevan la etiqueta **`prototipo`** (también en `braille-backend`); las ramas
   siguen el flujo normal (ver Convenciones). La interfaz muestra "Versión de prueba" junto al título.
@@ -143,12 +143,16 @@ Los paquetes exportan su `src/index.ts` directamente (sin paso de compilación).
   defecto `import.meta.env.DEV`. Mientras se practica otro módulo sigue recibiendo los botones, sin decir ni mover nada.
   La instrucción que falta (`pendienteRef`, solo de `useInstruccionPendiente`) no guarda su texto: `instruccionDelPaso` lo arma al decirla, con el estado
   de ese momento, y si otro mensaje la quita se dice otra vez. Una confirmación nunca se repite y va aparte. En un
-  cambio de paso, Siguiente y Confirmar esperan mientras falte (caso 421). `narrador.callar()` cancela la
+  cambio de paso, y con la pregunta de Menú, Siguiente y Confirmar esperan mientras falte (caso 421). Todo lo que narre
+  el módulo 0 lleva `delCajetin`: al elegir otro módulo, `retirarDelCajetin` lo calla sin borrar lo demás que espera; antes va
+  `soltarPendiente`, porque al cortarla la instrucción se diría otra vez. La entrada lleva `dejaTerminarElAviso`: sale después de
+  un aviso con `elNombreLoEspera`. Un aviso así, o una forma de salir, se agrega a
+  `test/modulo-cero-avisos-al-salir.test.tsx`. `narrador.callar()` cancela la
   instrucción que falta (`silencios`), que no sale sola después; un aviso de conexión sí puede salir. Si luego la persona
   pide algo con la celda en camino, o falla la conexión por USB, `renovarPendiente` hace que falte otra vez. Si `tono()` devuelve false, no se habla del tono.
-  `test/tabla-modulo-cero.ts` cruza cada paso con cada evento, y `test/tabla-buscar.ts` hace lo mismo al buscar y en
-  el descanso: un paso o un evento nuevo se agrega ahí. `volverAlPrincipio` es provisional: se borra al construir el
-  dictado.
+  `test/tabla-modulo-cero.ts` cruza cada paso con cada evento; `test/tabla-buscar.ts` hace lo mismo al buscar y en
+  el descanso, y `test/tabla-dictado.ts`, en el dictado: un paso o un evento nuevo se agrega ahí. Las tres
+  exigen el texto exacto de todo lo que se oye: no comparar por partes ni con listas de parecidos.
 - **Buscar el punto (RF-44):** tras un aviso de que la celda se va a mover, la orden sale cuando se termina de oír
   (`espera`): si lo cortan, se dice otra vez, sin tono, y la espera empieza de nuevo. Solo `useInstruccionPendiente`
   lleva esa cuenta. Tras un error los botones no cuentan hasta que pasen 400 ms **y** el resultado se publique
@@ -158,6 +162,15 @@ Los paquetes exportan su `src/index.ts` directamente (sin paso de compilación).
   cuál es el punto. Subir la celda lleva `sigueVigente`: lo que no se alcanzó a enviar se descarta si después se
   ordenó otra cosa. El lector de teclas se crea una sola vez: lo que llama va en una referencia. Al reiniciarse
   la placa, y al volver, lo que tuviera presionado se ignora hasta soltarlo todo.
+- **Dictado y final (RF-44):** lo que falta oír y el estado conserva (por qué empezó una vuelta, la invitación a comparar,
+  cómo terminó, que la celda no bajó) lo consume `seOyo` solo con lo que se publicó. Lo que no conserva
+  (`RESULTADOS`) se guarda en `useInstruccionPendiente` hasta publicarse. Si la celda se resuelve con un resultado por
+  oírse, `colocar` mueve enseguida el foco, las teclas y lo escrito, y solo espera lo que se dice. Una consigna o una
+  invitación de un paso nuevo protege hasta publicarse (`ABREN_LOS_BOTONES`, caso 466); repetir o alternar, no. Lo que se
+  calló sin oírse (`faltaLoCallado`) es lo primero que se dice al pulsar cualquier cosa, que no elige ni responde. «La
+  celda no confirmó que bajó» va en el mismo mensaje que la consigna; aparte, solo si no se puede responder. Cada acierto
+  del dictado se registra con `registrarPuntoDictado`: aprobar no abre ni cierra otro módulo. Ir al módulo 1 no pasa
+  por `aplicar`: lo hace `Practica`, con el foco antes del aviso.
 - **Sin red en el ciclo de práctica:** respuesta → evaluación → retroalimentación ocurre en el
   navegador. El backend solo recibirá el progreso ya registrado.
 - **Sin dispositivo no hay práctica (ADR-0012, RF-34):** Lectura y Escritura solo existen con el

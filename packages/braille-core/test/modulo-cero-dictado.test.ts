@@ -1,7 +1,14 @@
 // RF-44: dictado de puntos, vueltas, aprobación y final. Los números son los de los casos aprobados de F8
 // (sitio). Los puntos se dictan en el orden 4, 1, 3, 6, 2, 5.
 import { describe, expect, it } from 'vitest';
-import { mascaraDesdeCadena as m, type MensajeCajetin, type Punto } from '../src';
+import {
+  instruccionDelPaso,
+  mascaraDesdeCadena as m,
+  seOyo,
+  siRozaLosBotones,
+  type MensajeCajetin,
+  type Punto,
+} from '../src';
 import {
   DICTADO,
   PracticaCajetin,
@@ -25,7 +32,7 @@ const comparar = (punto: Punto, enEspejo = false): MensajeCajetin => ({
   enEspejo,
 });
 const noPudoMostrar = (punto: Punto): MensajeCajetin => ({ tipo: 'noPudoMostrar', punto });
-const dejado = (punto: Punto): MensajeCajetin => ({ tipo: 'dejado', punto });
+const dejado = (punto: Punto): MensajeCajetin => ({ tipo: 'dejadoAlDictar', punto });
 const opcion = (
   n: 1 | 2,
   oferta: 'dictado' | 'repasar' | 'otraVuelta' | 'practicar' | 'menu' = 'dictado',
@@ -228,6 +235,10 @@ describe('tres errores en el dictado', () => {
     p.siguiente().nada();
     p.ack().espero([dictar(1)]);
     expect(p.estado).toMatchObject({ porRepasar: [4], acertados: [] });
+    // La oferta no sigue puesta: Confirmar no deja también este.
+    for (const accion of ['siguiente', 'confirmar'] as const) {
+      p.accion(accion).espero([{ tipo: 'noHayMas' }]);
+    }
     conOferta()
       .siguiente()
       .confirmar()
@@ -616,5 +627,195 @@ describe('462: cambiar la orientación en el dictado', () => {
       .confirmar()
       .orientar('pizarra')
       .espero([ORIENTACION, { tipo: 'explicacionDelDictado', orientacion: 'pizarra' }], null, true);
+  });
+});
+
+describe('lo que no se alcanzó a oír se dice otra vez completo', () => {
+  /** Lo que se arma con el estado, como si otro mensaje hubiera quitado el del paso. */
+  const falta = (p: PracticaCajetin) => instruccionDelPaso(p.estado);
+  const orientacion: MensajeCajetin = { tipo: 'orientacion', orientacion: 'pizarra' };
+  /** Terminó la primera vuelta y queda el 4. T26 no se oyó. */
+  const segundaVueltaSinOir = () => {
+    const p = dictarBien(dejar(enParte.dictado()), 1, 3, 6, 2).sinOir().pulsar('5');
+    return p.espero([acierto(5), faltan(4), dictar(4)]);
+  };
+
+  it('tercer error: invita a comparar con la oferta hasta que se oye; después solo relee la opción', () => {
+    const p = enParte.dictado('pizarra');
+    veces(2, () => dictarMal(p));
+    p.pulsar('456').sinOir().ack();
+    expect(falta(p)).toEqual([comparar(4, true), opcion(1)]);
+    // Oír el resultado o la explicación de un ajuste no cuenta como haberla oído.
+    for (const otro of [error('456', 4), orientacion, opcion(1, 'menu')]) {
+      p.paso = { ...p.paso, estado: seOyo(p.estado, [otro]) };
+      expect(falta(p)).toEqual([comparar(4, true), opcion(1)]);
+    }
+    p.orientar('directa');
+    expect(p.paso.dice.slice(1)).toEqual([comparar(4), opcion(1)]);
+    p.oir();
+    expect(falta(p)).toEqual([opcion(1)]);
+  });
+
+  it('460: si la celda no lo mostró, se dice una vez con la oferta; repetir y volver a ella, no', () => {
+    const p = enParte.dictado();
+    veces(2, () => dictarMal(p));
+    p.pulsar('1').sinOir().falla();
+    expect(falta(p)).toEqual([noPudoMostrar(4), opcion(1)]);
+    p.oir()
+      .repetir()
+      .espero([opcion(1)]);
+    p.siguiente()
+      .siguiente()
+      .repetir()
+      .espero([opcion(1)]);
+  });
+
+  it.each<[string, (p: PracticaCajetin) => unknown]>([
+    ['Menú y seguir', (p) => p.menu().confirmar().ack()],
+    ['otro módulo', (p) => p.pausar().ack().volver().ack()],
+    ['el cable', (p) => p.retirarCable().ack()],
+    ['dos reinicios', (p) => p.reiniciar().reiniciar().ack()],
+    ['Repetir', (p) => p.repetir()],
+  ])('379: T26 sigue pendiente después de %s', (_, interrumpir) => {
+    const p = segundaVueltaSinOir();
+    interrumpir(p);
+    p.espero([faltan(4), dictar(4)]);
+    interrumpir(p);
+    p.espero([faltan(4), dictar(4)]);
+    p.oir();
+    interrumpir(p);
+    p.espero([dictar(4)]);
+  });
+
+  it('379 y 436: oír solo que el punto queda para después no cuenta como haber oído T26', () => {
+    // La celda puede confirmar antes de que salga T17: el estado ya es el de la segunda vuelta.
+    const { estado } = segundaVueltaSinOir();
+    for (const otro of [dejado(5), acierto(5), dictar(4)]) {
+      expect(instruccionDelPaso(seOyo(estado, [otro]))).toEqual([faltan(4), dictar(4)]);
+    }
+  });
+
+  it('379 y 462: otra orientación tampoco la quita, ni lo que se oiga con Menú o en pausa', () => {
+    const p = segundaVueltaSinOir().orientar('pizarra');
+    p.espero([orientacion, faltan(4), dictar(4)]);
+    p.menu().oir().sinOir().confirmar().ack();
+    p.espero([faltan(4), dictar(4)]);
+    const conMenu = p.menu().estado;
+    expect(seOyo(conMenu, [faltan(4), dictar(4)])).toBe(conMenu);
+  });
+
+  it('374: que la celda no bajó se repite hasta que se oye, y otra orden lo invalida', () => {
+    const sinBajar = () =>
+      enParte
+        .dictado()
+        .pulsar('1')
+        .ack()
+        .pulsar('1')
+        .sinOir()
+        .falla()
+        .espero([NO_BAJO, dictar(4)]);
+    const p = sinBajar();
+    p.repetir().espero([NO_BAJO, dictar(4)]);
+    p.menu()
+      .confirmar()
+      .ack()
+      .espero([dictar(4)]);
+    const q = sinBajar().oir();
+    expect(falta(q)).toEqual([dictar(4)]);
+    // Lo que falló fue levantar el punto: no es lo mismo.
+    const r = enParte.dictado().pulsar('1').falla();
+    expect(falta(r)).toEqual([noPudoMostrar(4)]);
+    expect(r.estado.celda.fallaAvisada).toBe(false);
+  });
+
+  it('380, 381 y 383: los finales dicen todo hasta que se oyen', () => {
+    const aprobado = dictarBien(enParte.dictado(), 4, 1, 3, 6, 2).sinOir().pulsar('5');
+    expect(falta(aprobado)).toEqual([APROBADO, IR_AL_1]);
+    const conFallados = dictarBien(dictarMal(enParte.dictado()), 4, 1, 3, 6, 2);
+    conFallados.sinOir().pulsar('5');
+    const t25 = [APROBADO, porRepasar(4), opcion(1, 'repasar')];
+    expect(falta(conFallados)).toEqual(t25);
+    conFallados.repetir().espero(t25);
+    conFallados.oir();
+    expect(falta(conFallados)).toEqual([opcion(1, 'repasar')]);
+
+    const pendiente = dictarBien(dejar(enParte.dictado()), 1, 3, 6, 2, 5);
+    veces(2, () => dictarMal(pendiente));
+    pendiente.pulsar('456').ack().siguiente().confirmar().sinOir().ack();
+    expect(falta(pendiente)).toEqual([faltan(4), opcion(1, 'otraVuelta')]);
+  });
+
+  it('437: volver ya aprobado dice que lo está hasta que se oye', () => {
+    const p = enParte.aprobado().pausar().ack().sinOir().volver();
+    expect(falta(p)).toEqual([YA_APROBADO, opcion(1, 'practicar')]);
+    p.oir()
+      .ack()
+      .repetir()
+      .espero([opcion(1, 'practicar')]);
+  });
+
+  it('382: al dejar el último del repaso vuelve la oferta, y que no bajó se dice con ella', () => {
+    const enElUltimo = () => {
+      const p = aprobadoConFallados().confirmar().pulsar('4');
+      veces(2, () => dictarMal(p));
+      return p
+        .pulsar('456')
+        .ack()
+        .siguiente()
+        .confirmar()
+        .espero([dejado(3)], '')
+        .sinOir();
+    };
+    const oferta = [porRepasar(3), opcion(1, 'repasar')];
+    const p = enElUltimo().ack().espero(oferta);
+    expect(falta(p)).toEqual(oferta);
+    const q = enElUltimo()
+      .falla()
+      .espero([NO_BAJO, ...oferta]);
+    expect(falta(q)).toEqual([NO_BAJO, ...oferta]);
+    q.oir();
+    expect(falta(q)).toEqual([opcion(1, 'repasar')]);
+    // Otra orden, al volver, invalida la falla anterior.
+    const r = enElUltimo().falla().pausar().volver();
+    r.espero([YA_APROBADO, ...oferta], '');
+  });
+});
+
+describe('439: los botones de puntos en el final', () => {
+  it('releen la opción puesta o, sin oferta, cómo ir al módulo 1', () => {
+    expect(siRozaLosBotones(aprobadoConFallados().siguiente().estado)).toEqual(
+      opcion(2, 'repasar'),
+    );
+    expect(siRozaLosBotones(faltaUno().estado)).toEqual(opcion(1, 'otraVuelta'));
+    expect(siRozaLosBotones(enParte.aprobado().estado)).toEqual(IR_AL_1);
+    expect(siRozaLosBotones(faltaUno().siguiente().confirmar().estado)).toEqual(IR_AL_1);
+    expect(siRozaLosBotones(enParte.aprobado().menu().estado)).toBeNull();
+    expect(siRozaLosBotones(enParte.dictado().estado)).toBeNull();
+  });
+});
+
+describe('441: la bajada que falla al volver ya aprobado', () => {
+  const NO_BAJO_SOLO: MensajeCajetin = { tipo: 'noBajo', puedeResponder: false };
+  const volviendo = () => enParte.aprobado().pausar().ack().volver();
+
+  it('al practicar desde el principio se dice después de la entrada, una vez', () => {
+    const p = volviendo().falla().nada();
+    p.confirmar().espero([{ tipo: 'entrada' }, NO_BAJO_SOLO]);
+    p.repetir().espero([{ tipo: 'entrada' }]);
+    volviendo()
+      .confirmar()
+      .espero([{ tipo: 'entrada' }])
+      .falla()
+      .espero([NO_BAJO_SOLO]);
+    volviendo()
+      .ack()
+      .confirmar()
+      .espero([{ tipo: 'entrada' }]);
+  });
+
+  it('al ir al módulo 1 queda anotado que nadie la avisó', () => {
+    const p = volviendo().falla().siguiente().confirmar();
+    expect(p.paso.irAlModulo1).toBe(true);
+    expect(p.estado.celda).toMatchObject({ puntos: 0, estado: 'fallida', fallaAvisada: false });
   });
 });

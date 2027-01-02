@@ -3,7 +3,9 @@ import { ERRORES_PARA_OFRECER } from './cajetin-buscar';
 import {
   alVolver,
   asegurarAbajo,
+  conFallaAvisada,
   conPunto,
+  faltaAvisarQueNoBajo,
   noHayMas,
   ordenar,
   otraOpcion,
@@ -56,6 +58,8 @@ const nuevaVuelta = (
   errores: 0,
   oferta: null,
   origen: 'botones',
+  porAnunciar: false,
+  invitado: false,
 });
 
 export function empezarDictado(anterior: EstadoCajetin, ultimoBuscado: Punto): PasoCajetin {
@@ -73,18 +77,25 @@ const explicar = (estado: EstadoCajetin): PasoCajetin =>
     espera: true,
   });
 
+const queNoBajo = (estado: EstadoCajetin): MensajeCajetin[] =>
+  faltaAvisarQueNoBajo(estado) ? [{ tipo: 'noBajo', puedeResponder: true }] : [];
+
+/** La consigna, con lo que todavía no se oye: que la celda no bajó y por qué empezó la vuelta (T23 y T26). */
+const consigna = (estado: EstadoCajetin, momento: MomentoDictado): MensajeCajetin[] => [
+  ...queNoBajo(estado),
+  ...(momento.porAnunciar ? [{ tipo: 'faltan', puntos: pendientes(estado) } as const] : []),
+  { tipo: 'dictar', punto: pedido(momento) },
+];
+
 /** Dicta el punto que sigue o, si no quedan, termina la vuelta. Lo de `antes` se dice primero. */
 function dictarSiguiente(
   estado: EstadoCajetin,
   momento: MomentoDictado,
-  antes: readonly MensajeCajetin[],
+  antes: readonly MensajeCajetin[] = [],
 ): PasoCajetin {
-  const [punto] = momento.cola;
-  if (punto === undefined) return terminarVuelta(estado, momento, antes);
-  return paso(con(estado, momento, { fase: 'responder', enEspera: false }), [
-    ...antes,
-    { tipo: 'dictar', punto },
-  ]);
+  if (momento.cola.length === 0) return terminarVuelta(estado, momento, antes);
+  const dictado = { ...momento, fase: 'responder', enEspera: false } as const;
+  return paso({ ...estado, momento: dictado }, [...antes, ...consigna(estado, dictado)]);
 }
 
 function terminarVuelta(
@@ -94,26 +105,24 @@ function terminarVuelta(
 ): PasoCajetin {
   if (aprobado(estado)) {
     const cierre = modo === 'aprobar' ? 'aprobado' : 'repasoTerminado';
-    return terminar(estado, cierre, antes);
+    return terminar(estado, cierre, antes, faltaAvisarQueNoBajo(estado));
   }
   // La segunda vuelta empieza sola; después de ella siempre se pregunta (P53).
-  if (!esPrimera) return terminar(estado, 'faltan', antes);
+  if (!esPrimera) return terminar(estado, 'faltan', antes, faltaAvisarQueNoBajo(estado));
   const faltan = pendientes(estado);
-  return dictarSiguiente(estado, nuevaVuelta(estado, faltan, { modo, esPrimera: false }), [
-    ...antes,
-    { tipo: 'faltan', puntos: faltan },
-  ]);
+  const vuelta = nuevaVuelta(estado, faltan, { modo, esPrimera: false });
+  return dictarSiguiente(estado, { ...vuelta, porAnunciar: true }, antes);
 }
 
-/**
- * La celda bajó, o falló, y ya se oyó lo que había que oír: sale la consigna. La falla se avisa una sola
- * vez, aunque empiece otra vuelta sin que la celda se haya movido (casos 369 y 374).
- */
-function dictarAlBajar(estado: EstadoCajetin, momento: MomentoDictado): PasoCajetin {
-  const { celda } = estado;
-  if (celda.estado !== 'fallida' || celda.fallaAvisada) return dictarSiguiente(estado, momento, []);
-  const avisado = { ...estado, celda: { ...celda, fallaAvisada: true } };
-  return dictarSiguiente(avisado, momento, [{ tipo: 'noBajo', puedeResponder: true }]);
+/** Se oyó esto en el dictado: no se vuelve a decir. */
+export function seOyoAlDictar(
+  estado: EstadoCajetin,
+  momento: MomentoDictado,
+  seDijo: (tipo: MensajeCajetin['tipo']) => boolean,
+): EstadoCajetin {
+  if (momento.porAnunciar && seDijo('faltan')) return con(estado, momento, { porAnunciar: false });
+  const invito = momento.fase === 'comparar' && (seDijo('comparar') || seDijo('noPudoMostrar'));
+  return invito && !momento.invitado ? con(estado, momento, { invitado: true }) : estado;
 }
 
 export function terminarEsperaAlDictar(
@@ -122,12 +131,13 @@ export function terminarEsperaAlDictar(
 ): PasoCajetin {
   if (!momento.enEspera) return paso(anterior);
   const estado = con(anterior, momento, { enEspera: false });
-  return estado.celda.estado === 'pendiente' ? paso(estado) : dictarAlBajar(estado, momento);
+  return estado.celda.estado === 'pendiente' ? paso(estado) : dictarSiguiente(estado, momento);
 }
 
 /** La celda confirmó, o no, la última orden. `estado` ya lo trae anotado. */
 export function resolverAlDictar(estado: EstadoCajetin, momento: MomentoDictado): PasoCajetin {
-  if (momento.fase === 'bajar' && !momento.enEspera) return dictarAlBajar(estado, momento);
+  // También si falló: se avisa con lo que siga (casos 369 y 374).
+  if (momento.fase === 'bajar' && !momento.enEspera) return dictarSiguiente(estado, momento);
   if (momento.fase === 'mostrar') return invitarAComparar(estado, momento);
   return paso(estado);
 }
@@ -145,7 +155,7 @@ function decirAlComparar(estado: EstadoCajetin, momento: MomentoDictado): Mensaj
 /** La oferta se abre aquí, y no con el resultado del tercer error (caso 378). */
 function invitarAComparar(estado: EstadoCajetin, momento: MomentoDictado): PasoCajetin {
   const oferta = momento.errores >= ERRORES_PARA_OFRECER ? 1 : null;
-  return paso(con(estado, momento, { fase: 'comparar', oferta }), [
+  return paso(con(estado, momento, { fase: 'comparar', oferta, invitado: false }), [
     decirAlComparar(estado, momento),
     ...(oferta === null ? [] : [ofrecer(oferta)]),
   ]);
@@ -226,19 +236,18 @@ function elegirAlDictar(
     errores: 0,
     oferta: null,
   });
-  return ordenar(dejado, CELDA_VACIA, [{ tipo: 'dejado', punto: pedido(momento) }]);
+  return ordenar(dejado, CELDA_VACIA, [{ tipo: 'dejadoAlDictar', punto: pedido(momento) }]);
 }
 
 /** Repite dónde va, sin mover la celda ni adelantarse a su confirmación (caso 462). */
 export function repetirAlDictar(estado: EstadoCajetin, momento: MomentoDictado): PasoCajetin {
   if (momento.enEspera) return explicar(estado);
-  if (momento.fase === 'responder') {
-    return paso(estado, [{ tipo: 'dictar', punto: pedido(momento) }]);
-  }
+  if (momento.fase === 'responder') return paso(estado, consigna(estado, momento));
   if (momento.fase !== 'comparar') return paso(estado);
-  if (momento.oferta === null) return paso(estado, [decirAlComparar(estado, momento)]);
-  const fallo = estado.celda.estado === 'fallida' ? [decirAlComparar(estado, momento)] : [];
-  return paso(estado, [...fallo, ofrecer(momento.oferta)]);
+  const { oferta, invitado } = momento;
+  if (oferta === null) return paso(estado, [decirAlComparar(estado, momento)]);
+  const invitacion = invitado ? [] : [decirAlComparar(estado, momento)];
+  return paso(estado, [...invitacion, ofrecer(oferta)]);
 }
 
 export function volverAlDictado(
@@ -292,30 +301,59 @@ const decirOferta = ({ cual, opcion }: NonNullable<MomentoFinal['oferta']>): Men
   opcion,
 });
 
-/** Todo lo que se oye en el final, con la oferta en la opción 1. */
+/** La opción puesta o, sin oferta, cómo ir al módulo 1. */
+export const queHacerAlFinal = ({ oferta }: MomentoFinal): MensajeCajetin =>
+  oferta === null ? { tipo: 'irAlModulo1' } : decirOferta(oferta);
+
+/** Todo lo que se oye en el final. */
+const decirElFinal = (estado: EstadoCajetin, momento: MomentoFinal): MensajeCajetin[] => [
+  ...(momento.trasLaFalla ? queNoBajo(estado) : []),
+  ...decirCierre(estado, momento),
+  ...(momento.oferta?.cual === 'repasar'
+    ? [{ tipo: 'porRepasar', puntos: deMenorAMayor(estado.porRepasar) } as const]
+    : []),
+  queHacerAlFinal(momento),
+];
+
+/** Llega al final, con la oferta en la opción 1. */
 function terminar(
   estado: EstadoCajetin,
   cierre: Cierre,
   antes: readonly MensajeCajetin[] = [],
+  trasLaFalla = false,
 ): PasoCajetin {
   const oferta = ofertaDelFinal(estado, cierre);
-  const momento: MomentoFinal = { tipo: 'final', cierre, oferta };
-  const { porRepasar } = estado;
-  return paso({ ...estado, momento }, [
-    ...antes,
-    ...decirCierre(estado, momento),
-    ...(oferta?.cual === 'repasar'
-      ? [{ tipo: 'porRepasar', puntos: deMenorAMayor(porRepasar) } as const]
-      : []),
-    oferta === null ? { tipo: 'irAlModulo1' } : decirOferta(oferta),
-  ]);
+  const momento: MomentoFinal = { tipo: 'final', cierre, oferta, trasLaFalla, oido: false };
+  return paso({ ...estado, momento }, [...antes, ...decirElFinal(estado, momento)]);
 }
 
-/** Con una oferta puesta se relee la opción elegida (casos 434 y 462). */
+/** Con una oferta puesta se relee la opción elegida, si lo demás ya se oyó (casos 434 y 462). */
 export const repetirAlFinal = (estado: EstadoCajetin, momento: MomentoFinal): PasoCajetin =>
-  momento.oferta === null
-    ? terminar(estado, momento.cierre)
-    : paso(estado, [decirOferta(momento.oferta)]);
+  paso(
+    estado,
+    momento.oido && momento.oferta !== null
+      ? [queHacerAlFinal(momento)]
+      : decirElFinal(estado, momento),
+  );
+
+/** Cómo terminó. Releer solo la opción no cuenta como haberlo oído. */
+const COMO_TERMINO: readonly MensajeCajetin['tipo'][] = [
+  'aprobado',
+  'yaAprobado',
+  'repasoTerminado',
+  'faltan',
+  'porRepasar',
+  'terminado',
+];
+
+export const seOyoAlFinal = (
+  estado: EstadoCajetin,
+  momento: MomentoFinal,
+  seDijo: (tipo: MensajeCajetin['tipo']) => boolean,
+): EstadoCajetin =>
+  momento.oido || !COMO_TERMINO.some(seDijo)
+    ? estado
+    : { ...estado, momento: { ...momento, oido: true } };
 
 /** Volvió el dispositivo: se dice todo otra vez, con la oferta en la opción 1 (caso 443). */
 export function volverAlFinal(
@@ -347,8 +385,17 @@ function empezarVuelta(
 ): PasoCajetin {
   const momento = nuevaVuelta(estado, puntos, vuelta);
   if (estado.celda.estado === 'pendiente') return paso(con(estado, momento, { fase: 'bajar' }));
-  return dictarAlBajar(estado, momento);
+  return dictarSiguiente(estado, momento);
 }
+
+/** Si la celda no bajó, se dice después de la entrada, como cuando falla estando en ella. */
+const volverALaEntrada = (estado: EstadoCajetin): PasoCajetin =>
+  faltaAvisarQueNoBajo(estado)
+    ? paso(conFallaAvisada(estado), [
+        { tipo: 'entrada' },
+        { tipo: 'noBajo', puedeResponder: false },
+      ])
+    : paso(estado, [{ tipo: 'entrada' }]);
 
 export function accionarAlFinal(
   estado: EstadoCajetin,
@@ -371,6 +418,6 @@ export function accionarAlFinal(
     case 'otraVuelta':
       return empezarVuelta(estado, pendientes(estado), { modo: 'aprobar', esPrimera: false });
     case 'practicar':
-      return paso({ ...estado, momento: { tipo: 'entrada' } }, [{ tipo: 'entrada' }]);
+      return volverALaEntrada({ ...estado, momento: { tipo: 'entrada' } });
   }
 }

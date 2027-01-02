@@ -194,7 +194,7 @@ describe('RF-44, casos 398, 403, 411, 446 y 457: teclas presionadas mientras vue
     expect(audio.sonidos).toEqual([]);
     tecla('keyDown', 'd');
     await pasar(450);
-    expect(anuncios).toEqual([t.T1]);
+    expect(anuncios).toEqual([t.T18]);
   });
 
   it('411 y 457: en el descanso, una tecla sostenida desde antes del reinicio también es del grupo', async () => {
@@ -217,7 +217,7 @@ describe('RF-44, casos 398, 403, 411, 446 y 457: teclas presionadas mientras vue
     expect(audio.sonidos).toEqual([]);
     tecla('keyDown', 's');
     await pasar(450);
-    expect(anuncios).toEqual([t.T1]);
+    expect(anuncios).toEqual([t.T18]);
   });
 
   it('411: al buscar, con una sola tecla sostenida desde antes, otra no responde hasta soltarlas', async () => {
@@ -410,6 +410,154 @@ describe('RF-44, casos 356, 421 y 461: lo que falta por oír protege', () => {
   );
 });
 
+describe('RF-44, caso 421: si se calló todo, lo que faltaba por oír se dice antes de contar nada', () => {
+  const callarTodo = () => act(() => void window.dispatchEvent(new Event('pagehide')));
+
+  /** Al buscar, con el lector o con la voz terminando sola. `dicho`: lo que se oyó desde `desdeAqui`. */
+  async function buscando(modo: 'lector' | 'voz') {
+    let dicho: () => string;
+    let sintesis: Awaited<ReturnType<typeof enElPrimerPuntoConVoz>>['sintesis'] | null = null;
+    let todo: Awaited<ReturnType<typeof enElPrimerPunto>>;
+    if (modo === 'voz') {
+      const conVoz = await enElPrimerPuntoConVoz();
+      sintesis = conVoz.sintesis;
+      sintesis.terminaSola = true;
+      if (sintesis.sonando) sintesis.terminar();
+      dicho = () => conVoz.sintesis.dichas.join(' ');
+      todo = conVoz;
+    } else {
+      const conLector = await enElPrimerPunto();
+      dicho = () => conLector.anuncios.join(' ');
+      todo = conLector;
+    }
+    const desdeAqui = () => {
+      todo.falso.recibidos.length = 0;
+      todo.audio.notas.length = 0;
+      todo.anuncios.length = 0;
+      if (sintesis) sintesis.dichas.length = 0;
+    };
+    return { ...todo, dicho, desdeAqui };
+  }
+  const MODOS = ['lector', 'voz'] as const;
+
+  /** Eligió la opción 2 y se calló todo antes de que se publicara. */
+  async function opcion2Callada(modo: 'lector' | 'voz') {
+    const todo = await buscando(modo);
+    await t.fallarHastaLaOferta(todo.falso);
+    await pasar(3_000);
+    usarEnseguida(boton('Siguiente'));
+    callarTodo();
+    await pasar(300);
+    todo.desdeAqui();
+    return todo;
+  }
+
+  describe.each(MODOS)('con %s', (modo) => {
+    it.each([null, 'Repetir', 'Directa, sin espejo'])(
+      'Confirmar no elige una opción que no se oyó (antes: %s); la dice, y el siguiente sí elige',
+      async (antes) => {
+        const { dicho, falso } = await opcion2Callada(modo);
+        if (antes !== null) usarEnseguida(boton(antes));
+        usarEnseguida(boton('Confirmar'));
+        await pasar(4_000);
+        expect(dicho()).toMatch(new RegExp(`${t.T16_DEJAR}$`));
+        expect(dicho()).not.toContain('queda para después');
+        expect(ordenes(falso)).toEqual([]);
+        usarEnseguida(boton('Confirmar'));
+        await pasar(1_000);
+        expect(dicho()).toContain(t.t17(2));
+      },
+    );
+
+    it('Siguiente tampoco la cambia antes de que se oiga', async () => {
+      const { dicho } = await opcion2Callada(modo);
+      usarEnseguida(boton('Siguiente'));
+      await pasar(1_500);
+      expect(dicho()).toBe(t.T16_DEJAR);
+      usarEnseguida(boton('Siguiente'));
+      await pasar(1_500);
+      expect(dicho()).toBe(`${t.T16_DEJAR} ${t.T16}`);
+    });
+
+    it.each([
+      ['un botón', (falso: Falso) => pulsar(falso, 2)],
+      ['un `chord` sin `press`', async (falso: Falso) => falso.emitir({ t: 'chord', m: 0b010000 })],
+      ['una tecla', () => teclear('d')],
+    ])(
+      '%s no responde si no se oyó el resultado anterior: se oye, y la pulsación siguiente cuenta',
+      async (_, hacer) => {
+        const { falso, audio, dicho, desdeAqui } = await buscando(modo);
+        await pulsar(falso, 5);
+        callarTodo();
+        await pasar(600); // ya pasaron los 400 ms del caso 356
+        desdeAqui();
+        await hacer(falso);
+        await pasar(2_000);
+        expect(dicho()).toBe(t.t42(5));
+        expect(audio.sonidos).toEqual([]);
+        await pulsar(falso, 2);
+        await pasar(500);
+        expect(dicho()).toContain(t11(2));
+        expect(audio.sonidos).toEqual(['clic', 'acierto']);
+      },
+    );
+
+    it.each([
+      ['Confirmar', () => Promise.resolve(usarEnseguida(boton('Confirmar')))],
+      ['un botón de puntos', (falso: Falso) => pulsar(falso, 4)],
+    ])(
+      'durante la espera de un acierto, %s lo dice otra vez y el ejercicio sigue',
+      async (_, hacer) => {
+        const { falso, audio, dicho, desdeAqui } = await buscando(modo);
+        await pulsar(falso, 2);
+        await pasar(200);
+        callarTodo();
+        await pasar(4_000);
+        desdeAqui();
+        await hacer(falso);
+        await pasar(loQueTardaEnLeerse(t11(2)) + 1_500);
+        expect(dicho()).toBe(`${t11(2)} ${t.T12}`);
+        expect(ordenes(falso)).toEqual([0b000100]);
+        expect(audio.sonidos).toEqual([]);
+      },
+    );
+
+    it.each(['Confirmar', 'Siguiente', 'Repetir', /^Módulo 0/, 'Directa, sin espejo'])(
+      'con la celda en camino, %s dice el resultado que faltaba y el `ack` invita a seguir',
+      async (nombre) => {
+        const { falso, dicho } = await buscando(modo);
+        cambiarOpciones(falso, SIN_CONFIRMAR);
+        await presionar(falso, 5);
+        usarEnseguida(boton('Repetir')); // la celda lo levanta otra vez
+        await pasar(50);
+        await soltar(falso, 5);
+        callarTodo();
+        await pasar(200);
+        usarEnseguida(boton(nombre));
+        await pasar(1_200);
+        expect(dicho()).toMatch(/Marcó el punto cinco\. No es ese\.$/);
+        await confirmar(falso);
+        await pasar(1_500);
+        expect(dicho()).toMatch(/Marcó el punto cinco\. No es ese\. Toque la celda y pulse/);
+        expect(dicho().match(/Marcó/g)).toHaveLength(1);
+      },
+    );
+
+    it('con la opción ya oída, Confirmar la elige aunque después se callara todo', async () => {
+      const { falso, dicho, desdeAqui } = await buscando(modo);
+      await t.fallarHastaLaOferta(falso);
+      await pasar(3_000);
+      usarEnseguida(boton('Siguiente'));
+      await pasar(1_500);
+      callarTodo();
+      desdeAqui();
+      usarEnseguida(boton('Confirmar'));
+      await pasar(500);
+      expect(dicho().startsWith(t.t17(2))).toBe(true);
+    });
+  });
+});
+
 describe('RF-44, caso 405: una subida que no se alcanzó a enviar no sale en otro momento', () => {
   /** Confirma lo que esté en curso, una orden tras otra, hasta que no quede ninguna. */
   async function confirmarTodo(falso: Falso) {
@@ -467,7 +615,7 @@ describe('RF-44, caso 405: una subida que no se alcanzó a enviar no sale en otr
       'Confirmar',
     ]) {
       usarEnseguida(boton(nombre));
-      await pasar(50);
+      await pasar(100);
     }
     expect(ordenes(falso)).toEqual([0]);
     await confirmarTodo(falso);

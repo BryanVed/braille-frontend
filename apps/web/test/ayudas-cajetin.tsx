@@ -4,8 +4,8 @@ import { act, fireEvent, screen, within } from '@testing-library/react';
 import { vi } from 'vitest';
 import type { FirmwareFalso } from '@braille/device/pruebas';
 import { AudioFalso, instalarAudio } from './audio-falso';
-import { registrarCadaAnuncio, type Usuario } from './ayudas';
-import { pasar, pulsar } from './ayudas-escritura';
+import { adelantar, registrarCadaAnuncio, type Usuario } from './ayudas';
+import { cambiarOpciones, ordenes, pasar, pulsar } from './ayudas-escritura';
 import { boton, montar } from './ayudas-modulo';
 import { SintesisFalsa, instalarSintesis } from './sintesis-falsa';
 
@@ -98,6 +98,32 @@ export const T15_UNO =
   'Ahora, otra vez el punto que costó. Toque la celda y pulse el botón de ese punto.';
 export const T41 =
   'Terminó de buscar. Si quiere, descanse las manos. Para seguir, pulse cualquier botón de puntos o Confirmar.';
+/** T18 y T19: la explicación del dictado, en pizarra y en directa. */
+export const T18 =
+  'Ahora oirá un punto y pulsará su botón. Recuerde: los botones del dispositivo van en espejo.';
+export const T19 = 'Ahora oirá un punto y pulsará su botón.';
+/** T23: la consigna del dictado. */
+export const t23 = (punto: number) => `Marque el punto ${PUNTO_ES[punto]}.`;
+/** T20: acertó, y sigue otro punto. */
+export const t20 = (punto: number, siguiente: number) =>
+  `${correcto(punto)} Ahora marque el punto ${PUNTO_ES[siguiente]}.`;
+/** Con lo que empieza el último acierto de una vuelta. */
+export const correcto = (punto: number) => `Correcto, es el punto ${PUNTO_ES[punto]}.`;
+/** T21: el error en el dictado, con un botón. */
+export const t21 = (marcado: number, pedido: number) =>
+  `Marcó el punto ${PUNTO_ES[marcado]}. El que buscamos es el ${PUNTO_ES[pedido]}.`;
+/** Casos 369 y 374: va delante de la consigna, en el mismo mensaje. */
+export const PUEDE_RESPONDER = `${NO_BAJO} Puede responder igual.`;
+/** T22, sin decir cómo intentarlo otra vez: respondió con los botones en pizarra, o de otra forma. */
+export const COMPARE = 'Toque la celda y compare. En los botones va en espejo.';
+export const COMPARE_SIN_ESPEJO = 'Toque la celda y compare.';
+/** Caso 375: en lugar de T22. */
+export const noPudoMostrar = (punto: number) =>
+  `La celda no pudo mostrar el punto ${PUNTO_ES[punto]}.`;
+/** T16, en el dictado. */
+export const T16_AL_DICTAR = `Opción 1 de 2: seguir intentando. Un botón de puntos solo baja la celda para volver a intentarlo. ${COMO_SE_ELIGE}`;
+/** T17, en el dictado: la celda baja enseguida, y no se avisa. */
+export const t17AlDictar = (punto: number) => `El punto ${PUNTO_ES[punto]} queda para después.`;
 export const ENTRADA_AL_1 = 'Módulo 1, Serie 1: de la a a la jota. Faltan 10 letras por presentar.';
 
 export type AccionDeLaPagina = 'Repetir' | 'Siguiente' | 'Confirmar' | 'Menú';
@@ -116,6 +142,17 @@ export async function usar(usuario: Usuario, ...acciones: AccionDeLaPagina[]) {
   for (const accion of acciones) {
     await usuario.click(boton(accion));
     await pasar(400);
+  }
+}
+
+/**
+ * Lo mismo, sin esperar más que a que empiece a oírse lo que cada uno dice: con Menú, lo que no salió no se elige (caso
+ * 421). Cabe antes de que venza la orden que espera la celda.
+ */
+export async function usarOyendo(usuario: Usuario, ...acciones: AccionDeLaPagina[]) {
+  for (const accion of acciones) {
+    await usuario.click(boton(accion));
+    await pasar(100);
   }
 }
 
@@ -256,3 +293,95 @@ export async function enElDescanso(...[opciones, extra]: [Montar?, Extra?]) {
 
 export const area = () => screen.getByRole('application');
 export const region = () => screen.getByRole('status').textContent;
+
+/** Con el azar fijo, el dictado sale en este orden: ver `conElOrdenFijo`. */
+export const ORDEN_DEL_DICTADO = [3, 4, 5, 6, 1, 2];
+
+/** Acierta esos puntos al buscar, o los seis, y deja pasar cada aviso. De salto en salto: no mira nada. */
+export async function buscar(falso: FirmwareFalso, puntos = [2, 3, 4, 5, 6, 1]) {
+  for (const punto of puntos) {
+    await pulsar(falso, punto);
+    await pasarDeUnaVez(700, loQueTardaEnLeerse(t11(punto)) + 300);
+  }
+  await pasarDeUnaVez(300);
+}
+
+/** En el descanso, con la bajada de la celda todavía sin confirmar. Con la voz, las frases las termina la prueba. */
+export async function conLaCeldaBajando(conVoz = false) {
+  const todo = conVoz
+    ? await enElPrimerPuntoConVoz()
+    : { ...(await enElPrimerPunto()), sintesis: new SintesisFalsa() };
+  const { falso, sintesis } = todo;
+  sintesis.terminaSola = true;
+  if (sintesis.sonando) sintesis.terminar();
+  await buscar(falso, [2, 3, 4, 5, 6]);
+  cambiarOpciones(falso, { responderAck: false });
+  falso.recibidos.length = 0;
+  await pulsar(falso, 1);
+  // La orden se da sola al leerse el acierto, y solo espera 3 s su respuesta: se para apenas sale.
+  for (let i = 0; i < 100 && ordenes(falso).length === 0; i += 1) await adelantar(100);
+  await pasarDeUnaVez(300);
+  sintesis.terminaSola = false;
+  sintesis.dichas.length = 0;
+  todo.anuncios.length = 0;
+  todo.audio.notas.length = 0;
+  return todo;
+}
+
+/** Con el lector, recién dictado el primer punto, que es el 3. */
+export async function enElDictado(...[opciones, extra]: [Montar?, Extra?]) {
+  const todo = await enElPrimerPunto(opciones, extra);
+  await buscar(todo.falso);
+  await pulsar(todo.falso, 2); // termina el descanso
+  await pasarDeUnaVez(300, loQueTardaEnLeerse(T18) + 300, 300);
+  return empezarAContar(todo);
+}
+
+/** Lo mismo con la voz del sitio. */
+export async function enElDictadoConVoz(...[opciones, extra]: [Montar?, Extra?]) {
+  const todo = await enElPrimerPuntoConVoz(opciones, extra);
+  todo.sintesis.terminaSola = true;
+  if (todo.sintesis.sonando) todo.sintesis.terminar();
+  await buscar(todo.falso);
+  await pulsar(todo.falso, 2);
+  await pasarDeUnaVez(300, 300, 300);
+  todo.sintesis.terminaSola = false;
+  todo.sintesis.dichas.length = 0;
+  todo.sintesis.pedidas.length = 0;
+  return empezarAContar(todo);
+}
+
+/** Responde a cada punto del dictado y deja que salga lo que sigue. */
+export async function responder(falso: FirmwareFalso, ...puntos: number[]) {
+  for (const punto of puntos) {
+    await pulsar(falso, punto);
+    await pasar(500);
+  }
+}
+
+/** En el dictado, pulsa el 2, que no es el que se pide, y espera a que se invite a comparar. */
+export async function equivocarse(falso: FirmwareFalso) {
+  await pulsar(falso, 2);
+  await pasar(1_200);
+}
+
+/** Se equivoca tres veces seguidas: quedan puestas las dos opciones. */
+export async function hastaLaOfertaDelDictado(falso: FirmwareFalso) {
+  for (let i = 0; i < 3; i += 1) {
+    await equivocarse(falso);
+    if (i === 2) return;
+    await pulsar(falso, 1); // baja la celda para el nuevo intento
+    await pasar(500);
+  }
+}
+
+/** Deja para después el punto que se dicta, y espera a que se dicte el siguiente. */
+export async function dejarAlDictar(usuario: Usuario, falso: FirmwareFalso) {
+  await hastaLaOfertaDelDictado(falso);
+  await usar(usuario, 'Siguiente', 'Confirmar');
+  await pasar(1_000);
+}
+
+async function pasarDeUnaVez(...ratos: number[]) {
+  for (const ms of ratos) await adelantar(ms);
+}

@@ -446,12 +446,17 @@ describe('RF-44, caso 408 y P73: responder con la celda en camino', () => {
     expect(anuncios).toEqual([`${marco('el punto cinco')} No es ese. ${t.T31}`]);
   });
 
-  it('al salir con Menú, el error que no se dijo se olvida', async () => {
+  it('421 y P73: Menú, Siguiente y Confirmar seguidos no salen, y el error se oye una vez, con la pregunta', async () => {
     const { falso, anuncios } = await enElPrimerPunto();
     await pulsar(falso, 5);
     for (const accion of ['Menú', 'Siguiente', 'Confirmar'] as const) usarEnseguida(boton(accion));
     await pasar(1_500);
-    expect(anuncios).toEqual([t.T32]);
+    expect(anuncios).toEqual([`Marcó el punto cinco. No es ese. ${t.T31}`]);
+    for (const accion of ['Siguiente', 'Confirmar'] as const) {
+      usarEnseguida(boton(accion));
+      await pasar(1_500);
+    }
+    expect(anuncios.slice(1)).toEqual([t.T31_SALIR, t.T32]);
   });
 });
 

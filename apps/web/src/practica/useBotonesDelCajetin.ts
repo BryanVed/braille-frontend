@@ -7,6 +7,7 @@ import {
   type EntradaDePuntos,
   type EstadoCajetin,
   type Mascara,
+  type MensajeCajetin,
   type PasoCajetin,
 } from '@braille/core';
 import { SIN_ACORDE, type AcordeEnCurso } from '@braille/device';
@@ -33,10 +34,22 @@ interface PartesDeLosBotones {
    * puntos no cuentan.
    */
   porPublicar: () => { protege: boolean } | null;
+  /** Se calló todo con algo por oír: los botones de puntos tampoco cuentan, y lo primero que se pulse lo pide. */
+  faltaLoCallado: () => boolean;
+  retomarLoCallado: () => boolean;
 }
 
 /** Tras un error, lo mínimo que tarda en valer el siguiente botón, aunque el texto ya haya salido (caso 356). */
 const PROTECCION_MS = 400;
+
+export const esUnError = ({ tipo }: MensajeCajetin) =>
+  tipo === 'errorAlBuscar' || tipo === 'errorAlDictar';
+const esUnAcierto = ({ tipo }: MensajeCajetin) =>
+  tipo === 'aciertoAlBuscar' || tipo === 'aciertoAlDictar';
+
+/** Desde que empieza a buscar, los botones de puntos responden o hacen seguir el ejercicio. */
+const enLosEjercicios = (estado: EstadoCajetin) =>
+  !['conocer', 'botones'].includes(parteDe(estado));
 
 /** Lo que va de la respuesta que se está dando con esa entrada, en puntos. */
 function respuestaEnCurso({ grupos }: EstadoCajetin, entrada: EntradaDePuntos): Mascara {
@@ -50,8 +63,8 @@ export const sigueEnLaPrueba = ({ momento, menu, enPausa }: EstadoCajetin) =>
 
 /**
  * Los botones de puntos en el módulo 0 (RF-44): convierte cada `press` y cada `chord` en un paso, y decide si
- * suena el clic, si se dice el número y si fue un roce. Con otro módulo los entrega también a las letras. Al buscar
- * atiende también el teclado de seis teclas.
+ * suena el clic, si se dice el número y si fue un roce. Con otro módulo los entrega también a las letras. En los
+ * ejercicios atiende también el teclado de seis teclas.
  */
 export function useBotonesDelCajetin({
   narrador,
@@ -63,6 +76,8 @@ export function useBotonesDelCajetin({
   guardar,
   aplicar,
   porPublicar,
+  faltaLoCallado,
+  retomarLoCallado,
 }: PartesDeLosBotones) {
   const { manejarPulsadores: pulsadoresDeLasLetras, manejarAcorde: acordeDeLasLetras } = botones;
 
@@ -76,16 +91,47 @@ export function useBotonesDelCajetin({
   /** Hasta cuándo no cuenta lo que se pulse, tras un error. */
   const protegidoHastaRef = useRef(0);
 
-  /** Al buscar, todavía no se sabe qué pasó o qué hay que hacer: lo que se empiece a pulsar no cuenta. */
+  /** En un ejercicio, todavía no se sabe qué pasó o qué hay que hacer: lo que se empiece a pulsar no cuenta. */
   const estaProtegido = useCallback(
     (estado: EstadoCajetin) =>
-      parteDe(estado) === 'buscar' &&
-      (performance.now() < protegidoHastaRef.current || porPublicar()?.protege === true),
-    [porPublicar],
+      enLosEjercicios(estado) &&
+      (performance.now() < protegidoHastaRef.current ||
+        porPublicar()?.protege === true ||
+        faltaLoCallado()),
+    [faltaLoCallado, porPublicar],
   );
 
   /**
-   * Cumple el paso que dio lo pulsado al buscar: el clic de cada punto nuevo de la respuesta y, si con esto se
+   * Empezó a pulsar, sin que cuente, con algo que se calló: se dice ahora, y lo siguiente ya cuenta (caso 421).
+   * Devuelve false si no había nada que decir.
+   */
+  const pedirLoCallado = useCallback(
+    (antes: EstadoCajetin, entrada: EntradaDePuntos): boolean =>
+      enLosEjercicios(antes) &&
+      antes.menu === null &&
+      !antes.enPausa &&
+      antes.grupos[entrada] === 'suelto' &&
+      retomarLoCallado(),
+    [retomarLoCallado],
+  );
+
+  /** Qué responder si con esto empieza a rozar los puntos donde no se usan. Nunca corta nada (casos 326 y 439). */
+  const respuestaAlRoce = useCallback(
+    (antes: EstadoCajetin, entrada: EntradaDePuntos): MensajeCajetin | null => {
+      const seOyoTodo = narrador.yaNoSeOye && porPublicar() === null;
+      return antes.grupos[entrada] === 'suelto' && seOyoTodo ? siRozaLosBotones(antes) : null;
+    },
+    [narrador, porPublicar],
+  );
+  const responderAlRoce = useCallback(
+    (roce: MensajeCajetin | null, { celda }: EstadoCajetin) => {
+      if (roce) narrador.narrar(decirDelCajetin([roce], celda.estado).texto, { delCajetin: true });
+    },
+    [narrador],
+  );
+
+  /**
+   * Cumple el paso que dio lo pulsado en un ejercicio: el clic de cada punto nuevo de la respuesta y, si con esto se
    * respondió, su tono. `pulsados`, en puntos: los que se acaban de presionar.
    */
   const responder = useCallback(
@@ -93,9 +139,12 @@ export function useBotonesDelCajetin({
       const nuevos =
         pulsados & respuestaEnCurso(paso.estado, entrada) & ~respuestaEnCurso(antes, entrada);
       sonidos.clic({ nuevos, repetidos: 0 });
-      const fallo = paso.dice.some(({ tipo }) => tipo === 'errorAlBuscar');
-      if (fallo) protegidoHastaRef.current = performance.now() + PROTECCION_MS;
-      if (fallo || paso.dice.some(({ tipo }) => tipo === 'aciertoAlBuscar')) {
+      const fallo = paso.dice.some(esUnError);
+      // En el dictado no hace falta: los botones esperan a que se invite a comparar (caso 371).
+      if (fallo && paso.estado.momento.tipo === 'buscar') {
+        protegidoHastaRef.current = performance.now() + PROTECCION_MS;
+      }
+      if (fallo || paso.dice.some(esUnAcierto)) {
         aplicar(paso, { respondio: { sono: sonidos.tono(fallo ? 'otra vez' : 'acierto') } });
       } else aplicar(paso);
     },
@@ -116,18 +165,17 @@ export function useBotonesDelCajetin({
         repetidos: 0,
       });
       const ignorado = [antes.grupos, grupos].some(({ botones: grupo }) => grupo === 'ignorado');
-      const empieza = antes.grupos.botones === 'suelto';
-      const seOyoTodo = narrador.yaNoSeOye && porPublicar() === null;
       // Sin botones nuevos es un `chord` de antes de volver a conectar: se descarta (caso 404).
-      const roce = empieza && seOyoTodo && nuevosBotones !== 0 ? siRozaLosBotones(antes) : null;
+      const roce = nuevosBotones === 0 ? null : respuestaAlRoce(antes, 'botones');
       if (sigueEnLaPrueba(paso.estado) && !ignorado) {
         sonidos.clic(enPuntos(pulsados));
         narrador.decirPuntos(enPuntos(nuevosBotones), { sueltos: true });
       }
       responder(antes, paso, 'botones', enPuntos(pulsados).nuevos);
-      if (roce) narrador.narrar(decirDelCajetin([roce], antes.celda.estado).texto);
+      if (nuevosBotones !== 0 && pedirLoCallado(antes, 'botones')) return;
+      responderAlRoce(roce, antes);
     },
-    [narrador, porPublicar, responder, sonidos],
+    [narrador, pedirLoCallado, responder, responderAlRoce, respuestaAlRoce, sonidos],
   );
 
   const manejarPulsadores = useCallback(
@@ -175,10 +223,24 @@ export function useBotonesDelCajetin({
       const { estado } = cajetinRef.current!;
       const protegido = interrumpidoRef.current || estaProtegido(estado);
       const paso = presionarPuntos(estado, 'teclado', enCurso, protegido);
-      if (enCurso.acorde === 0) guardar(paso.estado, true);
-      else responder(estado, paso, 'teclado', nuevas);
+      if (enCurso.acorde === 0) {
+        guardar(paso.estado, true);
+        return;
+      }
+      const roce = interrumpidoRef.current ? null : respuestaAlRoce(estado, 'teclado');
+      responder(estado, paso, 'teclado', nuevas);
+      if (!pedirLoCallado(estado, 'teclado')) responderAlRoce(roce, estado);
     },
-    [cajetinRef, estaProtegido, guardar, interrumpidoRef, responder],
+    [
+      cajetinRef,
+      estaProtegido,
+      guardar,
+      interrumpidoRef,
+      pedirLoCallado,
+      responder,
+      responderAlRoce,
+      respuestaAlRoce,
+    ],
   );
 
   /** Soltó todas las teclas. Si no se vio empezar, se presionaron antes de que volviera el dispositivo. */
