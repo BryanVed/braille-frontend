@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import {
   CELDA_VACIA,
@@ -8,11 +8,13 @@ import {
   cambiarOrientacion as orientarCajetin,
   cambiarSonidos as cambiarSonidosDelCajetin,
   empezarCajetin,
+  faltaAvisarQueNoBajo,
   instruccionDelPaso,
   ordenDeBuscar,
   ordenDeDictado,
   pausarCajetin,
   reconectar,
+  registrarPuntoDictado,
   resolverCelda,
   terminarEspera,
   volverAlCajetin,
@@ -28,11 +30,13 @@ import { SUELTE_LOS_BOTONES, soloListo } from '../narracion/guion';
 import { decirDelCajetin, hayArea, parteDe, volvioAlCajetin } from '../narracion/guion-cajetin';
 import type { Narrador } from '../narracion/narrador';
 import { ESPERA_DEL_TONO_MS, type Sonidos } from '../sonido/sonidos';
+import { MODULO_CERO } from './ejercicio';
 import type { Ajustes } from './useAjustes';
 import type { Botones } from './useBotones';
 import { esUnError, sigueEnLaPrueba, useBotonesDelCajetin } from './useBotonesDelCajetin';
 import type { Celda } from './useCelda';
 import type { EstadoDelDispositivo } from './useDispositivo';
+import type { EjercicioEnCurso } from './useEjercicio';
 import type { Entradas } from './useEntradas';
 import { useInstruccionPendiente } from './useInstruccionPendiente';
 import type { Pedidos } from './usePedidos';
@@ -41,11 +45,15 @@ interface PartesDelCajetin {
   narrador: Narrador;
   sonidos: Sonidos;
   estadoDelDispositivo: EstadoDelDispositivo;
+  /** Aquí solo se registran los puntos acertados en el dictado: son los que aprueban el módulo (RN-31). */
+  enCurso: EjercicioEnCurso;
   ajustes: Ajustes;
   pedidos: Pedidos;
   entradas: Entradas;
   celda: Celda;
   botones: Botones;
+  /** Pasa al módulo 1. Es de `Practica`, y va en una referencia porque se arma en cada render. */
+  irAlModulo1Ref: Readonly<RefObject<() => void>>;
 }
 
 /** El avance del módulo 0. `esActual` es false mientras se practica otro módulo. */
@@ -95,11 +103,17 @@ interface OpcionesDePaso {
 const esUnEjercicio = ({ momento }: EstadoCajetin) =>
   momento.tipo === 'buscar' || momento.tipo === 'dictado';
 
-/** Lo que se elige ahora con Confirmar abre una respuesta: seguir, dejar el punto o seguir practicando (caso 432). */
+/**
+ * Lo que se elige ahora con Confirmar abre una respuesta: seguir, dejar el punto, repasar, otra vuelta o seguir
+ * practicando (caso 432).
+ */
 const abreUnaRespuesta = (estado: EstadoCajetin) => {
   const { momento, menu, enPausa } = estado;
   if (enPausa) return false;
   if (menu !== null) return menu === 1 && esUnEjercicio(estado);
+  if (momento.tipo === 'final') {
+    return momento.oferta?.opcion === 1 && momento.oferta.cual !== 'practicar';
+  }
   const fase = { buscar: 'responder', dictado: 'comparar' } as const;
   return (
     (momento.tipo === 'buscar' || momento.tipo === 'dictado') &&
@@ -142,6 +156,9 @@ function pasoDe({ momento, menu, enPausa }: EstadoCajetin): string {
     const { fase, enEspera, modo, esPrimera, cola, oferta } = momento;
     detalle = `${fase} ${enEspera} ${modo} ${esPrimera} ${cola.length} ${oferta}`;
   }
+  if (momento.tipo === 'final') {
+    detalle = `${momento.cierre} ${momento.oferta?.cual} ${momento.oferta?.opcion}`;
+  }
   return `${enPausa} ${menu} ${momento.tipo} ${detalle}`;
 }
 
@@ -157,11 +174,13 @@ export function useCajetin({
   narrador,
   sonidos,
   estadoDelDispositivo,
+  enCurso: { ejercicioRef, actualizarEjercicio },
   ajustes,
   pedidos,
   entradas,
   celda,
   botones,
+  irAlModulo1Ref,
 }: PartesDelCajetin) {
   const { interrumpidoRef, botonesSinSoltarRef } = estadoDelDispositivo;
   const { conSonidosRef, orientacionRef } = ajustes;
@@ -236,6 +255,7 @@ export function useCajetin({
     pedirConLaCeldaEnCamino,
     decirLoRenovado,
     pedirInstruccion,
+    cortarLaUltima,
     anotarQueNoBajo,
     saldraTrasElResultado,
     seEstaDiciendo,
@@ -338,6 +358,12 @@ export function useCajetin({
       ) => {
         const { estado, dice, celda: mascara, espera } = paso;
         const anterior = cajetinRef.current;
+        if (paso.acierto !== null) {
+          const { progreso } = ejercicioRef.current;
+          actualizarEjercicio({
+            progreso: registrarPuntoDictado(progreso, MODULO_CERO, paso.acierto),
+          });
+        }
         colocar(paso, { enfocar, eligio });
         const resultado = dice.find(({ tipo }) => RESULTADOS.has(tipo)) ?? null;
         if (respondio) alPresentar();
@@ -410,9 +436,11 @@ export function useCajetin({
       hacer(primero, opciones);
     },
     [
+      actualizarEjercicio,
       alPresentar,
       anotarQueNoBajo,
       decirPendiente,
+      ejercicioRef,
       enCurso,
       fallarEnSilencio,
       guardar,
@@ -455,15 +483,33 @@ export function useCajetin({
         accion,
       );
       if (!sigueEnLaPrueba(paso.estado)) narrador.olvidarPuntos();
+      if (paso.irAlModulo1) {
+        // No pasa por `aplicar`, que lo tomaría como salir con Menú: la celda ya está abajo o bajando (caso 441).
+        guardar(paso.estado, true);
+        cortarLaUltima();
+        irAlModulo1Ref.current();
+        // Nadie más lo diría: el final no avisa que la celda no bajó.
+        if (faltaAvisarQueNoBajo(paso.estado)) fallarEnSilencio({ insiste: true });
+        return;
+      }
+      // Practicarlo desde el principio sortea otra vez el orden (P81).
+      const empiezaOtraVez = momento.tipo === 'final' && paso.estado.momento.tipo === 'entrada';
+      const conSuOrden = empiezaOtraVez
+        ? { ...paso, estado: { ...paso.estado, ordenes: sortearOrdenes() } }
+        : paso;
       const eligio = accion === 'confirmar' && abreUnaRespuesta(actual.estado);
-      aplicar(paso, { loPidio: true, eligio });
+      aplicar(conSuOrden, { loPidio: true, eligio });
       decirLoRenovado();
     },
     [
       aplicar,
       conLosSonidosAlDia,
+      cortarLaUltima,
       decirLoRenovado,
+      fallarEnSilencio,
+      guardar,
       interrumpidoRef,
+      irAlModulo1Ref,
       narrador,
       pedirConLaCeldaEnCamino,
       porPublicar,

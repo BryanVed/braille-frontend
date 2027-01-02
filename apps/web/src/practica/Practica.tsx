@@ -1,4 +1,5 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import { MODULOS, moduloAbierto, signoPorId, type Modulo } from '@braille/core';
 import { ListaModulos } from '../ListaModulos';
 import * as guion from '../narracion/guion';
@@ -7,7 +8,7 @@ import type { ModoNarracion } from '../narracion/preferencia';
 import { PresentacionLetras } from '../PresentacionLetras';
 import type { Sonidos } from '../sonido/sonidos';
 import type { ControlDePractica } from './ControlDePractica';
-import { MODULOS_DISPONIBLES, ejercicioDe } from './ejercicio';
+import { MODULOS_DISPONIBLES, MODULO_CERO, ejercicioDe } from './ejercicio';
 import { SeccionAjustes } from './SeccionAjustes';
 import { SeccionCajetin } from './SeccionCajetin';
 import { SeccionDispositivo } from './SeccionDispositivo';
@@ -41,8 +42,6 @@ interface PropsPractica {
     prioridad?: OpcionesMensaje['prioridad'],
   ) => Promise<void>;
 }
-
-const MODULO_CERO = MODULOS[0]!;
 
 /** Conexión del dispositivo, ajustes y práctica: todo lo que viene después de elegir el modo. */
 export function Practica({
@@ -80,15 +79,19 @@ export function Practica({
     celda,
     respuesta,
   });
+  /** Se reemplaza en cada render, como `presentarLetraRef`. */
+  const irAlModulo1Ref = useRef<() => void>(() => undefined);
   const cajetin = useCajetin({
     narrador,
     sonidos,
     estadoDelDispositivo,
+    enCurso,
     ajustes,
     pedidos,
     entradas,
     celda,
     botones,
+    irAlModulo1Ref,
   });
   const { simulador, dispositivo, estado, practicaDisponible, interrumpidoRef } =
     estadoDelDispositivo;
@@ -132,6 +135,7 @@ export function Practica({
       cajetin,
     });
 
+  const tituloDeLecturaRef = useRef<HTMLHeadingElement>(null);
   /** Se reemplaza en cada render: así la tecla Repetir presenta la letra actual, no una vieja. */
   const presentarLetraRef = useRef<() => Promise<void>>(() => Promise.resolve());
 
@@ -239,16 +243,36 @@ export function Practica({
       confirmarSinMover(guion.letrasDelModulo(nuevo)); // la comparación sigue: todavía no se escribe
       return;
     }
-    nuevoPedido();
-    comparacionRef.current = null;
-    if (nuevo !== actual.modulo) {
-      descartarMarcados();
-      setUltimoAcorde(null);
-      actualizarEjercicio(ejercicioDe(nuevo, actual.progreso));
-      actualizarCeldaVirtual(0);
-    }
+    prepararModulo(nuevo);
     anunciar(guion.entradaAlModulo(ejercicioRef.current));
   }
+
+  /** Nada de lo que se hacía con las letras sigue. Con otro módulo, se empieza por su primera letra. */
+  function prepararModulo(nuevo: Modulo) {
+    nuevoPedido();
+    comparacionRef.current = null;
+    const actual = ejercicioRef.current;
+    if (nuevo === actual.modulo) return;
+    descartarMarcados();
+    setUltimoAcorde(null);
+    actualizarEjercicio(ejercicioDe(nuevo, actual.progreso));
+    actualizarCeldaVirtual(0);
+  }
+
+  /**
+   * Desde el final del módulo 0 pasa al primero de letras, aunque antes se practicara otro. El foco se mueve antes de
+   * anunciarlo, para que el lector no corte el aviso (caso 441).
+   */
+  function irAlModulo1() {
+    flushSync(() => {
+      cajetin.dejar();
+      ultimaActividadRef.current = 'instruccion';
+      prepararModulo(MODULOS_DISPONIBLES[0]!);
+    });
+    tituloDeLecturaRef.current?.focus();
+    anunciar(guion.entradaAlModulo(ejercicioRef.current));
+  }
+  useEffect(() => void (irAlModulo1Ref.current = irAlModulo1));
 
   /**
    * Fija la letra del módulo que se va a escribir. Con la voz del sitio dice la nueva instrucción,
@@ -333,7 +357,7 @@ export function Practica({
       {practicaDisponible && !estadoDelCajetin && (
         <div className="zonas">
           <section aria-labelledby="t-aprender" className="zona">
-            <h2 id="t-aprender" className="zona-titulo">
+            <h2 id="t-aprender" className="zona-titulo" ref={tituloDeLecturaRef} tabIndex={-1}>
               Aprender: lectura
             </h2>
             <PresentacionLetras

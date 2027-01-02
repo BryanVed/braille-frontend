@@ -10,9 +10,11 @@ import {
 } from '@braille/core';
 import type { SituacionDelEjercicio } from '../narracion/guion';
 
+export const MODULO_CERO = MODULOS[0]!;
+
 /**
  * Módulos de letras que ya se pueden practicar. El 0 no está: no tiene letras y lo lleva `useCajetin`.
- * Mientras le falten los ejercicios (RF-44) no cuenta como aprobado y no bloquea el 1.
+ * Aprobarlo no abre ni cierra ningún otro.
  */
 export const MODULOS_DISPONIBLES: readonly Modulo[] = MODULOS.filter((m) => m.tipo === 'nucleo');
 

@@ -308,10 +308,16 @@ export function useInstruccionPendiente({
     if (enCurso()?.texto === null) decirPendiente();
   }, [decirPendiente, enCurso]);
 
+  /** La voz deja de decir la última instrucción: la persona ya siguió adelante. */
+  const cortarLaUltima = useCallback(() => {
+    const ultima = ultimaRef.current;
+    if (ultima !== null && narrador.estaDiciendo(ultima)) narrador.retirar(ultima);
+  }, [narrador]);
+
   /**
    * Falta decir la instrucción del paso, ya guardado. Reemplaza a la anterior: conserva lo que le faltaba, y su
    * mensaje se retira, para que no se diga dos veces. Cómo le fue se conserva aunque se callara todo, pero solo
-   * mientras se siga en ese ejercicio.
+   * mientras se siga en ese ejercicio o en su final.
    */
   const pedirInstruccion = useCallback(
     ({
@@ -332,7 +338,8 @@ export function useInstruccionPendiente({
       const { momento, enPausa } = estado;
       const valeElDeAntes =
         !enPausa &&
-        (momento.tipo === 'dictado' || (momento.tipo === 'buscar' && momento.fase !== 'aviso'));
+        (['dictado', 'final'].includes(momento.tipo) ||
+          (momento.tipo === 'buscar' && momento.fase !== 'aviso'));
       const loDiraLaCelda = instruccionDelPaso(estado).length === 0;
       // Puede ser el de antes de que se callara todo: también falta, aunque nadie lo esté anunciando.
       const porDecir = resultado ?? (valeElDeAntes ? (anterior?.resultado ?? null) : null);
@@ -364,14 +371,11 @@ export function useInstruccionPendiente({
       };
       // Después de reemplazarla: el aviso de que se cortó llega dentro de `retirar`.
       if (anterior !== null && anterior.texto !== null) narrador.retirar(anterior.texto);
-      const ultima = ultimaRef.current;
-      if (cortaLoQueSuena && ultima !== null && narrador.estaDiciendo(ultima)) {
-        narrador.retirar(ultima);
-      }
+      if (cortaLoQueSuena) cortarLaUltima();
       // Ya no hay un aviso detrás del que decirlo: sale como en el resto del módulo.
       return { faltaQueNoBajo: faltaQueNoBajo && !espera && !mueve };
     },
-    [cajetinRef, enCurso, entregarAviso, narrador, porPublicar],
+    [cajetinRef, cortarLaUltima, enCurso, entregarAviso, narrador, porPublicar],
   );
 
   /**
@@ -428,6 +432,7 @@ export function useInstruccionPendiente({
     pedirConLaCeldaEnCamino,
     decirLoRenovado,
     pedirInstruccion,
+    cortarLaUltima,
     anotarQueNoBajo,
     saldraTrasElResultado,
     seEstaDiciendo,

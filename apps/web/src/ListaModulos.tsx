@@ -8,7 +8,7 @@ interface PropsListaModulos {
   modulos: readonly Modulo[];
   /** Los de letras que ya se pueden practicar, en orden de enseñanza. */
   disponibles: readonly Modulo[];
-  /** El módulo 0, si se puede elegir: no depende de otro y todavía no se aprueba (RF-44). */
+  /** El módulo 0, si se puede elegir: no depende de otro, y aprobarlo no abre ninguno (RF-44). */
   cajetin: Modulo | null;
   progreso: Progreso;
   actual: Modulo;
@@ -33,14 +33,13 @@ export function ListaModulos({
   refTitulo,
   onElegir,
 }: PropsListaModulos) {
-  function estadoDe(modulo: Modulo): string {
-    if (modulo === cajetin) return 'abierto';
-    if (!disponibles.includes(modulo)) return 'todavía no disponible';
-    if (moduloAprobado(progreso, modulo)) return 'aprobado';
-    return moduloAbierto(progreso, modulo, disponibles) ? 'abierto' : 'cerrado';
-  }
   const sePuedeElegir = (modulo: Modulo) =>
     modulo === cajetin || moduloAbierto(progreso, modulo, disponibles);
+  function estadoDe(modulo: Modulo): string {
+    if (modulo !== cajetin && !disponibles.includes(modulo)) return 'todavía no disponible';
+    if (moduloAprobado(progreso, modulo)) return 'aprobado';
+    return sePuedeElegir(modulo) ? 'abierto' : 'cerrado';
+  }
 
   return (
     <section aria-labelledby="t-modulos" className="modulos">

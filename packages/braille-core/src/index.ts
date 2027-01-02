@@ -10,6 +10,7 @@ export * from './presentacion';
 export * from './respuesta-por-grupo';
 export * from './orden-de-puntos';
 export * from './cajetin';
+export { faltaAvisarQueNoBajo } from './cajetin-estado';
 export type {
   AccionDeControl,
   EstadoCajetin,
