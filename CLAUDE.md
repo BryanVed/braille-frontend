@@ -144,11 +144,15 @@ Los paquetes exportan su `src/index.ts` directamente (sin paso de compilación).
   La instrucción que falta (`pendienteRef`, solo de `useInstruccionPendiente`) no guarda su texto: `instruccionDelPaso` lo arma al decirla, con el estado
   de ese momento, y si otro mensaje la quita se dice otra vez. Una confirmación nunca se repite y va aparte. En un
   cambio de paso, y con la pregunta de Menú, Siguiente y Confirmar esperan mientras falte (caso 421). Todo lo que narre
-  el módulo 0 lleva `delCajetin`: al elegir otro módulo, `retirarDelCajetin` lo calla sin borrar lo demás que espera. `narrador.callar()` cancela la
+  el módulo 0 lleva `delCajetin`: al elegir otro módulo, `retirarDelCajetin` lo calla sin borrar lo demás que espera; antes va
+  `soltarPendiente`, porque al cortarla la instrucción se diría otra vez. La entrada lleva `dejaTerminarElAviso`: sale después de
+  un aviso con `elNombreLoEspera`. Un aviso así, o una forma de salir, se agrega a
+  `test/modulo-cero-avisos-al-salir.test.tsx`. `narrador.callar()` cancela la
   instrucción que falta (`silencios`), que no sale sola después; un aviso de conexión sí puede salir. Si luego la persona
   pide algo con la celda en camino, o falla la conexión por USB, `renovarPendiente` hace que falte otra vez. Si `tono()` devuelve false, no se habla del tono.
   `test/tabla-modulo-cero.ts` cruza cada paso con cada evento; `test/tabla-buscar.ts` hace lo mismo al buscar y en
-  el descanso, y `test/tabla-dictado.ts`, en el dictado: un paso o un evento nuevo se agrega ahí.
+  el descanso, y `test/tabla-dictado.ts`, en el dictado: un paso o un evento nuevo se agrega ahí. Las tres
+  exigen el texto exacto de todo lo que se oye: no comparar por partes ni con listas de parecidos.
 - **Buscar el punto (RF-44):** tras un aviso de que la celda se va a mover, la orden sale cuando se termina de oír
   (`espera`): si lo cortan, se dice otra vez, sin tono, y la espera empieza de nuevo. Solo `useInstruccionPendiente`
   lleva esa cuenta. Tras un error los botones no cuentan hasta que pasen 400 ms **y** el resultado se publique
