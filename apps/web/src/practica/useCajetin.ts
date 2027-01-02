@@ -470,8 +470,9 @@ export function useCajetin({
     (accion: AccionDeControl) => {
       const actual = cajetinRef.current;
       if (!actual?.esActual || interrumpidoRef.current) return; // lo explica el aviso de conexión
-      const { momento, menu, enPausa } = actual.estado;
-      const deja = (accion === 'siguiente' || accion === 'confirmar') && menu === null && !enPausa;
+      const { momento, enPausa } = actual.estado;
+      // También con la pregunta de Menú: no se sale ni se sigue sin haber oído la opción.
+      const deja = (accion === 'siguiente' || accion === 'confirmar') && !enPausa;
       if (deja && retomarLoCallado()) return;
       pedirConLaCeldaEnCamino(actual.estado);
       // Todavía no se sabe qué hay que hacer: no se salta ni se dice que no hay más (caso 421).

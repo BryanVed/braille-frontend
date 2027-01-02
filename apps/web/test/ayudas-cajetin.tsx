@@ -145,6 +145,17 @@ export async function usar(usuario: Usuario, ...acciones: AccionDeLaPagina[]) {
   }
 }
 
+/**
+ * Lo mismo, sin esperar más que a que empiece a oírse lo que cada uno dice: con Menú, lo que no salió no se elige (caso
+ * 421). Cabe antes de que venza la orden que espera la celda.
+ */
+export async function usarOyendo(usuario: Usuario, ...acciones: AccionDeLaPagina[]) {
+  for (const accion of acciones) {
+    await usuario.click(boton(accion));
+    await pasar(100);
+  }
+}
+
 /** Los botones que hay que usar desde la entrada hasta cada paso. */
 export const HASTA = {
   entrada: [],

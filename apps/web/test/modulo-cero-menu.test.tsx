@@ -5,7 +5,7 @@ import { act, cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { usarRelojSimulado } from './ayudas';
 import * as t from './ayudas-cajetin';
-import { enElCajetin, enElCajetinConVoz, usar } from './ayudas-cajetin';
+import { enElCajetin, enElCajetinConVoz, usar, usarOyendo } from './ayudas-cajetin';
 import {
   cambiarOpciones,
   confirmar,
@@ -133,8 +133,7 @@ describe('RF-44: salir por Menú', () => {
     cambiarOpciones(falso, SIN_CONFIRMAR);
     await usuario.click(boton('Siguiente'));
     await pasar(100);
-    for (const nombre of ['Menú', 'Siguiente', 'Confirmar']) await usuario.click(boton(nombre));
-    await pasar(100);
+    await usarOyendo(usuario, 'Menú', 'Siguiente', 'Confirmar');
     expect(ordenes(falso)).toEqual([2]);
     await confirmar(falso);
     await pasar(50);
@@ -228,8 +227,7 @@ describe('RF-44: cambiar de módulo', () => {
   it('405 y 425: si el aviso de que no bajó esperaba al elegir otro módulo, se oye tras la entrada', async () => {
     const { usuario, falso, sintesis } = await enElCajetinConVoz('punto 1');
     cambiarOpciones(falso, SIN_CONFIRMAR);
-    for (const nombre of ['Menú', 'Siguiente', 'Confirmar']) await usuario.click(boton(nombre));
-    await pasar(100);
+    await usarOyendo(usuario, 'Menú', 'Siguiente', 'Confirmar');
     await fallar(falso);
     await pasar(100);
     expect(sintesis.sonando).toBe(t.T32); // el aviso espera

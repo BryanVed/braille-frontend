@@ -451,7 +451,13 @@ describe('RF-44, caso 408 y P73: responder con la celda en camino', () => {
     await pulsar(falso, 5);
     for (const accion of ['Menú', 'Siguiente', 'Confirmar'] as const) usarEnseguida(boton(accion));
     await pasar(1_500);
-    expect(anuncios).toEqual([t.T32]);
+    // Seguidos no salen: el error se oye con la pregunta, una sola vez (caso 421).
+    expect(anuncios).toEqual([`Marcó el punto cinco. No es ese. ${t.T31}`]);
+    for (const accion of ['Siguiente', 'Confirmar'] as const) {
+      usarEnseguida(boton(accion));
+      await pasar(1_500);
+    }
+    expect(anuncios.slice(1)).toEqual([t.T31_SALIR, t.T32]);
   });
 });
 

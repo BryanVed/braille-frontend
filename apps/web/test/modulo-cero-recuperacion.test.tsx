@@ -615,7 +615,7 @@ describe('RF-44, caso 405: una subida que no se alcanzó a enviar no sale en otr
       'Confirmar',
     ]) {
       usarEnseguida(boton(nombre));
-      await pasar(50);
+      await pasar(100);
     }
     expect(ordenes(falso)).toEqual([0]);
     await confirmarTodo(falso);

@@ -242,6 +242,20 @@ function hayUnaFrase({ mueve, tono, alVolver }: Paso, momento: Momento): boolean
   }
 }
 
+const PREGUNTA = '¿Quiere salir del módulo 0?';
+/** Deja terminar lo que suena hasta que se publique la pregunta: antes no se puede elegir (caso 421). */
+async function esperarLaPregunta({ linea, sintesis }: Cruce) {
+  const habia = cuantas(linea, PREGUNTA);
+  sintesis.empiezaSola = true;
+  await adelantar(0); // lo que se acaba de pedir empieza solo; a mano, solo lo que ya esperaba
+  for (let i = 0; i < 100 && cuantas(linea, PREGUNTA) === habia; i += 1) {
+    if (sintesis.sonando && !linea.at(-1)?.endsWith(sintesis.sonando)) sintesis.empezar();
+    else if (sintesis.sonando) sintesis.terminar();
+    await adelantar(20);
+  }
+  expect(cuantas(linea, PREGUNTA), linea.join(' ')).toBe(habia + 1);
+}
+
 export const EVENTOS: Record<string, Evento> = {
   'apagar los números': {
     hacer: () => void fireEvent.click(casilla('Decir el número de cada punto')),
@@ -315,14 +329,13 @@ export const EVENTOS: Record<string, Evento> = {
     rehace: true,
   },
   'abrir Menú y seguir': {
-    hacer: async () => {
+    hacer: async (cruce) => {
       clic('Menú');
-      await pasar(100);
+      clic('Confirmar'); // enseguida, sin haberla oído: no la cierra
+      await esperarLaPregunta(cruce);
       clic('Confirmar');
     },
-    // Con la voz, la pregunta puede estar esperando todavía cuando se elige seguir.
-    dice: (modo, _paso, momento) =>
-      modo === 'lector' || momento === 'mientras se oye' ? '¿Quiere salir del módulo 0?' : null,
+    dice: siempre(PREGUNTA),
     rehace: true,
     no: (paso) => paso === 'la entrada', // allí Menú sale sin preguntar (caso 426)
   },

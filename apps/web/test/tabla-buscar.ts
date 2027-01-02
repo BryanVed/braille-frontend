@@ -476,11 +476,7 @@ async function cruzar(
 
   // 1. Lo que ocurrió tiene su respuesta, una vez.
   const conResultado = paso.sigue?.sinEspera === true;
-  const noSeDice =
-    fallaLaVoz ||
-    (clase === 'vuelve' && conVoz && paso.vuelveSinFrase === true) ||
-    // El lector no borra el resultado antes de medio segundo, y la tabla sigue antes de que salga la pregunta.
-    (clase === 'menu' && !conVoz && oida && conResultado);
+  const noSeDice = fallaLaVoz || (clase === 'vuelve' && conVoz && paso.vuelveSinFrase === true);
   const respuesta = noSeDice ? null : evento.dice(modo, nombre, momento);
   const nuevas = linea.slice(frasesAntes);
   if (respuesta !== null) expect(cuantas(nuevas, respuesta), dicho).toBe(1);
