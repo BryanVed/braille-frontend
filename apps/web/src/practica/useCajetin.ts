@@ -30,7 +30,7 @@ import type { Narrador } from '../narracion/narrador';
 import { ESPERA_DEL_TONO_MS, type Sonidos } from '../sonido/sonidos';
 import type { Ajustes } from './useAjustes';
 import type { Botones } from './useBotones';
-import { sigueEnLaPrueba, useBotonesDelCajetin } from './useBotonesDelCajetin';
+import { esUnError, sigueEnLaPrueba, useBotonesDelCajetin } from './useBotonesDelCajetin';
 import type { Celda } from './useCelda';
 import type { EstadoDelDispositivo } from './useDispositivo';
 import type { Entradas } from './useEntradas';
@@ -65,9 +65,14 @@ const RESULTADOS: ReadonlySet<MensajeCajetin['tipo']> = new Set([
   'errorAlBuscar',
   'errorAlDictar',
   'aciertoAlDictar',
+  'dejadoAlDictar',
 ]);
 /** Desde que se publican se puede pulsar un botón de puntos, no antes (casos 371 y 466). */
-const ABREN_LOS_BOTONES: ReadonlySet<MensajeCajetin['tipo']> = new Set(['dictar']);
+const ABREN_LOS_BOTONES: ReadonlySet<MensajeCajetin['tipo']> = new Set([
+  'dictar',
+  'comparar',
+  'noPudoMostrar',
+]);
 /** Responden a un botón que aquí no hace nada. */
 const RESPUESTAS: ReadonlySet<MensajeCajetin['tipo']> = new Set(['noHayMas', 'botonesDespues']);
 
@@ -95,12 +100,23 @@ const abreUnaRespuesta = (estado: EstadoCajetin) => {
   const { momento, menu, enPausa } = estado;
   if (enPausa) return false;
   if (menu !== null) return menu === 1 && esUnEjercicio(estado);
-  return momento.tipo === 'buscar' && momento.fase === 'responder' && momento.oferta !== null;
+  const fase = { buscar: 'responder', dictado: 'comparar' } as const;
+  return (
+    (momento.tipo === 'buscar' || momento.tipo === 'dictado') &&
+    momento.fase === fase[momento.tipo] &&
+    momento.oferta !== null
+  );
 };
 
 /** Está diciendo cómo le fue o qué viene, antes de mover la celda. */
 const esUnAviso = ({ momento }: EstadoCajetin) =>
   momento.tipo === 'buscar' && momento.fase === 'aviso';
+
+/** El último error sigue escrito: al buscar, hasta el aviso; en el dictado, mientras se compara (413 y 414). */
+const sigueElError = ({ momento }: EstadoCajetin) =>
+  momento.tipo === 'buscar'
+    ? momento.fase !== 'aviso'
+    : momento.tipo === 'dictado' && (momento.fase === 'mostrar' || momento.fase === 'comparar');
 
 const alAzar = () =>
   PUNTOS.map((punto) => ({ punto, orden: Math.random() }))
@@ -179,7 +195,7 @@ export function useCajetin({
     [sinEscrituraRef],
   );
 
-  /** El último error del punto que se busca, para dejarlo escrito (caso 413). */
+  /** El último error del punto que se busca o se dicta, para dejarlo escrito (casos 413 y 414). */
   const [ultimoError, setUltimoError] = useState<MensajeCajetin | null>(null);
 
   const seccionRef = useRef<HTMLElement>(null);
@@ -239,51 +255,11 @@ export function useCajetin({
   /** Aplica un paso, en este orden: el foco, la celda y lo que se dice. */
   const aplicar = useCallback(
     (primero: PasoCajetin, opciones?: OpcionesDePaso) => {
-      const terminar = (numero: number, silencios: number, confirmo: boolean) => {
-        const actual = cajetinRef.current;
-        if (numero !== ordenesRef.current || actual === null) return;
-        const paso = resolverCelda(actual.estado, confirmo);
-        // Lo que se iba a decir ya no se dice, salvo que después se haya pedido otra vez.
-        const seCallo = silencios !== narrador.silencios && enCurso() === null;
-        if (actual.esActual && !seCallo && !saldraTrasElResultado(confirmo)) {
-          hacer(paso);
-          return;
-        }
-        guardar(paso.estado, actual.esActual);
-        // Se calla lo que se dice, no lo que sigue: sin esta orden el ejercicio quedaría detenido (caso 363).
-        if (actual.esActual && paso.celda !== null) mover(paso.celda, silencios);
-        if (saldraTrasElResultado(confirmo)) return;
-        // Lo dice el módulo que se practica ahora (caso 405).
-        if (!confirmo && !seCallo) fallarEnSilencio({ insiste: true });
-      };
-
-      /** Da una orden a la celda. `silencios`: los de cuando se pidió; una orden encadenada conserva los suyos. */
-      const mover = (mascara: Mascara, silencios: number) => {
-        nuevoPedido(); // retira la invitación a tocar lo que estaba arriba
-        const numero = (ordenesRef.current += 1);
-        // Si el dispositivo está volviendo, la orden se rechazaría: se da otra vez cuando vuelva.
-        if (interrumpidoRef.current) return;
-        void ordenarCelda(mascara, {
-          sinNombrarla: true,
-          // Si la celda se mueve, subir espera su turno: si entretanto se ordenó otra cosa, ya no se envía (405).
-          ...(mascara !== CELDA_VACIA && { sigueVigente: () => numero === ordenesRef.current }),
-          alQuedarQuieta: () => terminar(numero, silencios, true),
-          alFallar: () => terminar(numero, silencios, false),
-        });
-      };
-
-      const hacer = (
-        paso: PasoCajetin,
-        {
-          enfocar = false,
-          seRehace = false,
-          frase = '',
-          loPidio = false,
-          respondio,
-          eligio = false,
-        }: OpcionesDePaso = {},
+      /** Lo que se ve del paso: dónde queda el foco, qué teclas se olvidan y qué sigue escrito. */
+      const colocar = (
+        { estado, dice }: PasoCajetin,
+        { enfocar = false, eligio = false }: OpcionesDePaso = {},
       ) => {
-        const { estado, dice, celda: mascara, espera } = paso;
         const anterior = cajetinRef.current;
         const sale = estado.enPausa && anterior?.estado.enPausa === false;
         const cambiaDeParte = anterior !== null && parteDe(anterior.estado) !== parteDe(estado);
@@ -309,9 +285,61 @@ export function useCajetin({
         // Lo que decía cuál era el punto no queda escrito mientras se busca el siguiente (RF-35).
         if (anterior && esUnAviso(anterior.estado) && !esUnAviso(estado))
           narrador.retirarRespuesta();
+        const error = dice.find(esUnError);
+        if (error) setUltimoError(error);
+        else if (!sigueElError(estado)) setUltimoError(null);
+      };
+
+      const terminar = (numero: number, silencios: number, confirmo: boolean) => {
+        const actual = cajetinRef.current;
+        if (numero !== ordenesRef.current || actual === null) return;
+        const paso = resolverCelda(actual.estado, confirmo);
+        // Lo que se iba a decir ya no se dice, salvo que después se haya pedido otra vez.
+        const seCallo = silencios !== narrador.silencios && enCurso() === null;
+        if (actual.esActual && !seCallo && !saldraTrasElResultado(confirmo)) {
+          hacer(paso);
+          return;
+        }
+        // Lo que se dice espera, o se calla. Lo que se ve, no: el área puede desaparecer con el foco dentro.
+        if (actual.esActual) colocar(paso);
+        else guardar(paso.estado, false);
+        // Se calla lo que se dice, no lo que sigue: sin esta orden el ejercicio quedaría detenido (caso 363).
+        if (actual.esActual && paso.celda !== null) mover(paso.celda, silencios);
+        if (saldraTrasElResultado(confirmo)) return;
+        // Lo dice el módulo que se practica ahora (caso 405).
+        if (!confirmo && !seCallo) fallarEnSilencio({ insiste: true });
+      };
+
+      /** Da una orden a la celda. `silencios`: los de cuando se pidió; una orden encadenada conserva los suyos. */
+      const mover = (mascara: Mascara, silencios: number) => {
+        nuevoPedido(); // retira la invitación a tocar lo que estaba arriba
+        const numero = (ordenesRef.current += 1);
+        // Si el dispositivo está volviendo, la orden se rechazaría: se da otra vez cuando vuelva.
+        if (interrumpidoRef.current) return;
+        void ordenarCelda(mascara, {
+          sinNombrarla: true,
+          // Si la celda se mueve, subir espera su turno: si entretanto se ordenó otra cosa, ya no se envía (405).
+          ...(mascara !== CELDA_VACIA && { sigueVigente: () => numero === ordenesRef.current }),
+          alQuedarQuieta: () => terminar(numero, silencios, true),
+          alFallar: () => terminar(numero, silencios, false),
+        });
+      };
+
+      const hacer = (
+        paso: PasoCajetin,
+        {
+          seRehace = false,
+          frase = '',
+          loPidio = false,
+          respondio,
+          eligio = false,
+          enfocar = false,
+        }: OpcionesDePaso = {},
+      ) => {
+        const { estado, dice, celda: mascara, espera } = paso;
+        const anterior = cajetinRef.current;
+        colocar(paso, { enfocar, eligio });
         const resultado = dice.find(({ tipo }) => RESULTADOS.has(tipo)) ?? null;
-        if (resultado?.tipo === 'errorAlBuscar') setUltimoError(resultado);
-        else if (estado.momento.tipo !== 'buscar' || esUnAviso(estado)) setUltimoError(null);
         if (respondio) alPresentar();
 
         const habiaInstruccion = enCurso() !== null;

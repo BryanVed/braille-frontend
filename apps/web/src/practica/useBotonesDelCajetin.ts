@@ -42,7 +42,7 @@ interface PartesDeLosBotones {
 /** Tras un error, lo mínimo que tarda en valer el siguiente botón, aunque el texto ya haya salido (caso 356). */
 const PROTECCION_MS = 400;
 
-const esUnError = ({ tipo }: MensajeCajetin) =>
+export const esUnError = ({ tipo }: MensajeCajetin) =>
   tipo === 'errorAlBuscar' || tipo === 'errorAlDictar';
 const esUnAcierto = ({ tipo }: MensajeCajetin) =>
   tipo === 'aciertoAlBuscar' || tipo === 'aciertoAlDictar';
@@ -101,14 +101,33 @@ export function useBotonesDelCajetin({
     [faltaLoCallado, porPublicar],
   );
 
-  /** Empezó a pulsar, sin que cuente, con algo que se calló: se dice ahora, y lo siguiente ya cuenta (caso 421). */
+  /**
+   * Empezó a pulsar, sin que cuente, con algo que se calló: se dice ahora, y lo siguiente ya cuenta (caso 421).
+   * Devuelve false si no había nada que decir.
+   */
   const pedirLoCallado = useCallback(
-    (antes: EstadoCajetin, entrada: EntradaDePuntos) => {
-      const { grupos, menu, enPausa } = antes;
-      if (!enLosEjercicios(antes) || menu !== null || enPausa) return;
-      if (grupos[entrada] === 'suelto') retomarLoCallado();
-    },
+    (antes: EstadoCajetin, entrada: EntradaDePuntos): boolean =>
+      enLosEjercicios(antes) &&
+      antes.menu === null &&
+      !antes.enPausa &&
+      antes.grupos[entrada] === 'suelto' &&
+      retomarLoCallado(),
     [retomarLoCallado],
+  );
+
+  /** Qué responder si con esto empieza a rozar los puntos donde no se usan. Nunca corta nada (casos 326 y 439). */
+  const respuestaAlRoce = useCallback(
+    (antes: EstadoCajetin, entrada: EntradaDePuntos): MensajeCajetin | null => {
+      const seOyoTodo = narrador.yaNoSeOye && porPublicar() === null;
+      return antes.grupos[entrada] === 'suelto' && seOyoTodo ? siRozaLosBotones(antes) : null;
+    },
+    [narrador, porPublicar],
+  );
+  const responderAlRoce = useCallback(
+    (roce: MensajeCajetin | null, { celda }: EstadoCajetin) => {
+      if (roce) narrador.narrar(decirDelCajetin([roce], celda.estado).texto);
+    },
+    [narrador],
   );
 
   /**
@@ -146,19 +165,17 @@ export function useBotonesDelCajetin({
         repetidos: 0,
       });
       const ignorado = [antes.grupos, grupos].some(({ botones: grupo }) => grupo === 'ignorado');
-      const empieza = antes.grupos.botones === 'suelto';
-      const seOyoTodo = narrador.yaNoSeOye && porPublicar() === null;
       // Sin botones nuevos es un `chord` de antes de volver a conectar: se descarta (caso 404).
-      const roce = empieza && seOyoTodo && nuevosBotones !== 0 ? siRozaLosBotones(antes) : null;
+      const roce = nuevosBotones === 0 ? null : respuestaAlRoce(antes, 'botones');
       if (sigueEnLaPrueba(paso.estado) && !ignorado) {
         sonidos.clic(enPuntos(pulsados));
         narrador.decirPuntos(enPuntos(nuevosBotones), { sueltos: true });
       }
       responder(antes, paso, 'botones', enPuntos(pulsados).nuevos);
-      if (roce) narrador.narrar(decirDelCajetin([roce], antes.celda.estado).texto);
-      if (nuevosBotones !== 0) pedirLoCallado(antes, 'botones');
+      if (nuevosBotones !== 0 && pedirLoCallado(antes, 'botones')) return;
+      responderAlRoce(roce, antes);
     },
-    [narrador, pedirLoCallado, porPublicar, responder, sonidos],
+    [narrador, pedirLoCallado, responder, responderAlRoce, respuestaAlRoce, sonidos],
   );
 
   const manejarPulsadores = useCallback(
@@ -210,10 +227,20 @@ export function useBotonesDelCajetin({
         guardar(paso.estado, true);
         return;
       }
+      const roce = interrumpidoRef.current ? null : respuestaAlRoce(estado, 'teclado');
       responder(estado, paso, 'teclado', nuevas);
-      pedirLoCallado(estado, 'teclado');
+      if (!pedirLoCallado(estado, 'teclado')) responderAlRoce(roce, estado);
     },
-    [cajetinRef, estaProtegido, guardar, interrumpidoRef, pedirLoCallado, responder],
+    [
+      cajetinRef,
+      estaProtegido,
+      guardar,
+      interrumpidoRef,
+      pedirLoCallado,
+      responder,
+      responderAlRoce,
+      respuestaAlRoce,
+    ],
   );
 
   /** Soltó todas las teclas. Si no se vio empezar, se presionaron antes de que volviera el dispositivo. */

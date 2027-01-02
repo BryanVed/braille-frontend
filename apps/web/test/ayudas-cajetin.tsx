@@ -114,6 +114,16 @@ export const t21 = (marcado: number, pedido: number) =>
   `Marcó el punto ${PUNTO_ES[marcado]}. El que buscamos es el ${PUNTO_ES[pedido]}.`;
 /** Casos 369 y 374: va delante de la consigna, en el mismo mensaje. */
 export const PUEDE_RESPONDER = `${NO_BAJO} Puede responder igual.`;
+/** T22, sin decir cómo intentarlo otra vez: respondió con los botones en pizarra, o de otra forma. */
+export const COMPARE = 'Toque la celda y compare. En los botones va en espejo.';
+export const COMPARE_SIN_ESPEJO = 'Toque la celda y compare.';
+/** Caso 375: en lugar de T22. */
+export const noPudoMostrar = (punto: number) =>
+  `La celda no pudo mostrar el punto ${PUNTO_ES[punto]}.`;
+/** T16, en el dictado. */
+export const T16_AL_DICTAR = `Opción 1 de 2: seguir intentando. Un botón de puntos solo baja la celda para volver a intentarlo. ${COMO_SE_ELIGE}`;
+/** T17, en el dictado: la celda baja enseguida, y no se avisa. */
+export const t17AlDictar = (punto: number) => `El punto ${PUNTO_ES[punto]} queda para después.`;
 export const ENTRADA_AL_1 = 'Módulo 1, Serie 1: de la a a la jota. Faltan 10 letras por presentar.';
 
 export type AccionDeLaPagina = 'Repetir' | 'Siguiente' | 'Confirmar' | 'Menú';
@@ -328,6 +338,37 @@ export async function enElDictadoConVoz(...[opciones, extra]: [Montar?, Extra?])
   todo.sintesis.dichas.length = 0;
   todo.sintesis.pedidas.length = 0;
   return empezarAContar(todo);
+}
+
+/** Responde a cada punto del dictado y deja que salga lo que sigue. */
+export async function responder(falso: FirmwareFalso, ...puntos: number[]) {
+  for (const punto of puntos) {
+    await pulsar(falso, punto);
+    await pasar(500);
+  }
+}
+
+/** En el dictado, pulsa el 2, que no es el que se pide, y espera a que se invite a comparar. */
+export async function equivocarse(falso: FirmwareFalso) {
+  await pulsar(falso, 2);
+  await pasar(1_200);
+}
+
+/** Se equivoca tres veces seguidas: quedan puestas las dos opciones. */
+export async function hastaLaOfertaDelDictado(falso: FirmwareFalso) {
+  for (let i = 0; i < 3; i += 1) {
+    await equivocarse(falso);
+    if (i === 2) return;
+    await pulsar(falso, 1); // baja la celda para el nuevo intento
+    await pasar(500);
+  }
+}
+
+/** Deja para después el punto que se dicta, y espera a que se dicte el siguiente. */
+export async function dejarAlDictar(usuario: Usuario, falso: FirmwareFalso) {
+  await hastaLaOfertaDelDictado(falso);
+  await usar(usuario, 'Siguiente', 'Confirmar');
+  await pasar(1_000);
 }
 
 async function pasarDeUnaVez(...ratos: number[]) {
