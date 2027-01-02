@@ -27,6 +27,7 @@ import {
   t21,
   t23,
   usar,
+  usarEnseguida,
 } from './ayudas-cajetin';
 import { boton } from './ayudas-modulo';
 import type { SintesisFalsa } from './sintesis-falsa';
@@ -387,6 +388,15 @@ describe('RF-44, casos 411 y 466: lo que se pulsa antes de oír la consigna', ()
     expect(audio.sonidos).toEqual([]);
     await pulsar(falso, 3);
     expect(audio.sonidos).toEqual(['clic', 'acierto']);
+  });
+
+  it('466: Repetir la consigna que ya se oyó no protege: se puede responder enseguida', async () => {
+    const { falso, anuncios, audio } = await enElDictado();
+    usarEnseguida(boton('Repetir'));
+    await pulsar(falso, 3);
+    expect(audio.sonidos).toEqual(['clic', 'acierto']);
+    await pasar(500);
+    expect(anuncios.at(-1)).toBe(t20(3, 4));
   });
 
   it('371: desde el error hasta la invitación a comparar, tampoco', async () => {

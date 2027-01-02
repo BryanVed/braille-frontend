@@ -26,6 +26,7 @@ import {
   t20,
   t23,
   usar,
+  usarEnseguida,
 } from './ayudas-cajetin';
 import { boton } from './ayudas-modulo';
 
@@ -152,7 +153,10 @@ describe('RF-44, casos 401, 403, 443, 453 y 460: perder el dispositivo al compar
     await hastaLaOfertaDelDictado(falso);
     empezarDeCero(todo);
     await reiniciarAlLevantar(falso);
+    // Mientras lo levanta otra vez no se puede elegir: las opciones no se ven.
+    expect(screen.queryByRole('list', { name: 'Opciones' })).toBeNull();
     await reiniciarAlLevantar(falso);
+    screen.getByRole('list', { name: 'Opciones' });
     await pasar(500);
     expect(ordenes(falso)).toEqual([PUNTO_3]);
     expect(anuncios.at(-1)).toBe(`${noPudoMostrar(3)} ${T16_AL_DICTAR}`);
@@ -229,6 +233,22 @@ describe('RF-44, casos 405, 408, 422 y 424: dejar de comparar', () => {
     expect(anuncios).toEqual([t.T31, t.T31]);
     expect(ordenes(falso)).toEqual([]);
     expect(audio.sonidos).toEqual([]);
+  });
+
+  it('405: el módulo 1, el 0 y otra vez el 1, antes del `ack`: el punto no sube después', async () => {
+    const { falso, anuncios } = await comparando();
+    cambiarOpciones(falso, { responderAck: false });
+    for (const modulo of [/^Módulo 1/, /^Módulo 0/, /^Módulo 1/]) {
+      usarEnseguida(boton(modulo));
+      await pasar(100);
+    }
+    expect(ordenes(falso)).toEqual([0]); // la que está en curso
+    for (let i = 0; i < 4; i += 1) {
+      await confirmar(falso);
+      await pasar(100);
+    }
+    expect(ordenes(falso)).toEqual([0, 0]);
+    expect(anuncios.at(-1)).toBe(t.ENTRADA_AL_1);
   });
 
   it('405: otro módulo con el punto subiendo: la celda baja, y nada de este se dice allá', async () => {

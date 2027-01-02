@@ -235,6 +235,10 @@ describe('tres errores en el dictado', () => {
     p.siguiente().nada();
     p.ack().espero([dictar(1)]);
     expect(p.estado).toMatchObject({ porRepasar: [4], acertados: [] });
+    // La oferta no sigue puesta: Confirmar no deja también este.
+    for (const accion of ['siguiente', 'confirmar'] as const) {
+      p.accion(accion).espero([{ tipo: 'noHayMas' }]);
+    }
     conOferta()
       .siguiente()
       .confirmar()
@@ -681,6 +685,14 @@ describe('lo que no se alcanzó a oír se dice otra vez completo', () => {
     p.oir();
     interrumpir(p);
     p.espero([dictar(4)]);
+  });
+
+  it('379 y 436: oír solo que el punto queda para después no cuenta como haber oído T26', () => {
+    // La celda puede confirmar antes de que salga T17: el estado ya es el de la segunda vuelta.
+    const { estado } = segundaVueltaSinOir();
+    for (const otro of [dejado(5), acierto(5), dictar(4)]) {
+      expect(instruccionDelPaso(seOyo(estado, [otro]))).toEqual([faltan(4), dictar(4)]);
+    }
   });
 
   it('379 y 462: otra orientación tampoco la quita, ni lo que se oiga con Menú o en pausa', () => {
