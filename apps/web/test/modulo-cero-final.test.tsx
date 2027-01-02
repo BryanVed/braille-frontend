@@ -475,6 +475,26 @@ describe('RF-44, casos 419, 439, 440, 443 y 426: en el final', () => {
     expect(ordenes(falso)).toEqual([0, 0]);
   });
 
+  it.each(['lector', 'voz'])(
+    '426: con %s, salir por Menú antes de que se oiga el último acierto lo olvida: solo se oye T32',
+    async (modo) => {
+      const voz = modo === 'voz' ? await enElDictadoConVoz() : null;
+      const { falso, anuncios, audio } = voz ?? (await enElDictado());
+      if (voz) voz.sintesis.terminaSola = true;
+      await responder(falso, 3, 4, 5, 6, 1);
+      const dicho = voz?.sintesis.dichas ?? anuncios;
+      dicho.length = 0;
+      await pulsar(falso, 2);
+      await pasar(100);
+      expect(audio.sonidos.at(-1)).toBe('acierto');
+      expect(dicho).toEqual([]); // el texto espera a su tono
+      usarEnseguida(boton('Menú'));
+      await pasar(12_000);
+      expect(dicho.join(' ')).toBe(t.T32);
+      expect(estados()[0]).toBe('aprobado');
+    },
+  );
+
   it('P77: con la voz, al volver se oye T29 sin «Volvió…»', async () => {
     const { usuario, falso, sintesis } = await enElDictadoConVoz();
     sintesis.terminaSola = true;

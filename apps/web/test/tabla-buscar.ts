@@ -14,10 +14,12 @@ import {
   FALLA_LA_VOZ,
   INVITA,
   OTRO_Y_VOLVER,
-  SESION,
+  SE_CERRO,
   clic,
   crearCelda,
   cuantas,
+  loQueFaltaba,
+  loQueSeDebeOir,
   noGuardarPilasDeReact,
   preparar,
   principioDe,
@@ -66,12 +68,21 @@ export interface PasoDeEjercicio {
   siFalla?: string;
   /** El botón que vuelve a levantar el punto tras la falla. Sin esto ni `siFalla`, Repetir. */
   reintenta?: AccionDeLaPagina;
-  /** Con la voz, al volver no se dice «Volvió…»: lo que sigue ya nombra el módulo (P77). */
-  vuelveSinFrase?: true;
   /** Qué queda levantado al final. */
   queda: number;
   /** Lo que pide funciona: un punto que se pulsa, o algo que se hace, y lo que debe oírse. */
-  comprueba: { pulsa: number | (() => void); dice: string | ((directa: boolean) => string) };
+  comprueba: {
+    pulsa: number | (() => void);
+    dice: string | ((directa: boolean) => string);
+    /** Con la voz, lo que sigue solo: la frase termina en el acto. Con el lector todavía no sale. */
+    sigue?: string;
+  };
+  /** Cómo nombra la voz este ejercicio al volver; null si no dice «Volvió…» (P77). */
+  parte: string | null;
+  /** Lo que marcó, si no llegó a oírse: sale delante de la pregunta de Menú (P73). */
+  conMenu?: string;
+  /** Lo que se oye al levantar otra vez el punto tras la falla. Sin esto, la instrucción. */
+  alReintentar?: string;
   momentos: readonly Momento[];
   /** Solo los eventos de los que depende su texto: los demás se prueban en los otros pasos. */
   solo?: readonly string[];
@@ -110,7 +121,8 @@ export const enElPrimero = () => adelantar(t.loQueTardaEnLeerse(t.T10A) + 300);
 /** Queda levantado ese punto, y con su botón se acierta. */
 const alBuscar = (punto: number) => ({
   queda: mascara(punto),
-  comprueba: { pulsa: punto, dice: t.t11(punto) },
+  comprueba: { pulsa: punto, dice: t.t11(punto), sigue: punto === 1 ? t.T41 : t.T12 },
+  parte: 'buscar el punto',
 });
 const repetidas = (...frases: string[]) => ({
   repite: frases,
@@ -181,12 +193,13 @@ const PASOS_AL_BUSCAR: Record<string, PasoDeEjercicio> = {
     antes: enElPrimero,
     ir: ({ falso }) => pulsar(falso, 5),
     instruccion: t.t42(5),
+    conMenu: 'Marcó el punto cinco. No es ese.',
     mueve: null,
     tono: 'otra vez',
     dice: {
       explica: (oida) => [oida ? t.T10B_CORTO : t.t42(5)],
       repite: (oida) => [oida ? t.T10B_CORTO : t.t42(5)], // a diferencia del botón Repetir, no mueve la celda
-      menu: [t.T10B_CORTO], // antes de publicarse, sale delante de la pregunta
+      menu: [t.T10B_CORTO],
       vuelve: [t.T10B_CORTO],
       reconecta: [t.T10B_CORTO],
       botones: [t.t42(5), t.T33],
@@ -202,6 +215,7 @@ const PASOS_AL_BUSCAR: Record<string, PasoDeEjercicio> = {
     },
     ir: ({ falso }) => pulsar(falso, 5),
     instruccion: t.t13(5, 2),
+    conMenu: 'Marcó el punto cinco. El que buscamos es el dos.',
     mueve: null,
     tono: 'otra vez',
     dice: {
@@ -224,6 +238,7 @@ const PASOS_AL_BUSCAR: Record<string, PasoDeEjercicio> = {
     },
     ir: ({ falso }) => pulsar(falso, 5),
     instruccion: `${LO_DICE} ${t.T16}`,
+    conMenu: 'Marcó el punto cinco. El que buscamos es el dos.',
     mueve: null,
     tono: 'otra vez',
     dice: {
@@ -264,6 +279,7 @@ const PASOS_AL_BUSCAR: Record<string, PasoDeEjercicio> = {
     dice: { botones: [t.T16] },
     siFalla: `La celda no respondió. ${t.T16}`,
     reintenta: 'Confirmar',
+    alReintentar: t.seDijo(2),
     ...alBuscar(2),
     momentos: ['antes del ack', 'antes de que falle'],
     solo: POCOS,
@@ -314,7 +330,8 @@ const PASOS_AL_BUSCAR: Record<string, PasoDeEjercicio> = {
     dice: repetidas(t.T41),
     queda: 0,
     // Del descanso se sigue al dictado, que se explica según la orientación.
-    comprueba: { pulsa: 2, dice: (directa) => (directa ? t.T19 : t.T18) },
+    comprueba: { pulsa: 2, dice: (directa) => (directa ? t.T19 : t.T18), sigue: t.t23(3) },
+    parte: 'buscar el punto',
     momentos: ['antes del ack', 'antes de que falle', 'antes de publicarse', 'mientras se oye'],
   },
 };
@@ -384,24 +401,6 @@ async function terminarDeOir(
   expect(ordenes(falso).length).toBe(habia + (sinOrden ? 0 : 1));
 }
 
-/** Los textos aprobados que empiezan igual que otro más corto y no son lo que se debe oír en su lugar. */
-const EMPIEZAN_IGUAL = [t.T18, ...[1, 2, 3, 4, 5, 6].map(t.t11)];
-const masLargos = (textos: readonly string[], final: string) =>
-  textos.filter((otro) => otro !== final && otro.endsWith(final));
-
-/** Todo lo que se puede oír en esos pasos. */
-function textosDe(pasos: Readonly<Record<string, PasoDeEjercicio>>): readonly string[] {
-  const textos = Object.values(pasos).flatMap((paso) => [
-    paso.instruccion,
-    paso.sigue?.dice ?? '',
-    paso.siFalla ?? '',
-    ...Object.values(paso.dice ?? {}).flatMap((dice) =>
-      typeof dice === 'function' ? [...dice(true), ...dice(false)] : dice,
-    ),
-  ]);
-  return [...new Set(textos)].filter((texto) => texto !== '');
-}
-
 async function cruzar(
   paso: PasoDeEjercicio,
   modo: Modo,
@@ -409,7 +408,6 @@ async function cruzar(
   momento: Momento,
   clase: Clase,
   evento: Evento,
-  textos: readonly string[],
 ) {
   const cruce = await preparar(modo, paso, false);
   const { falso, audio, sintesis, linea } = cruce;
@@ -482,8 +480,7 @@ async function cruzar(
 
   sintesis.terminaSola = true;
   if (sintesis.sonando) sintesis.terminar();
-  const ajena = (frase: string) => frase === t.NO_BAJO || SESION.test(frase);
-  const despues = () => linea.slice(frasesAntes).filter((frase) => !ajena(frase));
+  const despues = () => linea.slice(frasesAntes).filter((frase) => frase !== SE_CERRO);
   for (let vuelta = 0; vuelta < 40; vuelta += 1) {
     await pasar(500);
     await celda.atender(como);
@@ -493,23 +490,33 @@ async function cruzar(
   await pasar(1_500);
   const dicho = linea.join(' ');
 
-  // 1. Lo que ocurrió tiene su respuesta, una vez.
+  // 1 y 2. Se oye exactamente la respuesta a lo que ocurrió y todo lo que sigue, una vez, en orden y sin nada de más.
   const conResultado = paso.sigue?.sinEspera === true;
-  const noSeDice = fallaLaVoz || (clase === 'vuelve' && conVoz && paso.vuelveSinFrase === true);
-  const respuesta = noSeDice ? null : evento.dice(modo, nombre, momento);
+  const esLaSesion = evento === EVENTOS['que venza la sesión'];
+  const callada = momento === 'antes de publicarse';
+  const esperaAlAck = /^antes de(l ack| que)/.test(momento) && !paso.enseguida;
+  const faltaba = conVoz && oida ? loQueFaltaba(linea.slice(0, frasesAntes), paso.instruccion) : '';
+  // Un resultado se termina de oír; una confirmación o una instrucción se corta.
+  const terminaLoQueSuena = paso.tono !== undefined && (esLaSesion || clase === 'explica');
+  const conMenu = clase === 'menu' && !oida && paso.conMenu ? `${paso.conMenu} ` : '';
+  const respuesta = evento.dice({
+    modo,
+    callada,
+    parte: paso.parte,
+    presentaUnSonido: false,
+    siguenOtras: false,
+  });
+  const [primera = '', ...resto] = cola;
+  const debido = loQueSeDebeOir({
+    respuesta: respuesta === null ? null : `${conMenu}${respuesta}`,
+    instruccion: oida && esLaSesion ? '' : primera,
+    antesDeResponder: terminaLoQueSuena ? faltaba : '',
+    despues: (oida && esLaSesion ? cola : resto).join(' '),
+    esLaSesion,
+    laSesionEspera: !esperaAlAck,
+  });
   const nuevas = linea.slice(frasesAntes);
-  if (respuesta !== null) expect(cuantas(nuevas, respuesta), dicho).toBe(1);
-
-  // 2. Después sale todo lo que sigue, en orden y una vez, y es lo último.
-  if (esperado !== '') {
-    expect(despues().join(' ').slice(-esperado.length), dicho).toBe(esperado);
-    expect(cuantas(despues(), esperado), dicho).toBe(1);
-    // Ni es el final de otro texto: «Toque la celda…» también termina «Otro punto. Toque la celda…».
-    for (const otro of masLargos(textos, esperado)) {
-      expect(despues().join(' ').endsWith(otro), `«${otro}» en ${dicho}`).toBe(false);
-    }
-  }
-  if (clase === 'botones') expect(despues().join(' '), dicho).toBe(esperado);
+  expect(nuevas.join(' '), dicho).toBe(debido);
   if (fallaLaVoz && !paso.sigue) {
     expect(document.querySelector('p.anuncio')?.textContent).toBe(paso.instruccion);
   }
@@ -555,6 +562,8 @@ async function cruzar(
   if (!seLevanto && reintenta) {
     clic(reintenta);
     await pasar(1_500);
+    expect(linea.join(' '), dicho).toBe(paso.alReintentar ?? paso.instruccion);
+    linea.length = 0;
   }
   const { pulsa, dice } = paso.comprueba;
   const directa = evento.directa === true;
@@ -564,15 +573,13 @@ async function cruzar(
     falso.soltarPunto(pulsa);
   } else await pulsar(falso, pulsa);
   await pasar(1_500);
-  const tras = [...linea, document.querySelector('p.anuncio')?.textContent ?? ''].join(' ');
-  const debida = typeof dice === 'function' ? dice(directa) : dice;
-  expect(tras, dicho).toContain(debida);
-  // Ni es el comienzo o el final de otro texto: T19 es el comienzo de T18, que habla del espejo.
-  const ajenos = EMPIEZAN_IGUAL.filter((otro) => otro !== debida && otro.startsWith(debida));
-  for (const otro of [...ajenos, ...masLargos(textos, debida)]) {
-    expect(tras, dicho).not.toContain(otro);
-  }
-  expect(tras, dicho).not.toContain(t.T33);
+  const porVoz = conVoz !== cambiaDeModo;
+  // La bajada que falló sin decirse va con la primera consigna (casos 369 y 374).
+  const noBajo = como === 'falla' && paso.enseguida ? `${t.PUEDE_RESPONDER} ` : '';
+  const sigue = porVoz && paso.comprueba.sigue ? ` ${noBajo}${paso.comprueba.sigue}` : '';
+  expect(linea.join(' '), dicho).toBe(
+    `${typeof dice === 'function' ? dice(directa) : dice}${sigue}`,
+  );
   expect(screen.queryByText(t.T33)).toBeNull();
 }
 
@@ -583,7 +590,6 @@ export function probarPasos(
   modo: Modo,
 ) {
   noGuardarPilasDeReact();
-  const textos = textosDe(pasos);
   const cruces = Object.entries(pasos).flatMap(([nombre, paso]) =>
     paso.momentos.flatMap((momento) =>
       eventosDe(paso, momento, modo).map(
@@ -593,7 +599,7 @@ export function probarPasos(
   );
   describe(`RF-44: tabla de cruces ${donde}, con ${modo}`, () => {
     it.each(cruces)('en %s, %s: %s', async (nombre, momento, _que, clase, evento) => {
-      await cruzar(pasos[nombre]!, modo, nombre, momento, clase, evento, textos);
+      await cruzar(pasos[nombre]!, modo, nombre, momento, clase, evento);
     });
   });
 }

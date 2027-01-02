@@ -71,14 +71,16 @@ const todas = (frase: string) => ({
 });
 const siSeOyo = (oido: string, entero: string) => (oida: boolean) => [oida ? oido : entero];
 
+const PARTE = 'dictado de puntos';
 const hasta = HASTA['aviso de buscar'];
-const EL_TRES = { pulsa: 3, dice: t.correcto(3) };
-const EL_CUATRO = { pulsa: 4, dice: t.correcto(4) };
+const EL_TRES = { pulsa: 3, dice: t.t20(3, 4) };
+const EL_CUATRO = { pulsa: 4, dice: t.t20(4, 5) };
 /** Al comparar, cualquier botón solo baja la celda, y se dicta otra vez. */
 const BAJARLA = { pulsa: 5, dice: t.t23(3) };
 
 const PASOS: Record<string, PasoDeEjercicio> = {
   'la explicación': {
+    parte: PARTE,
     hasta,
     antes: enElDescanso,
     ir: ({ falso }) => pulsar(falso, 2),
@@ -92,6 +94,7 @@ const PASOS: Record<string, PasoDeEjercicio> = {
     solo: POCOS,
   },
   'la primera consigna': {
+    parte: PARTE,
     hasta,
     antes: enElDescanso,
     tras: {
@@ -107,10 +110,12 @@ const PASOS: Record<string, PasoDeEjercicio> = {
     solo: POCOS,
   },
   'el acierto': {
+    parte: PARTE,
     hasta,
     antes: dictado,
     ir: ({ falso }) => pulsar(falso, 3),
     instruccion: t.t20(3, 4),
+    conMenu: t.correcto(3),
     mueve: null,
     tono: 'acierto',
     dice: {
@@ -123,10 +128,12 @@ const PASOS: Record<string, PasoDeEjercicio> = {
     momentos: ['entre el tono y su texto', 'mientras se oye'],
   },
   'el error': {
+    parte: PARTE,
     hasta,
     antes: dictado,
     ir: ({ falso }) => pulsar(falso, 2),
     instruccion: t.t21(2, 3),
+    conMenu: t.t21(2, 3),
     mueve: null,
     tono: 'otra vez',
     sigue: { ordenes: [], dice: COMPARAR, sinEspera: true },
@@ -141,6 +148,7 @@ const PASOS: Record<string, PasoDeEjercicio> = {
     solo: POCOS,
   },
   comparar: {
+    parte: PARTE,
     hasta,
     antes: async (cruce) => {
       await dictado(cruce);
@@ -157,6 +165,7 @@ const PASOS: Record<string, PasoDeEjercicio> = {
     solo: POCOS,
   },
   'comparar, con las opciones': {
+    parte: PARTE,
     hasta,
     antes: async (cruce) => {
       await dictado(cruce);
@@ -174,6 +183,7 @@ const PASOS: Record<string, PasoDeEjercicio> = {
     solo: POCOS,
   },
   'el punto dejado': {
+    parte: PARTE,
     hasta,
     antes: async (cruce) => {
       await dictado(cruce);
@@ -192,6 +202,7 @@ const PASOS: Record<string, PasoDeEjercicio> = {
     solo: POCOS,
   },
   'la consigna, tras comparar': {
+    parte: PARTE,
     hasta,
     antes: async (cruce) => {
       await dictado(cruce);
@@ -207,6 +218,7 @@ const PASOS: Record<string, PasoDeEjercicio> = {
     solo: POCOS,
   },
   'la segunda vuelta': {
+    parte: PARTE,
     hasta,
     antes: async (cruce) => {
       await dictado(cruce);
@@ -223,7 +235,7 @@ const PASOS: Record<string, PasoDeEjercicio> = {
       reconecta: siSeOyo(t.t23(3), `${FALTA} ${t.t23(3)}`),
     },
     queda: 0,
-    comprueba: EL_TRES,
+    comprueba: { pulsa: 3, dice: `${t.correcto(3)} ${APROBADO} ${REPASAR}` },
     momentos: ['entre el tono y su texto', 'mientras se oye'],
     solo: MINIMOS,
   },
@@ -244,7 +256,7 @@ const PASOS: Record<string, PasoDeEjercicio> = {
       vuelve: [`Módulo 0, Conocer el cajetín. Ya está aprobado. ${REPASAR}`],
       reconecta: [`${APROBADO} ${REPASAR}`],
     },
-    vuelveSinFrase: true,
+    parte: null,
     queda: 0,
     comprueba: {
       pulsa: () => void fireEvent.click(document.getElementById('cajetin-confirmar')!),
