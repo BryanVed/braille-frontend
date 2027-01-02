@@ -384,6 +384,24 @@ async function terminarDeOir(
   expect(ordenes(falso).length).toBe(habia + (sinOrden ? 0 : 1));
 }
 
+/** Los textos aprobados que empiezan igual que otro más corto y no son lo que se debe oír en su lugar. */
+const EMPIEZAN_IGUAL = [t.T18, ...[1, 2, 3, 4, 5, 6].map(t.t11)];
+const masLargos = (textos: readonly string[], final: string) =>
+  textos.filter((otro) => otro !== final && otro.endsWith(final));
+
+/** Todo lo que se puede oír en esos pasos. */
+function textosDe(pasos: Readonly<Record<string, PasoDeEjercicio>>): readonly string[] {
+  const textos = Object.values(pasos).flatMap((paso) => [
+    paso.instruccion,
+    paso.sigue?.dice ?? '',
+    paso.siFalla ?? '',
+    ...Object.values(paso.dice ?? {}).flatMap((dice) =>
+      typeof dice === 'function' ? [...dice(true), ...dice(false)] : dice,
+    ),
+  ]);
+  return [...new Set(textos)].filter((texto) => texto !== '');
+}
+
 async function cruzar(
   paso: PasoDeEjercicio,
   modo: Modo,
@@ -391,6 +409,7 @@ async function cruzar(
   momento: Momento,
   clase: Clase,
   evento: Evento,
+  textos: readonly string[],
 ) {
   const cruce = await preparar(modo, paso, false);
   const { falso, audio, sintesis, linea } = cruce;
@@ -485,6 +504,10 @@ async function cruzar(
   if (esperado !== '') {
     expect(despues().join(' ').slice(-esperado.length), dicho).toBe(esperado);
     expect(cuantas(despues(), esperado), dicho).toBe(1);
+    // Ni es el final de otro texto: «Toque la celda…» también termina «Otro punto. Toque la celda…».
+    for (const otro of masLargos(textos, esperado)) {
+      expect(despues().join(' ').endsWith(otro), `«${otro}» en ${dicho}`).toBe(false);
+    }
   }
   if (clase === 'botones') expect(despues().join(' '), dicho).toBe(esperado);
   if (fallaLaVoz && !paso.sigue) {
@@ -542,7 +565,13 @@ async function cruzar(
   } else await pulsar(falso, pulsa);
   await pasar(1_500);
   const tras = [...linea, document.querySelector('p.anuncio')?.textContent ?? ''].join(' ');
-  expect(tras, dicho).toContain(typeof dice === 'function' ? dice(directa) : dice);
+  const debida = typeof dice === 'function' ? dice(directa) : dice;
+  expect(tras, dicho).toContain(debida);
+  // Ni es el comienzo o el final de otro texto: T19 es el comienzo de T18, que habla del espejo.
+  const ajenos = EMPIEZAN_IGUAL.filter((otro) => otro !== debida && otro.startsWith(debida));
+  for (const otro of [...ajenos, ...masLargos(textos, debida)]) {
+    expect(tras, dicho).not.toContain(otro);
+  }
   expect(tras, dicho).not.toContain(t.T33);
   expect(screen.queryByText(t.T33)).toBeNull();
 }
@@ -554,6 +583,7 @@ export function probarPasos(
   modo: Modo,
 ) {
   noGuardarPilasDeReact();
+  const textos = textosDe(pasos);
   const cruces = Object.entries(pasos).flatMap(([nombre, paso]) =>
     paso.momentos.flatMap((momento) =>
       eventosDe(paso, momento, modo).map(
@@ -563,7 +593,7 @@ export function probarPasos(
   );
   describe(`RF-44: tabla de cruces ${donde}, con ${modo}`, () => {
     it.each(cruces)('en %s, %s: %s', async (nombre, momento, _que, clase, evento) => {
-      await cruzar(pasos[nombre]!, modo, nombre, momento, clase, evento);
+      await cruzar(pasos[nombre]!, modo, nombre, momento, clase, evento, textos);
     });
   });
 }
