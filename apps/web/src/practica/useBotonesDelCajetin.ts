@@ -125,7 +125,7 @@ export function useBotonesDelCajetin({
   );
   const responderAlRoce = useCallback(
     (roce: MensajeCajetin | null, { celda }: EstadoCajetin) => {
-      if (roce) narrador.narrar(decirDelCajetin([roce], celda.estado).texto);
+      if (roce) narrador.narrar(decirDelCajetin([roce], celda.estado).texto, { delCajetin: true });
     },
     [narrador],
   );

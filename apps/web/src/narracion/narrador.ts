@@ -28,6 +28,10 @@ export interface OpcionesMensaje {
    * lo corta, y tampoco al revés. Se dicen los dos, en el orden en que llegaron.
    */
   esperaConOtros?: boolean;
+  /** Es del módulo 0: no vale si se elige otro módulo. Ver `retirarDelCajetin`. */
+  delCajetin?: boolean;
+  /** Espera también a que termine un aviso con `elNombreLoEspera`, aunque sea menos urgente. */
+  dejaTerminarElAviso?: boolean;
   /** Pide escribir una letra: no vale si se elige otra para dictar. */
   sobreElObjetivo?: boolean;
   /**
@@ -158,6 +162,12 @@ const esperanLosDos = (uno: Mensaje, otro: Mensaje) =>
   [uno, otro].every((m) => urgencia(m) === URGENCIA.aviso && m.elNombreLoEspera === true) &&
   (uno.esperaConOtros === true || otro.esperaConOtros === true) &&
   uno.texto !== otro.texto;
+
+/** El mensaje quiere que ese aviso se oiga entero antes. */
+const loDejaTerminar = (mensaje: Mensaje, aviso: Mensaje) =>
+  mensaje.dejaTerminarElAviso === true &&
+  urgencia(aviso) === URGENCIA.aviso &&
+  aviso.elNombreLoEspera === true;
 
 /** Un mensaje que ya sonó, o que ya no va a sonar, no vuelve a avisar. */
 function resolver(mensaje: Mensaje | null, sono: boolean): void {
@@ -302,7 +312,9 @@ export class Narrador {
       primero === 'control'
         ? urgencia(mensaje) > URGENCIA.control
         : primero !== undefined &&
-          (urgencia(mensaje) > urgencia(primero) || esperanLosDos(mensaje, primero));
+          (urgencia(mensaje) > urgencia(primero) ||
+            esperanLosDos(mensaje, primero) ||
+            loDejaTerminar(mensaje, primero));
     if (debeEsperar) {
       this.quitarDeEspera(
         (otro) => urgencia(otro) >= urgencia(mensaje) && !esperanLosDos(mensaje, otro),
@@ -404,6 +416,24 @@ export class Narrador {
     if (this.actual?.sobreElObjetivo) {
       cortado = this.descartar();
       this.escribir({ texto: '' });
+      this.seguirEnseguida();
+    }
+    this.avisarCortados(sobra, cortado);
+  }
+
+  /**
+   * Se eligió otro módulo: calla y descarta lo del módulo 0, también sus resultados. Lo demás que esperaba, como un
+   * aviso de la sesión, sigue en la espera. Con el lector de pantalla, lo que ya está en la región se queda.
+   */
+  retirarDelCajetin(): void {
+    const sobra = (mensaje: Mensaje) => mensaje.delCajetin === true;
+    this.quitarDeEspera(sobra);
+    let cortado: Mensaje | null = null;
+    if (this.actual?.delCajetin) {
+      const siguen = this.enEspera;
+      this.enEspera = [];
+      cortado = this.descartar();
+      this.enEspera = siguen;
       this.seguirEnseguida();
     }
     this.avisarCortados(sobra, cortado);

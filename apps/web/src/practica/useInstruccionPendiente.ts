@@ -166,6 +166,7 @@ export function useInstruccionPendiente({
         ...marcas,
         ...reciente,
         prioridad: pendiente.prioridad,
+        delCajetin: true,
         // El nombre del control no corta un aviso, porque lo que sigue espera a que se oiga (P62), ni un resultado,
         // ni que la celda no bajó, con su consigna (caso 428).
         elNombreLoEspera:
@@ -432,7 +433,6 @@ export function useInstruccionPendiente({
     pedirConLaCeldaEnCamino,
     decirLoRenovado,
     pedirInstruccion,
-    cortarLaUltima,
     anotarQueNoBajo,
     saldraTrasElResultado,
     seEstaDiciendo,

@@ -237,6 +237,7 @@ export function Practica({
       confirmarSinMover(guion.moduloCerrado(nuevo, anterior));
       return;
     }
+    const vieneDelCajetin = esElCajetin();
     cajetin.dejar();
     ultimaActividadRef.current = 'instruccion';
     if (nuevo === actual.modulo && comparacionRef.current) {
@@ -244,7 +245,12 @@ export function Practica({
       return;
     }
     prepararModulo(nuevo);
-    anunciar(guion.entradaAlModulo(ejercicioRef.current));
+    anunciarLaEntrada(vieneDelCajetin);
+  }
+
+  /** Al salir del módulo 0, un aviso de la sesión que se esté oyendo termina antes. */
+  function anunciarLaEntrada(vieneDelCajetin: boolean) {
+    anunciar(guion.entradaAlModulo(ejercicioRef.current), { dejaTerminarElAviso: vieneDelCajetin });
   }
 
   /** Nada de lo que se hacía con las letras sigue. Con otro módulo, se empieza por su primera letra. */
@@ -270,7 +276,7 @@ export function Practica({
       prepararModulo(MODULOS_DISPONIBLES[0]!);
     });
     tituloDeLecturaRef.current?.focus();
-    anunciar(guion.entradaAlModulo(ejercicioRef.current));
+    anunciarLaEntrada(true);
   }
   useEffect(() => void (irAlModulo1Ref.current = irAlModulo1));
 

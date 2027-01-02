@@ -255,7 +255,6 @@ export function useCajetin({
     pedirConLaCeldaEnCamino,
     decirLoRenovado,
     pedirInstruccion,
-    cortarLaUltima,
     anotarQueNoBajo,
     saldraTrasElResultado,
     seEstaDiciendo,
@@ -400,7 +399,7 @@ export function useCajetin({
         } else if (cambiaElPaso) olvidarPendiente(); // cerró una oferta con un botón: no hay nada que decir (360)
 
         if (mascara !== null) mover(mascara, narrador.silencios);
-        if (frase !== '') narrador.narrar(frase, { prioridad: 'resultado' });
+        if (frase !== '') narrador.narrar(frase, { prioridad: 'resultado', delCajetin: true });
         const cambio = decirDelCajetin(
           dice.filter(({ tipo }) => tipo === 'orientacion'),
           estado.celda.estado,
@@ -411,7 +410,10 @@ export function useCajetin({
           // Si falta la instrucción, sale después y aparte: no corta la explicación (caso 462), y que esta empiece
           // a oírse no cuenta como haberla dado (caso 421).
           if (cambio !== '') {
-            narrador.narrar(cambio, { prioridad: enCurso() ? 'resultado' : 'consigna' });
+            narrador.narrar(cambio, {
+              prioridad: enCurso() ? 'resultado' : 'consigna',
+              delCajetin: true,
+            });
           }
           // Aunque el paso no diga nada, el resultado que faltaba sale ya, con el texto que no invita a tocar.
           if (instruye || (pideOtra && faltaUnResultado)) decirPendiente();
@@ -431,6 +433,7 @@ export function useCajetin({
       const responder = (respuesta: MensajeCajetin) =>
         narrador.narrar(decirDelCajetin([respuesta], 'confirmada').texto, {
           prioridad: enCurso()?.prioridad === 'consigna' ? 'resultado' : 'consigna',
+          delCajetin: true,
         });
 
       hacer(primero, opciones);
@@ -487,7 +490,6 @@ export function useCajetin({
       if (paso.irAlModulo1) {
         // No pasa por `aplicar`, que lo tomaría como salir con Menú: la celda ya está abajo o bajando (caso 441).
         guardar(paso.estado, true);
-        cortarLaUltima();
         irAlModulo1Ref.current();
         // Nadie más lo diría: el final no avisa que la celda no bajó.
         if (faltaAvisarQueNoBajo(paso.estado)) fallarEnSilencio({ insiste: true });
@@ -505,7 +507,6 @@ export function useCajetin({
     [
       aplicar,
       conLosSonidosAlDia,
-      cortarLaUltima,
       decirLoRenovado,
       fallarEnSilencio,
       guardar,
@@ -610,6 +611,8 @@ export function useCajetin({
     if (!actual?.esActual) return;
     const { grupos, enPausa } = actual.estado;
     narrador.olvidarPuntos();
+    // Antes que lo demás: quitar una sola frase, o la invitación a tocar, borra también lo que espera detrás.
+    narrador.retirarDelCajetin();
     actualizarLetra({ ...LETRA_SIN_EMPEZAR, ignorado: grupos.botones !== 'suelto' });
     if (!enPausa) aplicar({ ...pausarCajetin(actual.estado), dice: [] });
     guardar(cajetinRef.current!.estado, false);
@@ -623,10 +626,11 @@ export function useCajetin({
    */
   const confirmarSinMover = useCallback(
     (texto: string) => {
-      const falta = cajetinRef.current?.esActual === true && enCurso() !== null;
-      anunciarSinMover(texto, falta ? { prioridad: 'resultado' } : undefined);
+      const delCajetin = esActual();
+      const falta = delCajetin && enCurso() !== null;
+      anunciarSinMover(texto, { delCajetin, ...(falta && { prioridad: 'resultado' }) });
     },
-    [anunciarSinMover, enCurso],
+    [anunciarSinMover, enCurso, esActual],
   );
 
   /**
@@ -763,7 +767,8 @@ export function useCajetin({
         estado.momento.tipo === 'sonido' && estado.menu === null && !estado.enPausa;
       if (!cambia || !sePresentaba || !actual.esActual || interrumpidoRef.current) return false;
       pedirInstruccion({ cambiaElPaso: false }); // cambió si se oyen: el tono de antes ya no presenta este texto
-      if (confirmacion !== '') narrador.narrar(confirmacion, { prioridad: 'resultado' });
+      if (confirmacion !== '')
+        narrador.narrar(confirmacion, { prioridad: 'resultado', delCajetin: true });
       decirPendiente();
       return true;
     },
